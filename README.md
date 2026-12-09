@@ -42,7 +42,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Prerequisites
 
 - [Node.js](https://nodejs.org/) (LTS) and npm
-- [Python 3.11+](https://www.python.org/)
+- [uv](https://docs.astral.sh/uv/) (installs Python 3.12+ for you)
 - [Docker](https://www.docker.com/) for DynamoDB Local during local development
 - An [AWS account](https://aws.amazon.com/) and the [AWS CLI](https://aws.amazon.com/cli/) for the Cloud Deployment phase
 - [Terraform](https://developer.hashicorp.com/terraform/install) for the Cloud Deployment phase
@@ -51,14 +51,15 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Backend
 
-From the root of the repository:
+The backend uses [uv](https://docs.astral.sh/uv/) to manage Python and its dependencies. From the root of the repository:
 
 ```bash
 cd backend
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+uv sync
 cd ..
 ```
+
+See [backend/README.md](backend/README.md) for how the code is laid out and the settings it reads.
 
 ### Frontend
 
@@ -103,12 +104,15 @@ Open a second terminal and run:
 
 ```bash
 cd backend
+DYNAMODB_ENDPOINT=http://localhost:8001 uv run uvicorn app.main:app --reload
 ```
 
-Then run:
+(PowerShell: `$env:DYNAMODB_ENDPOINT="http://localhost:8001"; uv run uvicorn app.main:app --reload`.)
+
+No Docker? Run the API against an in-memory store with sample data instead:
 
 ```bash
-.\.venv\Scripts\python.exe -m uvicorn main:app --reload
+REPOSITORY_BACKEND=memory SEED_SAMPLE_DATA=true uv run uvicorn app.main:app --reload
 ```
 
 The FastAPI backend runs on:
@@ -121,6 +125,12 @@ Swagger API documentation is available at:
 
 ```text
 http://127.0.0.1:8000/docs
+```
+
+Run the backend tests (no Docker or AWS needed; DynamoDB is mocked with [moto](https://docs.getmoto.org/)):
+
+```bash
+uv run pytest
 ```
 
 ### 3. Start the frontend

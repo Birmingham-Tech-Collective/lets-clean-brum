@@ -1,0 +1,39 @@
+[project]
+name = "lets-clean-brum-api"
+version = "0.1.0"
+description = "FastAPI backend for Let's Clean Brum, the Birmingham litter clean-up organiser"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "boto3>=1.35",
+    "fastapi>=0.115",
+    "pydantic-settings>=2.6",
+    "tzdata>=2024.1",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27",
+    "moto[dynamodb]>=5.0",
+    "pytest>=8.3",
+    "ruff>=0.8",
+    # Local dev server only; Lambda runs the app through Mangum.
+    "uvicorn>=0.32",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# Removed when Aspire replaces docker-compose.
+extend-exclude = ["create_table.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# conftest pins environment variables before importing the app.
+"tests/conftest.py" = ["E402"]

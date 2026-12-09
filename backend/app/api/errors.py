@@ -1,0 +1,20 @@
+"""Maps domain errors to HTTP responses."""
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from app.domain import EventNotFound, InvalidEvent
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(EventNotFound)
+    async def not_found(_: Request, exc: EventNotFound) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": "Event not found"})
+
+    @app.exception_handler(InvalidEvent)
+    async def invalid(_: Request, exc: InvalidEvent) -> JSONResponse:
+        # Same shape as FastAPI's own 422s, so clients only handle one format.
+        detail = [
+            {"loc": ["body", e.field], "msg": e.message, "type": "value_error"} for e in exc.errors
+        ]
+        return JSONResponse(status_code=422, content={"detail": detail})
