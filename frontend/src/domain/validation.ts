@@ -1,0 +1,47 @@
+/** Client-side checks for the organise form. The API applies the same rules. */
+import { isBefore, type LocalDateTime, parseLocal } from './dates'
+import { MAX_LENGTHS } from './event'
+
+export interface OrganiseValues {
+  title: string
+  description: string
+  location: string
+  date: string // YYYY-MM-DD from <input type="date">
+  time: string // HH:MM from <input type="time">
+}
+
+export type OrganiseField = keyof OrganiseValues
+export type FieldErrors = Partial<Record<OrganiseField, string>>
+
+export const EMPTY_VALUES: OrganiseValues = { title: '', description: '', location: '', date: '', time: '' }
+
+const REQUIRED: Record<OrganiseField, string> = {
+  title: 'Enter a name for your clean-up',
+  description: 'Say what to bring and how long it lasts',
+  location: 'Enter a meeting point',
+  date: 'Enter the date',
+  time: 'Enter the start time',
+}
+
+export function combineDateTime(values: Pick<OrganiseValues, 'date' | 'time'>): string {
+  return `${values.date}T${values.time}`
+}
+
+export function validateOrganise(values: OrganiseValues, now: LocalDateTime): FieldErrors {
+  const errors: FieldErrors = {}
+  for (const field of ['title', 'description', 'location'] as const) {
+    const value = values[field].trim()
+    if (!value) errors[field] = REQUIRED[field]
+    else if (value.length > MAX_LENGTHS[field]) {
+      errors[field] = `Use ${MAX_LENGTHS[field]} characters or fewer`
+    }
+  }
+  if (!values.date) errors.date = REQUIRED.date
+  if (!values.time) errors.time = REQUIRED.time
+  if (values.date && values.time) {
+    const when = parseLocal(combineDateTime(values))
+    if (!when) errors.date = 'Enter a real date, like 9 January 2027'
+    else if (!isBefore(now, when)) errors.date = 'Pick a date and time in the future'
+  }
+  return errors
+}

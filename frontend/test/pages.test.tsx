@@ -1,0 +1,163 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/preact'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { EventsApi } from '../src/api'
+import { ApiError } from '../src/api/EventsApi'
+import { event, makeApi, renderAt } from './helpers'
+
+describe('home', () => {
+  it('shows the hero and the next three upcoming clean-ups', async () => {
+    renderAt('/')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('An hour, a bin bag, and your neighbours.')
+    const list = await screen.findByRole('list')
+    expect(within(list).getAllByRole('link')).toHaveLength(3)
+    expect(within(list).getAllByRole('link')[0]).toHaveTextContent('Cannon Hill Park monthly litter pick')
+    expect(within(list).getAllByRole('link')[0]).toHaveTextContent('Sat 9 Jan, 10:00')
+  })
+})
+
+describe('events list', () => {
+  it('groups upcoming events and lists finished or cancelled ones separately', async () => {
+    renderAt('/events')
+    expect(await screen.findByRole('heading', { name: 'This weekend' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Next weekend' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Later' })).toBeInTheDocument()
+    const finished = screen.getByRole('heading', { name: 'Finished or cancelled' }).parentElement!
+    expect(within(finished).getByText('Cancelled')).toBeInTheDocument()
+    expect(within(finished).getByText('Completed')).toBeInTheDocument()
+    // Upcoming rows carry no badge.
+    const upcoming = screen.getByRole('heading', { name: 'Upcoming' }).parentElement!
+    expect(within(upcoming).queryByText('Upcoming', { selector: '.pill' })).toBeNull()
+  })
+
+  it('filters by name or place', async () => {
+    renderAt('/events')
+    await userEvent.type(await screen.findByLabelText('Search by name or place'), 'digbeth')
+    expect(screen.getByText('Digbeth canal towpath clean-up')).toBeInTheDocument()
+    expect(screen.queryByText('Cannon Hill Park monthly litter pick')).toBeNull()
+  })
+
+  it('has a friendly empty state', async () => {
+    renderAt('/events', makeApi([]))
+    expect(await screen.findByRole('heading', { name: 'No clean-ups scheduled yet' })).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: 'Organise a clean-up' }).length).toBeGreaterThan(1)
+  })
+
+  it('shows an error with a retry when loading fails', async () => {
+    const api = makeApi()
+    const list = vi.spyOn(api, 'list').mockRejectedValueOnce(new ApiError("Couldn't reach the server."))
+    renderAt('/events', api)
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the server.")
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { name: 'This weekend' })).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('event detail', () => {
+  it('shows the event, tiles and a dated document title', async () => {
+    renderAt('/events/sample-2')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Digbeth canal towpath clean-up' })).toBeInTheDocument()
+    expect(screen.getByText('Sunday 10 January 2027')).toBeInTheDocument()
+    expect(screen.getByText('Starts 11:00')).toBeInTheDocument()
+    expect(screen.getByText('No sign-up, just turn up')).toBeInTheDocument()
+    expect(screen.getByText('Typhoo Wharf steps, Digbeth B9')).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: '← All clean-ups' })).toHaveLength(2)
+    await waitFor(() => expect(document.title).toBe('Digbeth canal towpath clean-up · Sun 10 Jan'))
+  })
+
+  it('has a not-found state', async () => {
+    renderAt('/events/nope')
+    expect(await screen.findByRole('heading', { name: 'Clean-up not found' })).toBeInTheDocument()
+  })
+})
+
+describe('organise', () => {
+  async function fill(values: Partial<Record<string, string>> = {}) {
+    const v = {
+      title: 'Canal pick',
+      description: 'About an hour. Gloves provided.',
+      location: 'Typhoo Wharf steps',
+      date: '2027-01-16',
+      time: '10:00',
+      ...values,
+    }
+    const set = (label: string, value: string) => fireEvent.input(screen.getByLabelText(label), { target: { value } })
+    set('Name of your clean-up', v.title)
+    set('Details & what to bring', v.description)
+    set('Meeting point', v.location)
+    set('Date', v.date)
+    set('Start time', v.time)
+  }
+
+  it('shows an error summary, focuses it and keeps what was typed', async () => {
+    renderAt('/organise')
+    await fill({ title: '', date: '2027-01-01' })
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+
+    const summary = screen.getByRole('alert')
+    expect(summary).toHaveTextContent('There are 2 things to fix')
+    expect(summary).toHaveFocus()
+    const title = screen.getByLabelText('Name of your clean-up')
+    expect(title).toHaveAttribute('aria-invalid', 'true')
+    expect(title.getAttribute('aria-describedby')).toContain('title-error')
+    expect(screen.getByLabelText('Meeting point')).toHaveValue('Typhoo Wharf steps')
+  })
+
+  it('echoes the date in words', async () => {
+    renderAt('/organise')
+    await fill()
+    expect(screen.getByText('Saturday 16 January 2027 at 10:00')).toBeInTheDocument()
+  })
+
+  it('posts once, shows the confirmation and can prefill another like it', async () => {
+    const api = makeApi([])
+    const create = vi.spyOn(api, 'create')
+    renderAt('/organise', api)
+    await fill()
+    const button = screen.getByRole('button', { name: 'Post clean-up' })
+    fireEvent.submit(button.closest('form')!)
+    fireEvent.submit(button.closest('form')!)
+
+    expect(await screen.findByRole('heading', { name: 'Your clean-up is live' })).toBeInTheDocument()
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('Link to share')).toHaveValue(`${window.location.origin}/events/new-1`)
+    expect(screen.getByRole('link', { name: 'View your clean-up' })).toHaveAttribute('href', '/events/new-1')
+    expect(screen.getByText('Reference: new-1')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Post another like this' }))
+    expect(screen.getByLabelText('Name of your clean-up')).toHaveValue('Canal pick')
+    expect(screen.getByLabelText('Meeting point')).toHaveValue('Typhoo Wharf steps')
+    expect(screen.getByLabelText('Date')).toHaveValue('')
+  })
+
+  it('shows "Posting…" and disables the button while waiting', async () => {
+    let resolve!: (value: Awaited<ReturnType<EventsApi['create']>>) => void
+    const api = makeApi([])
+    vi.spyOn(api, 'create').mockImplementation(() => new Promise((r) => (resolve = r)))
+    renderAt('/organise', api)
+    await fill()
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    expect(screen.getByRole('button', { name: 'Posting…' })).toBeDisabled()
+    resolve(event({ event_id: 'x' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Your clean-up is live' })).toBeInTheDocument())
+  })
+
+  it('shows server-side validation errors against the right field', async () => {
+    const api = makeApi([])
+    const { ValidationError } = await import('../src/api/EventsApi')
+    vi.spyOn(api, 'create').mockRejectedValue(new ValidationError({ location: 'Must be 200 characters or fewer' }))
+    renderAt('/organise', api)
+    await fill()
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("There's 1 thing to fix")
+    expect(screen.getByLabelText('Meeting point')).toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
+describe('navigation', () => {
+  it('has a not-found page for unknown paths', () => {
+    renderAt('/nowhere')
+    expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+  })
+})

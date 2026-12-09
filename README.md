@@ -10,7 +10,7 @@ Full spec: [Docs/spec.md](Docs/spec.md)
 
 ## Stack
 
-- **Frontend:** React + Vite
+- **Frontend:** Preact + TypeScript on Vite
 - **Backend:** Python + FastAPI
 - **Database:** DynamoDB
 - **Hosting:** AWS Lambda (via [Mangum](https://mangum.io/)) + API Gateway for the backend, and S3 + CloudFront for the frontend
@@ -124,49 +124,14 @@ uv run pytest
 
 Paths are relative to the `frontend` URL shown in the Aspire dashboard.
 
-### Create an event
+| Path | Page |
+|---|---|
+| `/` | Home: what this is, and the next three clean-ups |
+| `/events` | All clean-ups: search, upcoming grouped by weekend, then finished or cancelled |
+| `/events/<id>` | One clean-up: when, where, what to bring |
+| `/organise` | Post a clean-up, then a confirmation with a link to share |
 
-```text
-/
-```
-
-Use this page to create a new clean-up event.
-
-### View all events
-
-```text
-/events
-```
-
-This page displays all saved clean-up events, including:
-
-- title
-- location
-- date and time
-- status
-
-If there are no events, the page displays:
-
-```text
-No clean-ups scheduled yet
-```
-### View event details
-
-Click any event row on the events page to open its detail page.
-
-Each event detail page displays:
-
-- title
-- description
-- location
-- date and time
-- status
-
-If the event does not exist, the page displays:
-
-```text
-Event not found
-```
+To work on the frontend without any backend, run `npm run dev:mock` in `frontend/`. It uses an in-memory API with sample clean-ups. See [frontend/README.md](frontend/README.md).
 
 ## Cost
 

@@ -1,0 +1,82 @@
+import { useState } from 'preact/hooks'
+import { useEventsApi } from '../api'
+import { EventList } from '../components/EventRow'
+import { Empty, LoadError, Loading } from '../components/States'
+import { groupByWeekend, matchesSearch, splitEvents } from '../domain/listing'
+import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useLoad } from '../hooks/useLoad'
+import { useLocalNow } from '../hooks/useNow'
+
+export function EventsPage() {
+  const api = useEventsApi()
+  const now = useLocalNow()
+  const [state, reload] = useLoad(() => api.list())
+  const [query, setQuery] = useState('')
+  useDocumentTitle('Clean-ups')
+
+  return (
+    <div class="container">
+      <h1 class="page-title">Clean-ups</h1>
+      {state.status === 'loading' && <Loading label="Loading clean-ups…" />}
+      {state.status === 'error' && <LoadError error={state.error} onRetry={reload} />}
+      {state.status === 'ready' && state.data.length === 0 && (
+        <Empty title="No clean-ups scheduled yet">
+          <p>Be the first: it takes under a minute.</p>
+          <a class="button button--primary" href="/organise">
+            Organise a clean-up
+          </a>
+        </Empty>
+      )}
+      {state.status === 'ready' &&
+        state.data.length > 0 &&
+        (() => {
+          const matching = state.data.filter((e) => matchesSearch(e, query))
+          const { upcoming, finished } = splitEvents(matching, now)
+          const groups = groupByWeekend(upcoming, now)
+          return (
+            <>
+              <div class="search">
+                <label class="field__label" for="search">
+                  Search by name or place
+                </label>
+                <input
+                  id="search"
+                  class="input"
+                  type="search"
+                  value={query}
+                  onInput={(e) => setQuery(e.currentTarget.value)}
+                  autocomplete="off"
+                />
+              </div>
+              <p class="visually-hidden" role="status">
+                {query ? `${matching.length} clean-ups match “${query}”` : ''}
+              </p>
+
+              <section class="section" aria-labelledby="upcoming">
+                <h2 id="upcoming">Upcoming</h2>
+                {groups.length === 0 && (
+                  <p class="muted">
+                    {query ? 'No upcoming clean-ups match your search.' : 'Nothing coming up right now.'}{' '}
+                    <a href="/organise">Organise one</a>
+                  </p>
+                )}
+                {groups.map((group) => (
+                  <div class="group" key={group.label}>
+                    <h3 class="group__title">{group.label}</h3>
+                    <EventList events={group.events} now={now} />
+                  </div>
+                ))}
+              </section>
+
+              {finished.length > 0 && (
+                <section class="section" aria-labelledby="finished">
+                  <h2 id="finished">Finished or cancelled</h2>
+                  <EventList events={finished} now={now} />
+                </section>
+              )}
+            </>
+          )
+        })()}
+    </div>
+  )
+}

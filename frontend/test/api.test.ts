@@ -1,0 +1,66 @@
+import { describe, expect, it, vi } from 'vitest'
+import { ApiError, ValidationError } from '../src/api/EventsApi'
+import { HttpEventsApi } from '../src/api/HttpEventsApi'
+import { makeApi, NOW } from './helpers'
+
+describe('InMemoryEventsApi (the mock)', () => {
+  it('creates, lists and gets events like the backend', async () => {
+    const api = makeApi([])
+    const created = await api.create({
+      title: ' Pick ',
+      description: 'Gloves',
+      location: 'Park',
+      date_time: '2027-01-09T10:00',
+    })
+    expect(created).toMatchObject({ event_id: 'new-1', title: 'Pick', status: 'upcoming' })
+    expect(created.created_at).toBe(NOW.toISOString().replace('.000Z', '+00:00'))
+    expect(await api.list()).toEqual([created])
+    expect(await api.get('new-1')).toEqual(created)
+    expect(await api.get('missing')).toBeNull()
+  })
+
+  it('rejects invalid input with field errors', async () => {
+    const api = makeApi([])
+    await expect(
+      api.create({ title: '', description: 'x', location: 'y', date_time: '2026-01-01T10:00' }),
+    ).rejects.toMatchObject({ fields: { title: 'This field is required', date_time: 'Must be in the future' } })
+  })
+})
+
+function jsonResponse(status: number, body: unknown) {
+  return new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+describe('HttpEventsApi', () => {
+  it('calls the configured base URL', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(jsonResponse(200, []))
+    await new HttpEventsApi('/api/', fetchFn).list()
+    expect(fetchFn).toHaveBeenCalledWith('/api/events', expect.objectContaining({ headers: expect.any(Object) }))
+  })
+
+  it('maps 404 to null', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(jsonResponse(404, { detail: 'Event not found' }))
+    expect(await new HttpEventsApi('/api', fetchFn).get('x')).toBeNull()
+  })
+
+  it('maps 422 on create to a ValidationError keyed by field', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(
+      jsonResponse(422, { detail: [{ loc: ['body', 'date_time'], msg: 'Must be in the future', type: 'value_error' }] }),
+    )
+    const error = await new HttpEventsApi('/api', fetchFn)
+      .create({ title: 'a', description: 'b', location: 'c', date_time: '2020-01-01T10:00' })
+      .catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ValidationError)
+    expect((error as ValidationError).fields).toEqual({ date_time: 'Must be in the future' })
+  })
+
+  it('turns network failures and server errors into ApiError', async () => {
+    const offline = new HttpEventsApi('/api', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    await expect(offline.list()).rejects.toBeInstanceOf(ApiError)
+    const broken = new HttpEventsApi('/api', vi.fn().mockResolvedValue(new Response('oops', { status: 500 })))
+    await expect(broken.list()).rejects.toMatchObject({ status: 500 })
+  })
+})

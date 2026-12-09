@@ -1,16 +1,37 @@
-# React + Vite
+# Let's Clean Brum frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+[Preact](https://preactjs.com/) + TypeScript on [Vite](https://vite.dev/), with
+[preact-iso](https://github.com/preactjs/preact-iso) for routing. Deliberately small: no state
+library, no CSS framework, one stylesheet.
 
-Currently, two official plugins are available:
+```
+src/
+  domain/      Types, status labels, en-GB date formatting, weekend grouping, form rules. No UI.
+  api/         EventsApi interface, HttpEventsApi (the real backend), InMemoryEventsApi (the mock).
+  components/  Layout, event rows, status pills, error summary, loading/error/empty states.
+  pages/       Home, Clean-ups list, Detail, Organise (+ Confirmation), Not found.
+  hooks/       Small helpers: data loading, document title, the clock.
+  styles.css   Design tokens as CSS variables, then the components.
+test/          Vitest + Testing Library, run against the in-memory API.
+```
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Scripts
 
-## React Compiler
+```bash
+npm run dev        # dev server; /api is proxied to the backend
+npm run dev:mock   # no backend needed: uses the in-memory API with sample clean-ups
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Settings (build time)
 
-## Expanding the ESLint configuration
+| Variable | Default | Purpose |
+|---|---|---|
+| `VITE_API_BASE_URL` | `/api` | Where API calls go. In production, the API Gateway URL. |
+| `VITE_API_MODE` | `http` | `mock` swaps in the in-memory API (see `.env.mock`). |
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Under Aspire, the dev server proxies `/api` to the `api` resource using the `API_HTTP` variable
+that Aspire injects. On its own it proxies to `http://127.0.0.1:8000`.
