@@ -15,3 +15,15 @@ variable "environment" {
   type        = string
   default     = "dev"
 }
+
+variable "events_point_in_time_recovery" {
+  description = "Continuous backups for the Events table (small extra cost)."
+  type        = bool
+  default     = false
+}
+
+variable "events_deletion_protection" {
+  description = "Stop the Events table being deleted by accident. Set false to tear the table down."
+  type        = bool
+  default     = true
+}
