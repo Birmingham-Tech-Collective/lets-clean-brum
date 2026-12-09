@@ -2,6 +2,8 @@
 
 from typing import Any
 
+from botocore.exceptions import ClientError
+
 from app.domain import Event, EventStatus
 
 
@@ -52,3 +54,20 @@ class DynamoDbEventRepository:
                 break
             kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
         return [from_item(item) for item in items]
+
+    def update_status(self, event_id: str, status: EventStatus) -> Event | None:
+        # The condition stops an update from re-creating an event that was just deleted.
+        try:
+            response = self._table.update_item(
+                Key={"event_id": event_id},
+                UpdateExpression="SET #status = :status",
+                ConditionExpression="attribute_exists(event_id)",
+                ExpressionAttributeNames={"#status": "status"},
+                ExpressionAttributeValues={":status": status.value},
+                ReturnValues="ALL_NEW",
+            )
+        except ClientError as error:
+            if error.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return None
+            raise
+        return from_item(response["Attributes"])

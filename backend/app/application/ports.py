@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Protocol
 
-from app.domain import Event
+from app.domain import Event, EventStatus
 
 
 class EventRepository(Protocol):
@@ -12,6 +12,10 @@ class EventRepository(Protocol):
     def get(self, event_id: str) -> Event | None: ...
 
     def list_all(self) -> list[Event]: ...
+
+    def update_status(self, event_id: str, status: EventStatus) -> Event | None:
+        """Change only the status. Returns the updated event, or None if it doesn't exist."""
+        ...
 
 
 class Clock(Protocol):

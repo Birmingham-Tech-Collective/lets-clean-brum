@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, status
 
 from app.api.container import Container, get_container
-from app.api.schemas import EventCreate, EventOut
+from app.api.schemas import EventCreate, EventOut, EventStatusUpdate
 from app.application.use_cases import NewEvent
 
 router = APIRouter()
@@ -38,3 +38,11 @@ def list_events(container: ContainerDep) -> list[EventOut]:
 @router.get("/events/{event_id}", response_model=EventOut, tags=["events"])
 def get_event(event_id: EventId, container: ContainerDep) -> EventOut:
     return EventOut.from_domain(container.get_event.execute(event_id))
+
+
+@router.patch("/events/{event_id}", response_model=EventOut, tags=["events"])
+def update_event_status(
+    event_id: EventId, body: EventStatusUpdate, container: ContainerDep
+) -> EventOut:
+    """Change an event's status (upcoming, cancelled or completed). Nothing else is editable."""
+    return EventOut.from_domain(container.update_event_status.execute(event_id, body.status))

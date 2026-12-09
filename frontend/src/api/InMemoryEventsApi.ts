@@ -3,9 +3,9 @@
  * frontend runs (and is tested) with no server. Used when VITE_API_MODE=mock.
  */
 import { isBefore, localNow, parseLocal, toIso } from '../domain/dates'
-import { type CleanUpEvent, MAX_LENGTHS, type NewEvent } from '../domain/event'
+import { type CleanUpEvent, type EventStatus, MAX_LENGTHS, type NewEvent, STATUSES } from '../domain/event'
 import type { EventsApi } from './EventsApi'
-import { ValidationError } from './EventsApi'
+import { ApiError, ValidationError } from './EventsApi'
 
 export interface InMemoryOptions {
   now?: () => Date
@@ -66,6 +66,16 @@ export class InMemoryEventsApi implements EventsApi {
     }
     this.events.set(event.event_id, event)
     return { ...event }
+  }
+
+  async updateStatus(eventId: string, status: EventStatus): Promise<CleanUpEvent> {
+    await this.pause()
+    if (!STATUSES.includes(status)) throw new ValidationError({ status: 'Must be one of: upcoming, cancelled, completed' })
+    const event = this.events.get(eventId)
+    if (!event) throw new ApiError('Event not found', 404)
+    const updated = { ...event, status }
+    this.events.set(eventId, updated)
+    return { ...updated }
   }
 
   protected pause(): Promise<void> {

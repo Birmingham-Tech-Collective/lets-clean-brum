@@ -1,6 +1,6 @@
 """Request and response bodies. The JSON contract stays snake_case."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.domain import Event, EventStatus
 
@@ -10,6 +10,14 @@ class EventCreate(BaseModel):
     description: str
     location: str
     date_time: str
+
+
+class EventStatusUpdate(BaseModel):
+    """Only the status can be changed; any other field is rejected with a 422."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: EventStatus
 
 
 class EventOut(BaseModel):

@@ -1,4 +1,4 @@
-import type { CleanUpEvent, NewEvent } from '../domain/event'
+import type { CleanUpEvent, EventStatus, NewEvent } from '../domain/event'
 
 /** The port the UI depends on. HttpEventsApi talks to the backend; InMemoryEventsApi is the mock. */
 export interface EventsApi {
@@ -6,6 +6,8 @@ export interface EventsApi {
   /** Resolves to null when there's no such event. */
   get(eventId: string): Promise<CleanUpEvent | null>
   create(event: NewEvent): Promise<CleanUpEvent>
+  /** Changes only the status. Rejects with ApiError (status 404) if the event is gone. */
+  updateStatus(eventId: string, status: EventStatus): Promise<CleanUpEvent>
 }
 
 /** The server rejected the input. `fields` maps a field name (e.g. "date_time") to a message. */
