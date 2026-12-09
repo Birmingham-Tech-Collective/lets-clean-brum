@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Path, status
 
 from app.api.container import Container, get_container
 from app.api.schemas import EventCreate, EventOut
@@ -10,6 +10,8 @@ from app.application.use_cases import NewEvent
 
 router = APIRouter()
 ContainerDep = Annotated[Container, Depends(get_container)]
+# UUIDs are 36 characters; the cap keeps oversized keys away from DynamoDB (2048-byte limit).
+EventId = Annotated[str, Path(max_length=100)]
 
 
 @router.get("/", include_in_schema=False)
@@ -34,5 +36,5 @@ def list_events(container: ContainerDep) -> list[EventOut]:
 
 
 @router.get("/events/{event_id}", response_model=EventOut, tags=["events"])
-def get_event(event_id: str, container: ContainerDep) -> EventOut:
+def get_event(event_id: EventId, container: ContainerDep) -> EventOut:
     return EventOut.from_domain(container.get_event.execute(event_id))

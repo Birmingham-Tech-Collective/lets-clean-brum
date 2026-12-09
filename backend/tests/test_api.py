@@ -46,3 +46,21 @@ def test_cors_allows_the_configured_origin(client):
         headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST"},
     )
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_cors_rejects_other_origins(client):
+    response = client.options(
+        "/events",
+        headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"},
+    )
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_oversized_ids_are_rejected_before_reaching_the_database(client):
+    assert client.get("/events/" + "x" * 101).status_code == 422
+
+
+def test_list_is_soonest_first(client, valid_body):
+    client.post("/events", json={**valid_body, "title": "Later", "date_time": "2027-02-01T10:00"})
+    client.post("/events", json={**valid_body, "title": "Sooner"})
+    assert [e["title"] for e in client.get("/events").json()] == ["Sooner", "Later"]

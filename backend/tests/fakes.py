@@ -1,8 +1,8 @@
 from datetime import datetime
 from itertools import count
-from zoneinfo import ZoneInfo
 
-BIRMINGHAM = ZoneInfo("Europe/London")
+from app.domain import BIRMINGHAM
+
 NOW = datetime(2027, 1, 4, 9, 0, tzinfo=BIRMINGHAM)  # a Monday
 
 

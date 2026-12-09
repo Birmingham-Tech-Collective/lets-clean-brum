@@ -14,12 +14,8 @@ botocore==1.44.22
     # via
     #   boto3
     #   s3transfer
-click==8.5.1
-    # via uvicorn
 fastapi==0.166.0
     # via lets-clean-brum-api
-h11==0.16.0
-    # via uvicorn
 idna==3.21
     # via anyio
 jmespath==1.1.0
@@ -65,5 +61,3 @@ tzdata==2026.6
     # via lets-clean-brum-api
 urllib3==2.8.0
     # via botocore
-uvicorn==0.56.0
-    # via lets-clean-brum-api

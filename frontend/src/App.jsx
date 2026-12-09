@@ -6,6 +6,7 @@ import './App.css'
 
 function App() {
   const [eventId, setEventId] = useState(null)
+  const [error, setError] = useState(null)
 
   const path = window.location.pathname
 
@@ -42,6 +43,16 @@ function App() {
 
     const data = await response.json()
 
+    if (!response.ok) {
+      // Keep what the organiser typed and say what to fix.
+      const problems = Array.isArray(data.detail)
+        ? data.detail.map((d) => `${d.loc[d.loc.length - 1]}: ${d.msg}`).join(', ')
+        : 'Something went wrong, please try again.'
+      setError(problems)
+      return
+    }
+
+    setError(null)
     setEventId(data.event_id)
 
     form.reset()
@@ -62,6 +73,8 @@ function App() {
       <h1>Create a Clean-up Event</h1>
       <p>Fill in the details below to create an event.</p>
 
+      {error && <p role="alert">Please fix: {error}</p>}
+
       <form onSubmit={handleSubmit}>
         <div className="form-field">
           <label htmlFor="title">Title</label>
@@ -69,6 +82,7 @@ function App() {
             type="text"
             id="title"
             name="title"
+            maxLength={120}
             placeholder="e.g. Cannon Hill Park litter pick"
             required
           />
@@ -79,6 +93,7 @@ function App() {
           <textarea
             id="description"
             name="description"
+            maxLength={2000}
             placeholder="Describe the clean-up event"
             required
           />
@@ -90,6 +105,7 @@ function App() {
             type="text"
             id="location"
             name="location"
+            maxLength={200}
             placeholder="e.g. Cannon Hill Park, main gate"
             required
           />

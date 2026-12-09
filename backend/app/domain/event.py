@@ -2,6 +2,10 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
+from zoneinfo import ZoneInfo
+
+BIRMINGHAM = ZoneInfo("Europe/London")
+"""Every clean-up happens in Birmingham, so local times are Europe/London."""
 
 
 class EventStatus(StrEnum):

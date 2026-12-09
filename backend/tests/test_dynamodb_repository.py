@@ -66,7 +66,8 @@ def test_list_follows_scan_pagination(table):
     assert len(calls) > 1
 
 
-def test_settings_default_to_eu_west_2_and_events_table():
+def test_settings_default_to_eu_west_2_and_events_table(monkeypatch):
+    monkeypatch.delenv("REPOSITORY_BACKEND")  # conftest pins memory mode
     settings = Settings(_env_file=None)
     assert settings.aws_region == "eu-west-2"
     assert settings.events_table_name == "Events"

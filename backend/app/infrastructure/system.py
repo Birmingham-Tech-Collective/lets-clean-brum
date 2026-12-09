@@ -2,9 +2,8 @@
 
 import uuid
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
-BIRMINGHAM = ZoneInfo("Europe/London")
+from app.domain import BIRMINGHAM
 
 
 class SystemClock:
