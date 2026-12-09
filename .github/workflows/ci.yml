@@ -46,3 +46,22 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  terraform:
+    name: Terraform fmt and validate
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        dir: [infra/bootstrap, infra/envs/dev]
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive
+      # No AWS credentials needed: -backend=false skips the S3 state, validate only reads the code.
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
