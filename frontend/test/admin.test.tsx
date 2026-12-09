@@ -40,10 +40,10 @@ describe('admin', () => {
     const row = card('Digbeth canal towpath clean-up')
     const select = within(row).getByLabelText(/Status/)
     const save = within(row).getByRole('button', { name: /Save/ })
-    expect(save).toBeDisabled()
+    expect(save).toHaveAttribute('aria-disabled', 'true')
 
     fireEvent.change(select, { target: { value: 'cancelled' } })
-    expect(save).toBeEnabled()
+    expect(save).toHaveAttribute('aria-disabled', 'false')
     expect(within(row).getByText('Unsaved')).toBeInTheDocument()
 
     await userEvent.click(save)
@@ -51,8 +51,55 @@ describe('admin', () => {
     expect(within(row).queryByText('Unsaved')).toBeNull()
     expect(screen.getByText('Saved: Digbeth canal towpath clean-up is now Cancelled')).toBeInTheDocument()
     expect((await api.get('sample-2'))?.status).toBe('cancelled')
-    expect(save).toBeDisabled()
-    expect(select).toHaveFocus()
+    expect(save).toHaveAttribute('aria-disabled', 'true')
+    expect(save).toHaveFocus() // focus isn't dropped to the page when the save finishes
+  })
+
+  it("keeps a status picked while an earlier save was still running", async () => {
+    const api = makeApi()
+    let finish: () => void = () => {}
+    const original = api.updateStatus.bind(api)
+    vi.spyOn(api, 'updateStatus').mockImplementation(
+      (id, status) => new Promise((resolve) => (finish = () => resolve(original(id, status)))),
+    )
+    renderAt('/admin', api)
+    await screen.findByRole('list')
+    const row = card('Digbeth canal towpath clean-up')
+    const select = within(row).getByLabelText(/Status/)
+    fireEvent.change(select, { target: { value: 'cancelled' } })
+    await userEvent.click(within(row).getByRole('button', { name: /Save/ }))
+    fireEvent.change(select, { target: { value: 'completed' } })
+    finish()
+    expect(await screen.findByText('Saved: Digbeth canal towpath clean-up is now Cancelled')).toBeInTheDocument()
+    expect(select).toHaveValue('completed')
+    expect(within(row).getByText('Unsaved')).toBeInTheDocument()
+  })
+
+  it('keeps a just-saved row on screen when it no longer matches the filter', async () => {
+    renderAt('/admin')
+    await screen.findByRole('list')
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'upcoming' } })
+    const row = card('Digbeth canal towpath clean-up')
+    fireEvent.change(within(row).getByLabelText(/Status/), { target: { value: 'cancelled' } })
+    const save = within(row).getByRole('button', { name: /Save/ })
+    await userEvent.click(save)
+    expect(await within(row).findByText('Saved ✓')).toBeInTheDocument()
+    expect(save).toHaveFocus()
+    // Changing the filter again tidies it away.
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'all' } })
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'upcoming' } })
+    expect(screen.queryByRole('link', { name: /Digbeth canal towpath/ })).toBeNull()
+  })
+
+  it('explains when the event was deleted by someone else', async () => {
+    const api = makeApi()
+    vi.spyOn(api, 'updateStatus').mockRejectedValue(new ApiError('Event not found', 404))
+    renderAt('/admin', api)
+    await screen.findByRole('list')
+    const row = card('Digbeth canal towpath clean-up')
+    fireEvent.change(within(row).getByLabelText(/Status/), { target: { value: 'completed' } })
+    await userEvent.click(within(row).getByRole('button', { name: /Save/ }))
+    expect(await within(row).findByRole('alert')).toHaveTextContent(/has been deleted\. Reload the page/)
   })
 
   it('shows a save failure on the row and keeps the chosen value', async () => {

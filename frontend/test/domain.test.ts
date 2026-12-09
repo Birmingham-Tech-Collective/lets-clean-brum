@@ -4,6 +4,7 @@ import {
   longDateTime,
   parseLocal,
   postedDate,
+  postedDateTime,
   shortDate,
   whenShort,
 } from '../src/domain/dates'
@@ -33,6 +34,10 @@ describe('dates', () => {
 
   it('shows posted dates in Birmingham', () => {
     expect(postedDate('2027-06-30T23:30:00+00:00')).toBe('1 July 2027')
+    // British Summer Time is UTC+1; Greenwich Mean Time is UTC+0.
+    expect(postedDateTime('2027-06-30T23:30:00+00:00')).toBe('1 Jul 2027, 00:30')
+    expect(postedDateTime('2027-01-15T09:05:00Z')).toBe('15 Jan 2027, 09:05')
+    expect(postedDateTime('not a date')).toBe('')
   })
 })
 

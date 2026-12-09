@@ -3,7 +3,8 @@
  * moderators bookmark it. Lists every event by date so spam and duplicates can be spotted, and
  * lets a moderator change an event's status.
  */
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
+import { ApiError } from '../api/EventsApi'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { StatusPill } from '../components/StatusPill'
 import { LoadError, Loading } from '../components/States'
@@ -29,17 +30,26 @@ export function AdminPage() {
   const api = useEventsApi()
   const now = useLocalNow()
   const [state, reload] = useLoad(() => api.list())
-  const [events, setEvents] = useState<CleanUpEvent[]>([])
+  // Events saved on this page, by id, laid over what was loaded (so there's no extra render
+  // where the list is empty while it's copied into state).
+  const [updates, setUpdates] = useState<Record<string, CleanUpEvent>>({})
   const [rows, setRows] = useState<Record<string, RowState>>({})
   const [filter, setFilter] = useState<Filter>('all')
+  // Rows saved since the filter last changed stay on screen even if they no longer match it, so
+  // "Saved ✓" is seen and focus isn't lost while working down a filtered list.
+  const [pinned, setPinned] = useState<Set<string>>(new Set())
   const [announcement, setAnnouncement] = useState('')
   useDocumentTitle('Admin')
 
-  useEffect(() => {
-    if (state.status !== 'ready') return
-    setEvents([...state.data].sort((a, b) => a.date_time.localeCompare(b.date_time)))
-    setRows({})
-  }, [state])
+  const events = useMemo(
+    () =>
+      state.status === 'ready'
+        ? state.data
+            .map((e) => updates[e.event_id] ?? e)
+            .sort((a, b) => a.date_time.localeCompare(b.date_time))
+        : [],
+    [state, updates],
+  )
 
   const rowFor = (event: CleanUpEvent): RowState =>
     rows[event.event_id] ?? { draft: event.status, saving: false, saved: false, error: null }
@@ -55,6 +65,8 @@ export function AdminPage() {
       e.returnValue = ''
     }
     const guardLinks = (e: MouseEvent) => {
+      // Ctrl/Cmd/Shift-click and middle-click open a new tab or window: nothing is lost.
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
       const link = (e.target as Element | null)?.closest?.('a[href]')
       if (!link || link.getAttribute('target') === '_blank') return
       if (!window.confirm('You have unsaved status changes. Leave this page without saving them?')) {
@@ -74,24 +86,39 @@ export function AdminPage() {
     setRows((current) => ({ ...current, [id]: { ...(current[id] ?? rowFor(event)), ...patch } }))
 
   async function save(event: CleanUpEvent) {
-    const { draft } = rowFor(event)
+    const row = rowFor(event)
+    if (row.saving || row.draft === event.status) return
+    const sent = row.draft
     patchRow(event.event_id, { saving: true, saved: false, error: null }, event)
     try {
-      const updated = await api.updateStatus(event.event_id, draft)
-      setEvents((list) => list.map((e) => (e.event_id === updated.event_id ? updated : e)))
-      patchRow(event.event_id, { draft: updated.status, saving: false, saved: true }, event)
+      const updated = await api.updateStatus(event.event_id, sent)
+      setUpdates((current) => ({ ...current, [updated.event_id]: updated }))
+      setPinned((current) => new Set(current).add(updated.event_id))
+      // If the moderator picked another status while this was saving, keep their new choice.
+      setRows((current) => {
+        const latest = current[event.event_id]
+        const draft = latest && latest.draft !== sent ? latest.draft : updated.status
+        return { ...current, [event.event_id]: { draft, saving: false, saved: true, error: null } }
+      })
       setAnnouncement(`Saved: ${updated.title} is now ${STATUS_LABELS[updated.status]}`)
-      // Save becomes disabled again, which would drop focus to the page: put it back on the select.
-      document.getElementById(`status-${event.event_id}`)?.focus()
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Something went wrong'
-      patchRow(event.event_id, { saving: false, error: `Couldn't save: ${message}. Try again.` }, event)
-      setAnnouncement(`Couldn't save ${event.title}`)
+      const message =
+        error instanceof ApiError && error.status === 404
+          ? 'This clean-up has been deleted. Reload the page to see the latest list.'
+          : `Couldn't save: ${error instanceof Error ? error.message : 'Something went wrong'}. Try again.`
+      patchRow(event.event_id, { saving: false, error: message }, event)
     }
   }
 
-  const visible = events.filter((e) =>
-    filter === 'all' ? true : filter === 'overdue' ? isOverdue(e, now) : e.status === filter,
+  const changeFilter = (next: Filter) => {
+    setFilter(next)
+    setPinned(new Set())
+  }
+
+  const visible = events.filter(
+    (e) =>
+      pinned.has(e.event_id) ||
+      (filter === 'all' ? true : filter === 'overdue' ? isOverdue(e, now) : e.status === filter),
   )
   const overdueCount = events.filter((e) => isOverdue(e, now)).length
 
@@ -121,7 +148,7 @@ export function AdminPage() {
                 id="status-filter"
                 class="input select"
                 value={filter}
-                onChange={(e) => setFilter(e.currentTarget.value as Filter)}
+                onChange={(e) => changeFilter(e.currentTarget.value as Filter)}
               >
                 <option value="all">All clean-ups ({events.length})</option>
                 <option value="overdue">Date passed, still Upcoming ({overdueCount})</option>
@@ -133,14 +160,16 @@ export function AdminPage() {
               </select>
             </div>
             {unsavedCount > 0 && (
-              <p class="admin-toolbar__unsaved" role="status">
+              <p class="admin-toolbar__unsaved">
                 {unsavedCount === 1 ? '1 unsaved change' : `${unsavedCount} unsaved changes`}
               </p>
             )}
           </div>
 
           {visible.length === 0 ? (
-            <p class="state">{events.length === 0 ? 'No clean-ups have been posted yet.' : 'Nothing matches this filter.'}</p>
+            <p class="state">
+              {events.length === 0 ? 'No clean-ups have been posted yet.' : 'Nothing matches this filter.'}
+            </p>
           ) : (
             <ul class="admin-list">
               {visible.map((event) => {
@@ -194,10 +223,12 @@ export function AdminPage() {
                             </option>
                           ))}
                         </select>
+                        {/* aria-disabled rather than disabled, so keyboard focus stays on the
+                            button through a save (a disabled button drops focus to the page). */}
                         <button
                           type="button"
                           class="button button--primary admin-card__save"
-                          disabled={!unsaved || row.saving}
+                          aria-disabled={!unsaved || row.saving}
                           onClick={() => save(event)}
                         >
                           {row.saving ? 'Saving…' : 'Save'}

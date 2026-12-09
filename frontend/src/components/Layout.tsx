@@ -17,11 +17,11 @@ export function Header() {
     <header class="site-header">
       <div class="site-header__inner">
         <div class="brand-group">
-        <a class="brand" href="/">
-          <Logo />
-          <span class="brand__name">Let's Clean Brum</span>
-        </a>
-        {path.startsWith('/admin') && <span class="admin-tag">Admin</span>}
+          <a class="brand" href="/">
+            <Logo />
+            <span class="brand__name">Let's Clean Brum</span>
+          </a>
+          {path.startsWith('/admin') && <span class="admin-tag">Admin</span>}
         </div>
         <nav class="site-nav" aria-label="Main">
           <a class="site-nav__link" href="/events" aria-current={current(path.startsWith('/events'))}>
