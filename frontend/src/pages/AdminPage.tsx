@@ -27,6 +27,13 @@ interface RowState {
 
 const firstLine = (text: string) => text.split('\n').find((line) => line.trim()) ?? ''
 
+/** "Couldn't save: <reason>", with a nudge to try again unless the reason already says so. */
+function failure(action: string, error: unknown): string {
+  const reason = (error instanceof Error && error.message.trim()) || 'Something went wrong.'
+  const sentence = /[.!?]$/.test(reason) ? reason : `${reason}.`
+  return `Couldn't ${action}: ${sentence}${/try again/i.test(sentence) ? '' : ' Try again.'}`
+}
+
 export function AdminPage() {
   const api = useEventsApi()
   const now = useLocalNow()
@@ -44,13 +51,16 @@ export function AdminPage() {
   const [confirming, setConfirming] = useState<CleanUpEvent | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
-  const [deletedMessage, setDeletedMessage] = useState<string | null>(null)
+  const deleteOpener = useRef<HTMLElement | null>(null)
+  // A new object per delete, so deleting two identical duplicates in a row still moves focus.
+  const [deleted, setDeleted] = useState<{ message: string } | null>(null)
   const deletedRef = useRef<HTMLParagraphElement>(null)
 
-  // The Delete button that opened the dialog has gone with its row: focus the confirmation.
+  // The Delete button that opened the dialog has gone with its row: focus the confirmation, which
+  // also gets it read out.
   useEffect(() => {
-    if (deletedMessage) deletedRef.current?.focus()
-  }, [deletedMessage])
+    if (deleted) deletedRef.current?.focus()
+  }, [deleted])
   useDocumentTitle('Admin')
 
   const events = useMemo(
@@ -118,7 +128,7 @@ export function AdminPage() {
       const message =
         error instanceof ApiError && error.status === 404
           ? 'This clean-up has been deleted. Reload the page to see the latest list.'
-          : `Couldn't save: ${error instanceof Error ? error.message : 'Something went wrong'}. Try again.`
+          : failure('save', error)
       patchRow(event.event_id, { saving: false, error: message }, event)
     }
   }
@@ -134,7 +144,7 @@ export function AdminPage() {
       const gone = error instanceof ApiError && error.status === 404
       if (!gone) {
         setDeleting(false)
-        setDeleteError(`Couldn't delete: ${error instanceof Error ? error.message : 'something went wrong'}. Try again.`)
+        setDeleteError(failure('delete', error))
         return
       }
       // Already deleted (by another moderator, say): the outcome is the same.
@@ -149,8 +159,7 @@ export function AdminPage() {
     })
     setDeleting(false)
     setConfirming(null)
-    setDeletedMessage(message)
-    setAnnouncement(message)
+    setDeleted({ message })
   }
 
   const changeFilter = (next: Filter) => {
@@ -178,9 +187,9 @@ export function AdminPage() {
         {announcement}
       </p>
 
-      {deletedMessage && (
+      {deleted && (
         <p class="notice notice--success" ref={deletedRef} tabIndex={-1}>
-          {deletedMessage}
+          {deleted.message}
         </p>
       )}
 
@@ -293,8 +302,10 @@ export function AdminPage() {
                       <button
                         type="button"
                         class="button button--secondary button--small admin-card__delete"
-                        onClick={() => {
+                        onClick={(e) => {
+                          deleteOpener.current = e.currentTarget
                           setDeleteError(null)
+                          setDeleted(null)
                           setConfirming(event)
                         }}
                       >
@@ -317,10 +328,12 @@ export function AdminPage() {
               title="Delete this clean-up?"
               confirmLabel="Yes, delete"
               cancelLabel="Keep it"
+              busyLabel="Deleting…"
               busy={deleting}
               error={deleteError}
+              returnFocusTo={deleteOpener.current}
               onConfirm={confirmDelete}
-              onCancel={() => !deleting && setConfirming(null)}
+              onCancel={() => setConfirming(null)}
             >
               <dl class="summary">
                 <div>

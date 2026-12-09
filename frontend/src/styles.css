@@ -11,6 +11,7 @@
   --input-border: #a9a694;
   --error: #b42318;
   --error-tint: #fdecea;
+  --error-hover: #8f1c13;
   --yellow: #f6c445;
 
   --pill-upcoming-fg: #14532d;
@@ -296,7 +297,7 @@ a:hover {
 }
 
 .button--danger:hover {
-  background: #8f1c13;
+  background: var(--error-hover);
   color: #ffffff;
 }
 
