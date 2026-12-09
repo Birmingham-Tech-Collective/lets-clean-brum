@@ -1,0 +1,38 @@
+"""HTTP routes. Thin: parse the request, call a use case, shape the response."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, status
+
+from app.api.container import Container, get_container
+from app.api.schemas import EventCreate, EventOut
+from app.application.use_cases import NewEvent
+
+router = APIRouter()
+ContainerDep = Annotated[Container, Depends(get_container)]
+
+
+@router.get("/", include_in_schema=False)
+def root() -> dict[str, str]:
+    return {"message": "Let's Clean Brum API is running"}
+
+
+@router.get("/health", tags=["health"])
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@router.post("/events", status_code=status.HTTP_200_OK, response_model=EventOut, tags=["events"])
+def create_event(body: EventCreate, container: ContainerDep) -> EventOut:
+    event = container.create_event.execute(NewEvent(**body.model_dump()))
+    return EventOut.from_domain(event)
+
+
+@router.get("/events", response_model=list[EventOut], tags=["events"])
+def list_events(container: ContainerDep) -> list[EventOut]:
+    return [EventOut.from_domain(e) for e in container.list_events.execute()]
+
+
+@router.get("/events/{event_id}", response_model=EventOut, tags=["events"])
+def get_event(event_id: str, container: ContainerDep) -> EventOut:
+    return EventOut.from_domain(container.get_event.execute(event_id))

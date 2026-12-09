@@ -1,0 +1,25 @@
+"""Domain errors. The API layer maps these to HTTP responses."""
+
+from dataclasses import dataclass
+
+
+class DomainError(Exception):
+    """Base class for errors the application expects and handles."""
+
+
+class EventNotFound(DomainError):
+    def __init__(self, event_id: str) -> None:
+        super().__init__(f"Event {event_id} not found")
+        self.event_id = event_id
+
+
+@dataclass(frozen=True, slots=True)
+class FieldError:
+    field: str
+    message: str
+
+
+class InvalidEvent(DomainError):
+    def __init__(self, errors: list[FieldError]) -> None:
+        super().__init__("; ".join(f"{e.field}: {e.message}" for e in errors))
+        self.errors = errors
