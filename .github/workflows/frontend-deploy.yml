@@ -1,0 +1,92 @@
+# When frontend code reaches main: check and build it against the deployed API, upload it to the
+# S3 bucket, and invalidate CloudFront's cache so the change is live within a few minutes.
+#
+# Repository variables (Settings → Secrets and variables → Actions → Variables), all printed by
+# `terraform output` in infra/envs/dev. Until AWS_ROLE_ARN is set only the checks and build run.
+#   AWS_ROLE_ARN                required
+#   API_URL                     api_url: baked into the build as VITE_API_BASE_URL
+#   WEB_BUCKET_NAME             web_bucket_name
+#   CLOUDFRONT_DISTRIBUTION_ID  cloudfront_distribution_id
+name: Frontend deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - frontend/**
+      - .github/workflows/frontend-deploy.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Check and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+        env:
+          VITE_API_BASE_URL: ${{ vars.API_URL }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 7
+
+  deploy:
+    name: Deploy to S3 + CloudFront
+    needs: build # failing checks block the deploy
+    # The AWS role only trusts main, so a manual run from another branch would fail at sign-in.
+    if: vars.AWS_ROLE_ARN != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # for the OIDC token AWS exchanges for temporary credentials
+    steps:
+      - name: Check the deploy settings
+        env:
+          API_URL: ${{ vars.API_URL }}
+          WEB_BUCKET_NAME: ${{ vars.WEB_BUCKET_NAME }}
+          CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+        run: |
+          missing=0
+          for name in API_URL WEB_BUCKET_NAME CLOUDFRONT_DISTRIBUTION_ID; do
+            if [ -z "${!name}" ]; then echo "::error::Set the $name repository variable"; missing=1; fi
+          done
+          exit $missing
+
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: frontend/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-west-2
+
+      - name: Upload and invalidate
+        run: frontend/scripts/deploy.sh "${{ vars.WEB_BUCKET_NAME }}" "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}"
