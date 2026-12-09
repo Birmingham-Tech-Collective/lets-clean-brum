@@ -64,13 +64,29 @@ rm terraform.tfstate terraform.tfstate.backup
 ```bash
 cd ../envs/dev
 terraform init -backend-config="bucket=$BUCKET"
-terraform apply      # with nothing defined yet this creates no resources: it records the state
+terraform apply      # creates the resources listed below
 aws s3 ls "s3://$BUCKET/envs/dev/"                  # terraform.tfstate should be listed
 ```
 
 Provider versions are pinned in each directory's `.terraform.lock.hcl` (committed), so your
 machine and CI use the same AWS provider. To upgrade it on purpose, run `terraform init -upgrade`
 and commit the changed lock file.
+
+## What's in `envs/dev`
+
+| File | Resources |
+|---|---|
+| `dynamodb.tf` | The `lets-clean-brum-dev-events` table: partition key `event_id`, on-demand billing, point-in-time recovery on. Deletion protection is on; set `events_deletion_protection = false` before destroying it. |
+
+To prove the table is fully defined in code (issue #8), turn deletion protection off, destroy just
+the table, and create it again. This deletes every event in it.
+
+```bash
+cd infra/envs/dev
+terraform apply   -var events_deletion_protection=false -target=aws_dynamodb_table.events
+terraform destroy -var events_deletion_protection=false -target=aws_dynamodb_table.events
+terraform apply   # recreates the table, with deletion protection back on
+```
 
 ## Checking changes without AWS
 
