@@ -63,11 +63,10 @@ On Windows (PowerShell): `irm https://aspire.dev/install.ps1 | iex`.
 From the root of the repository:
 
 ```bash
-cd frontend
-npm install
-cd ..
 aspire run
 ```
+
+Aspire installs the backend's Python packages (`uv sync`) and the frontend's npm packages (`npm ci`) before starting them.
 
 That starts:
 
@@ -79,9 +78,11 @@ That starts:
 
 Open the dashboard link printed in the terminal, then click the `frontend` URL. The `api` resource links to the Swagger docs at `/docs`.
 
+The dashboard also shows the backend's traces. Over HTTPS (the default profile) that needs the .NET development certificate to be trusted: run `dotnet dev-certs https --trust` once. Or use the plain-HTTP profile with `aspire run --launch-profile http`.
+
 ### Mock mode (no Docker)
 
-Every external service has a mock, so you can run the app without Docker or AWS:
+The database has a mock, so you can run the app without Docker or AWS:
 
 ```bash
 LCB_USE_MOCKS=true aspire run
@@ -93,7 +94,7 @@ This skips the DynamoDB container and runs the backend against its in-memory rep
 
 ### Running the parts by hand
 
-You can still run each part without Aspire. Backend, in memory mode:
+You can still run each part without Aspire. Backend, in memory mode (or copy `backend/.env.example` to `backend/.env` to use DynamoDB Local in Docker instead):
 
 ```bash
 cd backend

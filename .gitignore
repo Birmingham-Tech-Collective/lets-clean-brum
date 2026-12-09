@@ -53,8 +53,6 @@ crash.log
 crash.*.log
 
 ####################################
-# .NET / Aspire AppHost
+# Aspire (the file-based AppHost builds outside the repo)
 ####################################
-bin/
-obj/
 .aspire/

@@ -11,6 +11,9 @@
 var builder = DistributedApplication.CreateBuilder(args);
 
 var useMocks = IsTrue(builder.Configuration["UseMocks"]) || IsTrue(builder.Configuration["LCB_USE_MOCKS"]);
+Console.WriteLine(useMocks
+    ? "Mock mode: in-memory backend with sample data, no Docker."
+    : "DynamoDB Local in Docker. No Docker? Run with LCB_USE_MOCKS=true.");
 
 var api = builder.AddUvicornApp("api", "./backend", "app.main:app")
     .WithUv()
@@ -28,7 +31,7 @@ if (useMocks)
 }
 else
 {
-    var dynamo = builder.AddContainer("dynamodb", "amazon/dynamodb-local")
+    var dynamo = builder.AddContainer("dynamodb", "amazon/dynamodb-local", "3.3.2")
         .WithHttpEndpoint(targetPort: 8000, name: "http")
         .WithArgs("-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory");
 
@@ -41,6 +44,8 @@ else
 // The Vite dev server proxies /api to the backend (see frontend/vite.config), using the
 // API_HTTP variable that WithReference(api) injects.
 builder.AddViteApp("frontend", "./frontend")
+    // `npm ci` installs exactly what package-lock.json says and never rewrites it.
+    .WithNpm(installCommand: "ci")
     .WithReference(api)
     .WaitFor(api)
     .WithEnvironment("VITE_API_BASE_URL", "/api")
@@ -48,4 +53,5 @@ builder.AddViteApp("frontend", "./frontend")
 
 builder.Build().Run();
 
-static bool IsTrue(string? value) => bool.TryParse(value, out var result) && result;
+static bool IsTrue(string? value) =>
+    value?.Trim().ToLowerInvariant() is "true" or "1" or "yes" or "on";
