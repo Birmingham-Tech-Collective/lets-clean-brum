@@ -73,6 +73,17 @@ class UpdateEventStatus:
         return event
 
 
+class DeleteEvent:
+    """Moderators remove spam and duplicates. Deleting is permanent."""
+
+    def __init__(self, repository: EventRepository) -> None:
+        self._repository = repository
+
+    def execute(self, event_id: str) -> None:
+        if not self._repository.delete(event_id):
+            raise EventNotFound(event_id)
+
+
 class GetEvent:
     def __init__(self, repository: EventRepository) -> None:
         self._repository = repository

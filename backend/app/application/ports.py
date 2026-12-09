@@ -17,6 +17,10 @@ class EventRepository(Protocol):
         """Change only the status. Returns the updated event, or None if it doesn't exist."""
         ...
 
+    def delete(self, event_id: str) -> bool:
+        """Remove the event. Returns False if it didn't exist."""
+        ...
+
 
 class Clock(Protocol):
     def now(self) -> datetime:

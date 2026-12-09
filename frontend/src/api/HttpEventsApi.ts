@@ -39,6 +39,10 @@ export class HttpEventsApi implements EventsApi {
     })
   }
 
+  remove(eventId: string): Promise<void> {
+    return this.request<void>(`/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' })
+  }
+
   protected async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     let response: Response
     try {

@@ -71,3 +71,7 @@ class DynamoDbEventRepository:
                 return None
             raise
         return from_item(response["Attributes"])
+
+    def delete(self, event_id: str) -> bool:
+        response = self._table.delete_item(Key={"event_id": event_id}, ReturnValues="ALL_OLD")
+        return "Attributes" in response

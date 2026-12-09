@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/preact'
+import { fireEvent, screen, waitFor, within } from '@testing-library/preact'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../src/api/EventsApi'
@@ -145,5 +145,131 @@ describe('admin', () => {
   it('is not linked from the public pages', async () => {
     renderAt('/')
     expect(screen.queryByRole('link', { name: /admin/i })).toBeNull()
+  })
+})
+
+describe('admin delete', () => {
+  async function openDialog() {
+    await screen.findByRole('list')
+    await userEvent.click(within(card('Digbeth canal towpath clean-up')).getByRole('button', { name: /Delete/ }))
+    return screen.getByRole('alertdialog')
+  }
+
+  it('asks first, naming the event, with "Keep it" focused', async () => {
+    renderAt('/admin')
+    const dialog = await openDialog()
+    expect(dialog).toHaveAccessibleName('Delete this clean-up?')
+    expect(within(dialog).getByText('Digbeth canal towpath clean-up')).toBeInTheDocument()
+    expect(within(dialog).getByText('Sun 10 Jan, 11:00')).toBeInTheDocument()
+    expect(within(dialog).getByText('Typhoo Wharf steps, Digbeth B9')).toBeInTheDocument()
+    expect(within(dialog).getByText("This can't be undone.")).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Keep it' })).toHaveFocus()
+  })
+
+  it('does nothing when cancelled, by button or Escape', async () => {
+    const api = makeApi()
+    const remove = vi.spyOn(api, 'remove')
+    renderAt('/admin', api)
+    const dialog = await openDialog()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep it' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await openDialog()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(remove).not.toHaveBeenCalled()
+    expect(await api.get('sample-2')).not.toBeNull()
+    expect(within(card('Digbeth canal towpath clean-up')).getByRole('button', { name: /Delete/ })).toHaveFocus()
+  })
+
+  it('keeps focus inside the dialog', async () => {
+    renderAt('/admin')
+    const dialog = await openDialog()
+    await userEvent.tab()
+    expect(within(dialog).getByRole('button', { name: 'Yes, delete' })).toHaveFocus()
+    await userEvent.tab()
+    expect(within(dialog).getByRole('button', { name: 'Keep it' })).toHaveFocus()
+  })
+
+  it('deletes on confirm and says what was deleted', async () => {
+    const api = makeApi()
+    renderAt('/admin', api)
+    const dialog = await openDialog()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, delete' }))
+    const notice = await screen.findByText('Deleted: Digbeth canal towpath clean-up (Sun 10 Jan)', { selector: '.notice' })
+    await waitFor(() => expect(notice).toHaveFocus())
+    expect(screen.queryByRole('link', { name: /Digbeth/ })).toBeNull()
+    expect(await api.get('sample-2')).toBeNull()
+  })
+
+  it('shows a failure in the dialog and keeps the event', async () => {
+    const api = makeApi()
+    vi.spyOn(api, 'remove').mockRejectedValue(new ApiError('Server error', 500))
+    renderAt('/admin', api)
+    const dialog = await openDialog()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, delete' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent("Couldn't delete: Server error. Try again.")
+    expect(await api.get('sample-2')).not.toBeNull()
+    // Focus never left the dialog, so the Tab trap and Escape still work after the failure.
+    expect(within(dialog).getByRole('button', { name: 'Yes, delete' })).toHaveFocus()
+    await userEvent.tab()
+    expect(within(dialog).getByRole('button', { name: 'Keep it' })).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('ignores clicks while the delete is running', async () => {
+    const api = makeApi()
+    let finish: () => void = () => {}
+    const remove = vi.spyOn(api, 'remove').mockImplementation(() => new Promise((resolve) => (finish = () => resolve())))
+    renderAt('/admin', api)
+    const dialog = await openDialog()
+    const confirm = within(dialog).getByRole('button', { name: 'Yes, delete' })
+    await userEvent.click(confirm)
+    expect(confirm).toHaveTextContent('Deleting…')
+    expect(confirm).toHaveAttribute('aria-disabled', 'true')
+    expect(confirm).toHaveFocus()
+    await userEvent.click(confirm)
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    expect(remove).toHaveBeenCalledTimes(1)
+    finish()
+    expect(await screen.findByText(/^Deleted: /, { selector: '.notice' })).toBeInTheDocument()
+  })
+
+  it('treats "already deleted" (404) as done', async () => {
+    const api = makeApi()
+    vi.spyOn(api, 'remove').mockRejectedValue(new ApiError('Event not found', 404))
+    renderAt('/admin', api)
+    const dialog = await openDialog()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, delete' }))
+    expect(await screen.findByText('Deleted: Digbeth canal towpath clean-up (Sun 10 Jan)', { selector: '.notice' })).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.queryByRole('link', { name: /Digbeth canal/ })).toBeNull()
+  })
+
+  it('moves focus to the notice again when deleting an identical duplicate', async () => {
+    const twin = { title: 'Twin clean-up', date_time: '2027-01-16T10:00' }
+    const api = makeApi([event({ event_id: 'a', ...twin }), event({ event_id: 'b', ...twin })])
+    renderAt('/admin', api)
+    await screen.findByRole('list')
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(screen.getAllByRole('button', { name: /^Delete/ })[0]!)
+      await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Yes, delete' }))
+      const notice = await screen.findByText('Deleted: Twin clean-up (Sat 16 Jan)', { selector: '.notice' })
+      await waitFor(() => expect(notice).toHaveFocus())
+    }
+    expect(await api.list()).toHaveLength(0)
+  })
+
+  it('makes the page behind the dialog unreachable while it is open', async () => {
+    const app = document.createElement('div')
+    app.id = 'app'
+    document.body.append(app)
+    renderAt('/admin')
+    await openDialog()
+    expect(app).toHaveAttribute('inert')
+    await userEvent.keyboard('{Escape}')
+    expect(app).not.toHaveAttribute('inert')
+    app.remove()
   })
 })

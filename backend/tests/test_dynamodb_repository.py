@@ -90,3 +90,11 @@ def test_update_status_does_not_create_missing_events(table):
     repository = DynamoDbEventRepository(table)
     assert repository.update_status("ghost", EventStatus.COMPLETED) is None
     assert repository.get("ghost") is None
+
+
+def test_delete_reports_whether_the_event_existed(table):
+    repository = DynamoDbEventRepository(table)
+    repository.add(make_event("a"))
+    assert repository.delete("a") is True
+    assert repository.get("a") is None
+    assert repository.delete("a") is False

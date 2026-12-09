@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, Path, Response, status
 
 from app.api.container import Container, get_container
 from app.api.schemas import EventCreate, EventOut, EventStatusUpdate
@@ -46,3 +46,10 @@ def update_event_status(
 ) -> EventOut:
     """Change an event's status (upcoming, cancelled or completed). Nothing else is editable."""
     return EventOut.from_domain(container.update_event_status.execute(event_id, body.status))
+
+
+@router.delete("/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["events"])
+def delete_event(event_id: EventId, container: ContainerDep) -> Response:
+    """Permanently remove an event, e.g. spam or a duplicate."""
+    container.delete_event.execute(event_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
