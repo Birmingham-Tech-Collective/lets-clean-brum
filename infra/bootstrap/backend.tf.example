@@ -1,0 +1,12 @@
+# Step 2 of infra/README.md: after the first `terraform apply` has created the bucket, copy this
+# to backend.tf and run
+#   terraform init -migrate-state -backend-config="bucket=$BUCKET"
+# to move the bootstrap's own state into the bucket it created.
+terraform {
+  backend "s3" {
+    key          = "bootstrap/terraform.tfstate"
+    region       = "eu-west-2" # must match var.aws_region
+    encrypt      = true
+    use_lockfile = true
+  }
+}

@@ -1,6 +1,6 @@
 terraform {
-  # 1.10+ for S3-native state locking (use_lockfile) in the environments that use this bucket.
-  required_version = ">= 1.10"
+  # 1.11+: S3-native state locking (use_lockfile) became generally available in 1.11.
+  required_version = ">= 1.11"
 
   required_providers {
     aws = {
@@ -10,8 +10,8 @@ terraform {
   }
 
   # The bootstrap creates the state bucket, so its own state can't live there yet. It stays in a
-  # local terraform.tfstate (gitignored): keep that file safe, or see infra/README.md for moving it
-  # into the bucket afterwards.
+  # local terraform.tfstate (gitignored) for the first apply; infra/README.md step 2 then moves it
+  # into the bucket, using backend.tf.example.
 }
 
 provider "aws" {

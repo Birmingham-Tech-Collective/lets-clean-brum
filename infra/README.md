@@ -15,9 +15,15 @@ The layout follows the bootstrap + `envs/<name>` pattern from
 
 ## 1. Bootstrap the account (once)
 
-You need the [AWS CLI](https://aws.amazon.com/cli/) signed in to the account that will pay for
-this (see [Docs/spec.md § 11](../Docs/spec.md#11-open-questions-to-settle-before-starting)), and
-Terraform 1.10 or later.
+You need Terraform 1.11 or later and the [AWS CLI](https://aws.amazon.com/cli/) signed in to the
+account that will pay for this (see
+[Docs/spec.md § 11](../Docs/spec.md#11-open-questions-to-settle-before-starting)). Check which
+account you're using before creating anything:
+
+```bash
+aws sts get-caller-identity          # shows the account ID you're about to use
+export AWS_PROFILE=<name>            # only if you use SSO or named profiles
+```
 
 ```bash
 cd infra/bootstrap
@@ -29,23 +35,42 @@ terraform apply
 This creates:
 
 - **The state bucket** `lets-clean-brum-tfstate-<account id>`: private, versioned, encrypted,
-  HTTPS-only, with old versions expiring after 90 days. Locking uses S3 lock files
-  (`use_lockfile`), so there's no DynamoDB lock table to pay for.
+  HTTPS-only. Old versions expire after 90 days, but the 10 most recent are always kept. Locking
+  uses S3 lock files (`use_lockfile`), so there's no DynamoDB lock table to pay for.
 - **A monthly budget** (default $5) that emails you at 80% of actual spend and when the forecast
-  passes 100%. AWS sends a confirmation email to each address first: click the link in it.
+  passes 100%. It counts usage before credits, so free-tier credits don't hide it.
 
-The bootstrap's own state stays in `infra/bootstrap/terraform.tfstate` on your machine (it's
-gitignored). Keep it somewhere safe. If you'd rather keep it in the bucket too, add a
-`backend "s3"` block with `key = "bootstrap/terraform.tfstate"` to `versions.tf` and run
-`terraform init -migrate-state`.
+AWS emails each budget address a confirmation link first. Open it while signed in to this AWS
+account. Until you do, the address shows as *Pending* under **Billing → Budgets → Alerts** in the
+console (there's a resend button there), and no alerts are sent.
 
-## 2. Initialise an environment
+## 2. Move the bootstrap's own state into the bucket
+
+The first apply had to keep its state on your machine, because the bucket didn't exist yet. Move it
+into the bucket so it isn't lost with your laptop:
 
 ```bash
-cd infra/envs/dev
-terraform init -backend-config="bucket=$(terraform -chdir=../../bootstrap output -raw state_bucket_name)"
-terraform plan
+BUCKET=$(terraform output -raw state_bucket_name)   # save this before changing the backend
+cp backend.tf.example backend.tf
+terraform init -migrate-state -backend-config="bucket=$BUCKET"   # answer "yes"
+aws s3 ls "s3://$BUCKET/bootstrap/"                 # terraform.tfstate should be listed
+rm terraform.tfstate terraform.tfstate.backup
 ```
+
+`backend.tf` is safe to commit if you like: it contains no secrets or account IDs.
+
+## 3. Initialise an environment
+
+```bash
+cd ../envs/dev
+terraform init -backend-config="bucket=$BUCKET"
+terraform apply      # with nothing defined yet this creates no resources: it records the state
+aws s3 ls "s3://$BUCKET/envs/dev/"                  # terraform.tfstate should be listed
+```
+
+Provider versions are pinned in each directory's `.terraform.lock.hcl` (committed), so your
+machine and CI use the same AWS provider. To upgrade it on purpose, run `terraform init -upgrade`
+and commit the changed lock file.
 
 ## Checking changes without AWS
 

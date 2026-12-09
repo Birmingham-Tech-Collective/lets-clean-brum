@@ -64,7 +64,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "state" {
     filter {}
 
     noncurrent_version_expiration {
-      noncurrent_days = 90
+      noncurrent_days           = 90
+      newer_noncurrent_versions = 10 # always keep the 10 most recent, however old
     }
   }
 
@@ -111,6 +112,12 @@ resource "aws_budgets_budget" "monthly" {
   limit_amount = format("%.2f", var.budget_limit_usd)
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
+
+  # New accounts get promotional credits, and by default the budget counts spend *after* credits,
+  # which stays at $0 until they run out. Count real usage instead, so the alert means something.
+  cost_types {
+    include_credit = false
+  }
 
   notification {
     comparison_operator        = "GREATER_THAN"

@@ -1,5 +1,6 @@
 terraform {
-  required_version = ">= 1.10"
+  # 1.11+: S3-native state locking (use_lockfile) became generally available in 1.11.
+  required_version = ">= 1.11"
 
   required_providers {
     aws = {
@@ -13,7 +14,7 @@ terraform {
   #   terraform init -backend-config="bucket=<state_bucket_name output from bootstrap>"
   backend "s3" {
     key          = "envs/dev/terraform.tfstate"
-    region       = "eu-west-2"
+    region       = "eu-west-2" # where the bootstrap made the bucket (its aws_region)
     encrypt      = true
     use_lockfile = true
   }
