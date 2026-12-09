@@ -1,0 +1,50 @@
+# When Terraform changes reach main, apply them to the dev environment, so nobody runs
+# `terraform apply` from a laptop. The plan was already reviewed on the pull request.
+#
+# Uses the same repository variables as terraform-plan.yml (AWS_ROLE_ARN, TF_STATE_BUCKET) and is
+# skipped until they're set.
+name: Terraform apply
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - infra/envs/dev/**
+      - .github/workflows/terraform-apply.yml
+  workflow_dispatch: # re-run by hand from the Actions tab if needed
+
+permissions:
+  contents: read
+  id-token: write
+
+# Never run two applies at once, and never cancel one halfway through.
+concurrency:
+  group: terraform-apply-dev
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: Apply infra/envs/dev
+    if: vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/envs/dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-west-2
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+      - run: terraform apply -input=false -auto-approve -lock-timeout=5m
+
+      - name: Show the outputs
+        run: terraform output

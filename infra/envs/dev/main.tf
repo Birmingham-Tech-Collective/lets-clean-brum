@@ -3,8 +3,11 @@
 #   #9  Lambda (FastAPI via Mangum) + API Gateway HTTP API (lambda.tf)
 #   #10 S3 + CloudFront for the frontend (frontend.tf)
 
+data "aws_caller_identity" "current" {}
+
 locals {
   name_prefix = "${var.project}-${var.environment}"
+  account_id  = data.aws_caller_identity.current.account_id
 
   site_url = "https://${aws_cloudfront_distribution.web.domain_name}"
   # The deployed site may call the API from a browser, plus any extra origins (e.g. local dev).

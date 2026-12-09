@@ -138,6 +138,43 @@ curl -sI "$SITE/events/anything" | head -1     # HTTP/2 200: app routes open the
 curl -sI "https://$BUCKET.s3.amazonaws.com/index.html" | head -1   # 403: S3 itself refuses
 ```
 
+## Running Terraform from GitHub Actions
+
+After the steps above, changes to `infra/envs/dev` don't need a laptop:
+
+- **`terraform-plan.yml`** runs `terraform plan` on every pull request that touches
+  `infra/envs/dev` and posts the plan as a comment (updated on each push).
+- **`terraform-apply.yml`** runs `terraform apply` when the change is merged to `main`.
+
+They sign in to AWS with **OIDC**: GitHub gives each run a short-lived token, which AWS exchanges
+for temporary credentials for the `lets-clean-brum-github-actions` role made by the bootstrap. No
+AWS keys are stored in GitHub. To switch them on:
+
+1. Apply the bootstrap (step 1). It also creates GitHub's identity provider in your account (set
+   `create_github_oidc_provider = false` in `terraform.tfvars` if the account already has one) and
+   the role.
+2. In GitHub, go to **Settings → Secrets and variables → Actions → Variables** and add two
+   repository *variables* (they aren't secret):
+
+   | Variable | Value |
+   |---|---|
+   | `AWS_ROLE_ARN` | `terraform -chdir=infra/bootstrap output -raw github_actions_role_arn` |
+   | `TF_STATE_BUCKET` | `terraform -chdir=infra/bootstrap output -raw state_bucket_name` |
+
+Until `AWS_ROLE_ARN` is set, every AWS workflow is skipped, so the repository works without an AWS
+account.
+
+**What the role can do.** Only manage resources named `lets-clean-brum-dev-*`, read and write
+`envs/` state in the state bucket, and manage CloudFront and API Gateway (their IDs are generated,
+so they can't be narrowed by name). It can only create IAM roles that carry the
+`lets-clean-brum-app-role-boundary` permissions boundary, which allows nothing beyond the app's
+table and logs, so a workflow can't hand itself more power. Only `main` and pull requests from
+branches in this repository can use it; pull requests from forks get no token.
+
+The plan job runs code from the pull request's branch with this role. Anyone who can push a
+branch here could change the workflow on that branch, so only give write access to people you'd
+trust with the dev environment.
+
 ## Checking changes without AWS
 
 CI runs `terraform fmt -check` and `terraform init -backend=false && terraform validate` on every

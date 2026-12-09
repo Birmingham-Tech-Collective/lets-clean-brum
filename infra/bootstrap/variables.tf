@@ -25,3 +25,21 @@ variable "budget_alert_emails" {
     error_message = "Give at least one email address for budget alerts."
   }
 }
+
+variable "github_repository" {
+  description = "owner/name of the GitHub repository whose workflows may deploy to this account."
+  type        = string
+  default     = "Birmingham-Tech-Collective/lets-clean-brum"
+}
+
+variable "create_github_oidc_provider" {
+  description = "Create GitHub's OIDC identity provider. Set false if the account already has one."
+  type        = bool
+  default     = true
+}
+
+variable "ci_environments" {
+  description = "Environments (infra/envs/<name>) whose resources GitHub Actions may manage."
+  type        = list(string)
+  default     = ["dev"]
+}

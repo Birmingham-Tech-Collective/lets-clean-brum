@@ -1,8 +1,6 @@
 # The frontend: built files in a private S3 bucket, served over HTTPS by CloudFront.
 # Nobody can read the bucket directly; only this CloudFront distribution can (origin access control).
 
-data "aws_caller_identity" "current" {}
-
 # AWS-managed policies: long caching for the hashed build files, and standard security headers.
 data "aws_cloudfront_cache_policy" "caching_optimized" {
   name = "Managed-CachingOptimized"
@@ -14,7 +12,7 @@ data "aws_cloudfront_response_headers_policy" "security_headers" {
 
 resource "aws_s3_bucket" "web" {
   # The account ID keeps the name globally unique.
-  bucket        = "${local.name_prefix}-web-${data.aws_caller_identity.current.account_id}"
+  bucket        = "${local.name_prefix}-web-${local.account_id}"
   force_destroy = true # it only holds build output, which CI can upload again
 }
 

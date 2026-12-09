@@ -32,6 +32,9 @@ data "aws_iam_policy_document" "lambda_assume" {
 resource "aws_iam_role" "api" {
   name               = "${local.function_name}-role"
   assume_role_policy = data.aws_iam_policy_document.lambda_assume.json
+  # Made by infra/bootstrap: GitHub Actions may only create roles that carry it (see
+  # bootstrap/github_actions.tf), so this role can never do more than the app needs.
+  permissions_boundary = "arn:aws:iam::${local.account_id}:policy/${var.project}-app-role-boundary"
 }
 
 # Least privilege: exactly the DynamoDB calls the app makes, on the Events table only, and
