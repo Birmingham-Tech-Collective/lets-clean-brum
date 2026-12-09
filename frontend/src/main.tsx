@@ -8,4 +8,4 @@ import '@fontsource/inter/latin-600.css'
 import '@fontsource/space-grotesk/latin-700.css'
 import './styles.css'
 
-render(<App api={createEventsApi()} />, document.getElementById('app')!)
+createEventsApi().then((api) => render(<App api={api} />, document.getElementById('app')!))

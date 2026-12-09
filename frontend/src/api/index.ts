@@ -1,18 +1,19 @@
 import type { EventsApi } from './EventsApi'
 import { HttpEventsApi } from './HttpEventsApi'
-import { InMemoryEventsApi } from './InMemoryEventsApi'
-import { sampleEvents } from './sampleEvents'
 
 export type { EventsApi } from './EventsApi'
 export { ApiError, ValidationError } from './EventsApi'
 
 /**
  * Picks the adapter from build-time settings: the mock for VITE_API_MODE=mock, else HTTP.
- * Vite replaces import.meta.env at build time, so a normal build drops the mock and its sample
- * data from the bundle.
+ * The mock is a dynamic import, so it's a separate file that a normal build never loads.
  */
-export function createEventsApi(): EventsApi {
+export async function createEventsApi(): Promise<EventsApi> {
   if (import.meta.env.VITE_API_MODE === 'mock') {
+    const [{ InMemoryEventsApi }, { sampleEvents }] = await Promise.all([
+      import('./InMemoryEventsApi'),
+      import('./sampleEvents'),
+    ])
     return new InMemoryEventsApi(sampleEvents(), { delayMs: 300 })
   }
   return new HttpEventsApi(import.meta.env.VITE_API_BASE_URL || '/api')
