@@ -45,7 +45,6 @@ venv/
 # Terraform / Infrastructure
 ####################################
 .terraform/
-.terraform.lock.hcl
 *.tfstate
 *.tfstate.*
 *.tfvars
