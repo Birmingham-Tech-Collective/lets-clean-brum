@@ -76,7 +76,7 @@ and commit the changed lock file.
 
 | File | Resources |
 |---|---|
-| `dynamodb.tf` | The `lets-clean-brum-dev-events` table: partition key `event_id`, on-demand billing. Deletion protection is on; set `events_deletion_protection = false` before destroying it. |
+| `dynamodb.tf` | The `lets-clean-brum-dev-events` table: partition key `event_id`, on-demand billing, point-in-time recovery on. Deletion protection is on; set `events_deletion_protection = false` before destroying it. |
 
 To prove the table is fully defined in code (issue #8), turn deletion protection off, destroy just
 the table, and create it again. This deletes every event in it.

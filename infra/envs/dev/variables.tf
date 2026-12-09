@@ -17,9 +17,9 @@ variable "environment" {
 }
 
 variable "events_point_in_time_recovery" {
-  description = "Continuous backups for the Events table (small extra cost)."
+  description = "Continuous backups for the Events table (priced per GB: pennies at most at this size)."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "events_deletion_protection" {

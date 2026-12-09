@@ -9,5 +9,6 @@ output "events_table_name" {
 }
 
 output "events_table_arn" {
-  value = aws_dynamodb_table.events.arn
+  description = "For IAM policies that grant access to just this table."
+  value       = aws_dynamodb_table.events.arn
 }
