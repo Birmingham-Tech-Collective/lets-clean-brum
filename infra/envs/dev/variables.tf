@@ -27,3 +27,21 @@ variable "events_deletion_protection" {
   type        = bool
   default     = true
 }
+
+variable "cors_allow_origins" {
+  description = "Origins allowed to call the API from a browser. #10 adds the CloudFront URL."
+  type        = list(string)
+  default     = ["http://localhost:5173"]
+}
+
+variable "api_throttle_rate" {
+  description = "Steady-state requests per second the API accepts."
+  type        = number
+  default     = 10
+}
+
+variable "api_throttle_burst" {
+  description = "Short bursts of requests the API accepts above the steady rate."
+  type        = number
+  default     = 20
+}

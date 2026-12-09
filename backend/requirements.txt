@@ -22,6 +22,8 @@ jmespath==1.1.0
     # via
     #   boto3
     #   botocore
+mangum==0.22.0
+    # via lets-clean-brum-api
 opentelemetry-api==1.46.1
     # via fastapi
 pydantic==2.14.4
@@ -46,6 +48,7 @@ typing-extensions==4.16.0
     # via
     #   anyio
     #   fastapi
+    #   mangum
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core

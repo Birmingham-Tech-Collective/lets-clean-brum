@@ -77,6 +77,9 @@ and commit the changed lock file.
 | File | Resources |
 |---|---|
 | `dynamodb.tf` | The `lets-clean-brum-dev-events` table: partition key `event_id`, on-demand billing, point-in-time recovery on. Deletion protection is on; set `events_deletion_protection = false` before destroying it. |
+| `lambda.tf` | The `lets-clean-brum-dev-api` Lambda (Python 3.12, arm64) running FastAPI through Mangum; its log group (14 days); a role that can only Put/Get/Scan/Update/Delete items in the events table and write its own logs; and an API Gateway **HTTP API** with CORS and throttling (10 requests/second, bursts of 20) in front of it. |
+
+### Recreating the Events table
 
 To prove the table is fully defined in code (issue #8), turn deletion protection off, destroy just
 the table, and create it again. This deletes every event in it.
@@ -87,6 +90,25 @@ terraform apply   -var events_deletion_protection=false -target=aws_dynamodb_tab
 terraform destroy -var events_deletion_protection=false -target=aws_dynamodb_table.events
 terraform apply   # recreates the table, with deletion protection back on
 ```
+
+### Deploying the API code
+
+Terraform creates the Lambda with a stand-in that answers every request with a 503 ("The API
+hasn't been deployed yet"), and ignores code changes after that. To upload the real backend:
+
+```bash
+backend/scripts/package_lambda.sh             # builds backend/dist/lambda.zip for arm64
+aws lambda update-function-code \
+  --function-name "$(terraform -chdir=infra/envs/dev output -raw lambda_function_name)" \
+  --zip-file fileb://backend/dist/lambda.zip
+curl "$(terraform -chdir=infra/envs/dev output -raw api_url)health"   # {"status":"ok"}
+```
+
+The backend-deploy workflow (#12) does this automatically on every merge to `main`.
+
+Browsers may only call the API from the origins in `cors_allow_origins` (default:
+`http://localhost:5173`, for a local frontend against the deployed API). #10 adds the CloudFront
+address.
 
 ## Checking changes without AWS
 
