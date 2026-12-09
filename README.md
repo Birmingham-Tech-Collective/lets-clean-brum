@@ -41,124 +41,93 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org/) (LTS) and npm
+- [.NET 10 SDK](https://dotnet.microsoft.com/download) and the [Aspire CLI](https://aspire.dev/get-started/install-cli/), which runs the whole app locally
 - [uv](https://docs.astral.sh/uv/) (installs Python 3.12+ for you)
-- [Docker](https://www.docker.com/) for DynamoDB Local during local development
+- [Node.js](https://nodejs.org/) (LTS) and npm
+- [Docker](https://www.docker.com/) for DynamoDB Local (optional: mock mode needs no Docker)
 - An [AWS account](https://aws.amazon.com/) and the [AWS CLI](https://aws.amazon.com/cli/) for the Cloud Deployment phase
 - [Terraform](https://developer.hashicorp.com/terraform/install) for the Cloud Deployment phase
 
-## First-time setup
+Install the Aspire CLI:
 
-### Backend
+```bash
+curl -sSL https://aspire.dev/install.sh | bash
+```
 
-The backend uses [uv](https://docs.astral.sh/uv/) to manage Python and its dependencies. From the root of the repository:
+On Windows (PowerShell): `irm https://aspire.dev/install.ps1 | iex`.
+
+## Running locally
+
+[Aspire](https://aspire.dev/) starts everything from one command and gives you a dashboard with each part's logs, traces and URLs. The AppHost is the single file [apphost.cs](apphost.cs).
+
+From the root of the repository:
+
+```bash
+aspire run
+```
+
+Aspire installs the backend's Python packages (`uv sync`) and the frontend's npm packages (`npm ci`) before starting them.
+
+That starts:
+
+| Resource | What it is |
+|---|---|
+| `dynamodb` | DynamoDB Local in Docker (in-memory, so data resets on restart) |
+| `api` | The FastAPI backend (`backend/`). Aspire runs `uv sync` for you and creates the `Events` table on start-up |
+| `frontend` | The Vite dev server (`frontend/`). It proxies `/api` to the backend, so there's no CORS setup |
+
+Open the dashboard link printed in the terminal, then click the `frontend` URL. The `api` resource links to the Swagger docs at `/docs`.
+
+The dashboard also shows the backend's traces. Over HTTPS (the default profile) that needs the .NET development certificate to be trusted: run `dotnet dev-certs https --trust` once. Or use the plain-HTTP profile with `aspire run --launch-profile http`.
+
+### Mock mode (no Docker)
+
+The database has a mock, so you can run the app without Docker or AWS:
+
+```bash
+LCB_USE_MOCKS=true aspire run
+```
+
+(PowerShell: `$env:LCB_USE_MOCKS="true"; aspire run`.)
+
+This skips the DynamoDB container and runs the backend against its in-memory repository with a few sample clean-ups. Nothing is saved between runs.
+
+### Running the parts by hand
+
+You can still run each part without Aspire. Backend, in memory mode (or copy `backend/.env.example` to `backend/.env` to use DynamoDB Local in Docker instead):
 
 ```bash
 cd backend
 uv sync
-cd ..
-```
-
-See [backend/README.md](backend/README.md) for how the code is laid out and the settings it reads.
-
-### Frontend
-
-From the root of the repository:
-
-```bash
-cd frontend
-npm install
-Copy-Item .env.example .env.local
-cd ..
-```
-
-The `.env.local` file provides the API URL used by the frontend during local development:
-
-```text
-VITE_API_BASE_URL=http://127.0.0.1:8000
-```
-
-## Running locally
-
-Make sure Docker Desktop is running before starting the application.
-
-### 1. Start DynamoDB Local
-
-From the root of the repository:
-
-```bash
-docker compose up
-```
-
-This starts DynamoDB Local and automatically creates the `Events` table once DynamoDB is healthy.
-
-DynamoDB Local runs on:
-
-```text
-http://localhost:8001
-```
-
-### 2. Start the backend
-
-Open a second terminal and run:
-
-```bash
-cd backend
-DYNAMODB_ENDPOINT=http://localhost:8001 uv run uvicorn app.main:app --reload
-```
-
-(PowerShell: `$env:DYNAMODB_ENDPOINT="http://localhost:8001"; uv run uvicorn app.main:app --reload`.)
-
-No Docker? Run the API against an in-memory store with sample data instead:
-
-```bash
 REPOSITORY_BACKEND=memory SEED_SAMPLE_DATA=true uv run uvicorn app.main:app --reload
 ```
 
-The FastAPI backend runs on:
-
-```text
-http://127.0.0.1:8000
-```
-
-Swagger API documentation is available at:
-
-```text
-http://127.0.0.1:8000/docs
-```
-
-Run the backend tests (no Docker or AWS needed; DynamoDB is mocked with [moto](https://docs.getmoto.org/)):
-
-```bash
-uv run pytest
-```
-
-### 3. Start the frontend
-
-Open a third terminal and run:
+Frontend, in a second terminal (the dev server proxies `/api` to `http://127.0.0.1:8000`):
 
 ```bash
 cd frontend
+npm run dev
 ```
 
-Then run:
+See [backend/README.md](backend/README.md) for the backend's layout and settings.
+
+### Tests
+
+Backend tests need no Docker or AWS, because DynamoDB is mocked with [moto](https://docs.getmoto.org/):
 
 ```bash
-npm.cmd run dev
-```
-
-The React application runs on:
-
-```text
-http://localhost:5173
+cd backend
+uv run pytest
 ```
 
 ## Available pages
 
+Paths are relative to the `frontend` URL shown in the Aspire dashboard.
+
 ### Create an event
 
 ```text
-http://localhost:5173/
+/
 ```
 
 Use this page to create a new clean-up event.
@@ -166,7 +135,7 @@ Use this page to create a new clean-up event.
 ### View all events
 
 ```text
-http://localhost:5173/events
+/events
 ```
 
 This page displays all saved clean-up events, including:

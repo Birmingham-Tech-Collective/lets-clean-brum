@@ -26,4 +26,4 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest
       - name: requirements.txt matches uv.lock
-        run: uv export --no-dev --no-hashes --no-emit-project -o requirements.txt && git diff --exit-code requirements.txt
+        run: uv export --no-default-groups --no-hashes --no-emit-project -o requirements.txt && git diff --exit-code requirements.txt
