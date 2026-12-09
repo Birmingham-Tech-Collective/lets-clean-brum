@@ -1,6 +1,14 @@
+from dataclasses import replace
+
 import pytest
 
-from app.application.use_cases import CreateEvent, GetEvent, ListEvents, NewEvent
+from app.application.use_cases import (
+    CreateEvent,
+    GetEvent,
+    ListEvents,
+    NewEvent,
+    UpdateEventStatus,
+)
 from app.domain import EventNotFound, EventStatus, InvalidEvent
 from app.infrastructure.memory_repository import InMemoryEventRepository
 from tests.fakes import NOW, FakeClock, SequentialIds
@@ -107,3 +115,26 @@ def test_created_at_is_utc_in_summer(repository):
         new_event(date_time="2027-07-10T10:00")
     )
     assert event.created_at == "2027-07-05T08:00:00+00:00"
+
+
+def test_update_status_changes_only_the_status(create, repository):
+    created = create.execute(new_event())
+    updated = UpdateEventStatus(repository).execute(created.event_id, "cancelled")
+
+    assert updated.status is EventStatus.CANCELLED
+    assert updated == replace(created, status=EventStatus.CANCELLED)
+    assert repository.get(created.event_id) == updated
+
+
+def test_update_status_can_move_back_to_upcoming(create, repository):
+    created = create.execute(new_event())
+    UpdateEventStatus(repository).execute(created.event_id, "completed")
+    assert UpdateEventStatus(repository).execute(created.event_id, "upcoming").status == "upcoming"
+
+
+def test_update_status_rejects_unknown_statuses_and_events(create, repository):
+    created = create.execute(new_event())
+    with pytest.raises(InvalidEvent):
+        UpdateEventStatus(repository).execute(created.event_id, "postponed")
+    with pytest.raises(EventNotFound):
+        UpdateEventStatus(repository).execute("missing", "cancelled")

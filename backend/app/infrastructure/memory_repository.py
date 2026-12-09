@@ -1,8 +1,9 @@
 """In-memory EventRepository: the database mock for tests and no-Docker local runs."""
 
+from dataclasses import replace
 from threading import Lock
 
-from app.domain import Event
+from app.domain import Event, EventStatus
 
 
 class InMemoryEventRepository:
@@ -19,3 +20,12 @@ class InMemoryEventRepository:
 
     def list_all(self) -> list[Event]:
         return list(self._events.values())
+
+    def update_status(self, event_id: str, status: EventStatus) -> Event | None:
+        with self._lock:
+            event = self._events.get(event_id)
+            if event is None:
+                return None
+            updated = replace(event, status=status)
+            self._events[event_id] = updated
+            return updated

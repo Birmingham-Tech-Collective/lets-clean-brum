@@ -197,6 +197,21 @@ a:hover {
   height: 2rem;
 }
 
+.brand-group {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.admin-tag {
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
 .site-nav {
   display: flex;
   flex-wrap: wrap;
@@ -796,6 +811,145 @@ a:hover {
 
   .form__actions .button,
   .confirmation__actions .button {
+    flex: 1 1 100%;
+  }
+}
+
+/* Admin */
+.admin-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.admin-toolbar .field {
+  flex: 0 1 22rem;
+}
+
+.admin-toolbar__unsaved {
+  font-weight: 600;
+  color: var(--pill-cancelled-fg);
+}
+
+.select {
+  appearance: auto;
+  padding-right: 0.5rem;
+}
+
+.admin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.admin-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.5rem;
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.admin-card--unsaved {
+  border: 2px solid var(--pill-cancelled-fg);
+}
+
+.admin-card__info {
+  flex: 1 1 20rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.admin-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.flag {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--pill-cancelled-fg);
+  color: var(--pill-cancelled-fg);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.flag--unsaved {
+  background: var(--pill-cancelled-bg);
+}
+
+.admin-card__title {
+  font-size: 1.25rem;
+}
+
+.admin-card__when {
+  font-weight: 600;
+}
+
+.admin-card__desc {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+
+.admin-card__actions {
+  flex: 0 1 18rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.admin-card__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.admin-card__status .field__label {
+  flex: 1 0 100%;
+}
+
+.admin-card__status .select {
+  flex: 1 1 9rem;
+  width: auto;
+}
+
+.saved {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+@media (max-width: 35rem) {
+  .admin-card {
+    padding: 1rem;
+  }
+
+  .admin-card__actions {
+    flex-basis: 100%;
+  }
+
+  .admin-card__status .select,
+  .admin-card__save {
     flex: 1 1 100%;
   }
 }

@@ -69,3 +69,22 @@ describe('HttpEventsApi', () => {
     await expect(broken.list()).rejects.toMatchObject({ status: 500 })
   })
 })
+
+describe('updateStatus', () => {
+  it('changes only the status in the mock', async () => {
+    const api = makeApi()
+    const before = (await api.get('sample-1'))!
+    const after = await api.updateStatus('sample-1', 'cancelled')
+    expect(after).toEqual({ ...before, status: 'cancelled' })
+    await expect(api.updateStatus('missing', 'cancelled')).rejects.toMatchObject({ status: 404 })
+  })
+
+  it('sends a PATCH with only the status over HTTP', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(jsonResponse(200, { event_id: 'a b', status: 'completed' }))
+    await new HttpEventsApi('/api', fetchFn).updateStatus('a b', 'completed')
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/events/a%20b',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ status: 'completed' }) }),
+    )
+  })
+})

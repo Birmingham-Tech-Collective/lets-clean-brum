@@ -54,6 +54,25 @@ class ListEvents:
         return sorted(self._repository.list_all(), key=lambda e: (e.date_time, e.created_at))
 
 
+class UpdateEventStatus:
+    """Moderators can move an event between any of the statuses, e.g. to undo a mistake.
+    Only the status changes: everything else stays as the organiser submitted it."""
+
+    def __init__(self, repository: EventRepository) -> None:
+        self._repository = repository
+
+    def execute(self, event_id: str, status: str) -> Event:
+        try:
+            new_status = EventStatus(status)
+        except ValueError:
+            allowed = ", ".join(s.value for s in EventStatus)
+            raise InvalidEvent([FieldError("status", f"Must be one of: {allowed}")]) from None
+        event = self._repository.update_status(event_id, new_status)
+        if event is None:
+            raise EventNotFound(event_id)
+        return event
+
+
 class GetEvent:
     def __init__(self, repository: EventRepository) -> None:
         self._repository = repository

@@ -72,3 +72,21 @@ def test_settings_default_to_eu_west_2_and_events_table(monkeypatch):
     assert settings.aws_region == "eu-west-2"
     assert settings.events_table_name == "Events"
     assert settings.repository_backend == "dynamodb"
+
+
+def test_update_status_changes_only_the_status(table):
+    repository = DynamoDbEventRepository(table)
+    repository.add(make_event("a"))
+
+    updated = repository.update_status("a", EventStatus.CANCELLED)
+
+    assert updated is not None
+    assert updated.status is EventStatus.CANCELLED
+    assert updated.title == "Pick a"
+    assert repository.get("a") == updated
+
+
+def test_update_status_does_not_create_missing_events(table):
+    repository = DynamoDbEventRepository(table)
+    assert repository.update_status("ghost", EventStatus.COMPLETED) is None
+    assert repository.get("ghost") is None

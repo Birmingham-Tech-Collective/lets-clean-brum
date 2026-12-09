@@ -64,3 +64,26 @@ def test_list_is_soonest_first(client, valid_body):
     client.post("/events", json={**valid_body, "title": "Later", "date_time": "2027-02-01T10:00"})
     client.post("/events", json={**valid_body, "title": "Sooner"})
     assert [e["title"] for e in client.get("/events").json()] == ["Sooner", "Later"]
+
+
+def test_patch_updates_the_status_and_it_shows_everywhere(client, valid_body):
+    client.post("/events", json=valid_body)
+    response = client.patch("/events/event-1", json={"status": "completed"})
+    assert response.status_code == 200
+    assert response.json()["status"] == "completed"
+    assert client.get("/events/event-1").json()["status"] == "completed"
+    assert client.get("/events").json()[0]["status"] == "completed"
+
+
+def test_patch_only_allows_the_status(client, valid_body):
+    client.post("/events", json=valid_body)
+    response = client.patch("/events/event-1", json={"status": "cancelled", "title": "Changed"})
+    assert response.status_code == 422
+    assert client.get("/events/event-1").json()["title"] == valid_body["title"]
+    assert client.get("/events/event-1").json()["status"] == "upcoming"
+
+
+def test_patch_rejects_unknown_statuses_and_events(client, valid_body):
+    client.post("/events", json=valid_body)
+    assert client.patch("/events/event-1", json={"status": "postponed"}).status_code == 422
+    assert client.patch("/events/nope", json={"status": "cancelled"}).status_code == 404

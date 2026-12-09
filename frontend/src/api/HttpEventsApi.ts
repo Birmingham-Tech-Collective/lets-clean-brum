@@ -1,4 +1,4 @@
-import type { CleanUpEvent, NewEvent } from '../domain/event'
+import type { CleanUpEvent, EventStatus, NewEvent } from '../domain/event'
 import { ApiError, type EventsApi, ValidationError } from './EventsApi'
 
 interface FastApiError {
@@ -30,6 +30,13 @@ export class HttpEventsApi implements EventsApi {
 
   create(event: NewEvent): Promise<CleanUpEvent> {
     return this.request<CleanUpEvent>('/events', { method: 'POST', body: JSON.stringify(event) })
+  }
+
+  updateStatus(eventId: string, status: EventStatus): Promise<CleanUpEvent> {
+    return this.request<CleanUpEvent>(`/events/${encodeURIComponent(eventId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    })
   }
 
   protected async request<T>(path: string, init: RequestInit = {}): Promise<T> {
