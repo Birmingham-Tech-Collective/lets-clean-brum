@@ -1,0 +1,74 @@
+/**
+ * The API mock: keeps events in memory and applies the same rules as the backend, so the
+ * frontend runs (and is tested) with no server. Used when VITE_API_MODE=mock.
+ */
+import { isBefore, localNow, parseLocal, toIso } from '../domain/dates'
+import { type CleanUpEvent, MAX_LENGTHS, type NewEvent } from '../domain/event'
+import type { EventsApi } from './EventsApi'
+import { ValidationError } from './EventsApi'
+
+export interface InMemoryOptions {
+  now?: () => Date
+  /** Simulated network delay in milliseconds, so loading states can be seen. */
+  delayMs?: number
+  newId?: () => string
+}
+
+export class InMemoryEventsApi implements EventsApi {
+  protected events = new Map<string, CleanUpEvent>()
+  protected readonly now: () => Date
+  private readonly delayMs: number
+  private readonly newId: () => string
+
+  constructor(seed: CleanUpEvent[] = [], options: InMemoryOptions = {}) {
+    for (const event of seed) this.events.set(event.event_id, { ...event })
+    this.now = options.now ?? (() => new Date())
+    this.delayMs = options.delayMs ?? 0
+    this.newId = options.newId ?? (() => crypto.randomUUID())
+  }
+
+  async list(): Promise<CleanUpEvent[]> {
+    await this.pause()
+    return [...this.events.values()]
+      .map((e) => ({ ...e }))
+      .sort((a, b) => a.date_time.localeCompare(b.date_time))
+  }
+
+  async get(eventId: string): Promise<CleanUpEvent | null> {
+    await this.pause()
+    const event = this.events.get(eventId)
+    return event ? { ...event } : null
+  }
+
+  async create(input: NewEvent): Promise<CleanUpEvent> {
+    await this.pause()
+    const fields: Record<string, string> = {}
+    for (const field of ['title', 'description', 'location'] as const) {
+      const value = input[field].trim()
+      if (!value) fields[field] = 'This field is required'
+      else if (value.length > MAX_LENGTHS[field]) {
+        fields[field] = `Must be ${MAX_LENGTHS[field]} characters or fewer`
+      }
+    }
+    const when = parseLocal(input.date_time)
+    if (!when) fields.date_time = 'Must be a valid date and time'
+    else if (!isBefore(localNow(this.now()), when)) fields.date_time = 'Must be in the future'
+    if (Object.keys(fields).length > 0) throw new ValidationError(fields)
+
+    const event: CleanUpEvent = {
+      event_id: this.newId(),
+      title: input.title.trim(),
+      description: input.description.trim(),
+      location: input.location.trim(),
+      date_time: toIso(when!),
+      status: 'upcoming',
+      created_at: this.now().toISOString().replace(/\.\d{3}Z$/, '+00:00'),
+    }
+    this.events.set(event.event_id, event)
+    return { ...event }
+  }
+
+  protected pause(): Promise<void> {
+    return this.delayMs > 0 ? new Promise((r) => setTimeout(r, this.delayMs)) : Promise.resolve()
+  }
+}

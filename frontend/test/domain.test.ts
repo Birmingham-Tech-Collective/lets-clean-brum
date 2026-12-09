@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest'
+import {
+  localNow,
+  longDateTime,
+  parseLocal,
+  postedDate,
+  shortDate,
+  whenShort,
+} from '../src/domain/dates'
+import { groupByWeekend, isOverdue, matchesSearch, splitEvents } from '../src/domain/listing'
+import { validateOrganise } from '../src/domain/validation'
+import { event, NOW } from './helpers'
+
+const now = localNow(NOW)
+
+describe('dates', () => {
+  it('formats Birmingham wall-clock times in en-GB words', () => {
+    const d = parseLocal('2027-01-09T10:00')!
+    expect(whenShort(d)).toBe('Sat 9 Jan, 10:00')
+    expect(shortDate(d)).toBe('Sat 9 Jan')
+    expect(longDateTime(d)).toBe('Saturday 9 January 2027 at 10:00')
+  })
+
+  it('rejects impossible dates', () => {
+    expect(parseLocal('2027-02-30T10:00')).toBeNull()
+    expect(parseLocal('next week')).toBeNull()
+    expect(parseLocal('2027-01-09T24:00')).toBeNull()
+  })
+
+  it('reads "now" in Birmingham time, including summer time', () => {
+    expect(localNow(new Date('2027-07-01T09:30:00Z'))).toMatchObject({ month: 7, day: 1, hour: 10, minute: 30 })
+  })
+
+  it('shows posted dates in Birmingham', () => {
+    expect(postedDate('2027-06-30T23:30:00+00:00')).toBe('1 July 2027')
+  })
+})
+
+describe('listing', () => {
+  it('splits upcoming (soonest first) from finished or cancelled (latest first)', () => {
+    const events = [
+      event({ event_id: 'later', date_time: '2027-02-01T10:00' }),
+      event({ event_id: 'soon', date_time: '2027-01-09T10:00' }),
+      event({ event_id: 'cancelled', status: 'cancelled' }),
+      event({ event_id: 'old', date_time: '2026-12-01T10:00', status: 'completed' }),
+      event({ event_id: 'overdue', date_time: '2027-01-02T10:00' }),
+    ]
+    const { upcoming, finished } = splitEvents(events, now)
+    expect(upcoming.map((e) => e.event_id)).toEqual(['soon', 'later'])
+    expect(finished.map((e) => e.event_id)).toEqual(['cancelled', 'overdue', 'old'])
+    expect(isOverdue(events[4]!, now)).toBe(true)
+  })
+
+  it('keeps a clean-up that started earlier today in Upcoming until the day ends', () => {
+    const today = event({ date_time: '2027-01-04T08:00' }) // NOW is 09:00 the same day
+    expect(splitEvents([today], now).upcoming).toEqual([today])
+    expect(isOverdue(today, now)).toBe(false)
+  })
+
+  it('groups by this weekend, next weekend and later', () => {
+    const upcoming = [
+      event({ event_id: 'sat', date_time: '2027-01-09T10:00' }),
+      event({ event_id: 'sun', date_time: '2027-01-10T10:00' }),
+      event({ event_id: 'next-sat', date_time: '2027-01-16T10:00' }),
+      event({ event_id: 'feb', date_time: '2027-02-06T10:00' }),
+    ]
+    expect(groupByWeekend(upcoming, now).map((g) => [g.label, g.events.length])).toEqual([
+      ['This weekend', 2],
+      ['Next weekend', 1],
+      ['Later', 1],
+    ])
+  })
+
+  it('calls a group a week when it has a weekday event, keeping date order', () => {
+    const upcoming = [event({ event_id: 'wed', date_time: '2027-01-06T18:00' }), event({ date_time: '2027-01-09T10:00' })]
+    expect(groupByWeekend(upcoming, now).map((g) => g.label)).toEqual(['This week'])
+  })
+
+  it('treats today as part of this weekend on a Saturday', () => {
+    const saturday = localNow(new Date('2027-01-09T08:00:00Z'))
+    const groups = groupByWeekend([event({ date_time: '2027-01-09T10:00' }), event({ date_time: '2027-01-16T10:00' })], saturday)
+    expect(groups.map((g) => g.label)).toEqual(['This weekend', 'Next weekend'])
+  })
+
+  it('searches title and place, ignoring case', () => {
+    expect(matchesSearch(event(), 'cannon')).toBe(true)
+    expect(matchesSearch(event(), 'MAIN GATE')).toBe(true)
+    expect(matchesSearch(event(), 'digbeth')).toBe(false)
+    expect(matchesSearch(event(), '  ')).toBe(true)
+  })
+})
+
+describe('validateOrganise', () => {
+  const valid = { title: 'Pick', description: 'Gloves', location: 'Park', date: '2027-01-09', time: '10:00' }
+
+  it('accepts a complete future event', () => {
+    expect(validateOrganise(valid, now)).toEqual({})
+  })
+
+  it('reports every missing field', () => {
+    expect(Object.keys(validateOrganise({ title: ' ', description: '', location: '', date: '', time: '' }, now))).toEqual([
+      'title',
+      'description',
+      'location',
+      'date',
+      'time',
+    ])
+  })
+
+  it('rejects past dates and long titles', () => {
+    expect(validateOrganise({ ...valid, date: '2027-01-03', time: '10:00' }, now)).toEqual({
+      date: 'Pick a date in the future',
+    })
+    // Today, but the time has gone: that's the time field's problem.
+    expect(validateOrganise({ ...valid, date: '2027-01-04', time: '09:00' }, now)).toEqual({
+      time: 'That time has passed. Pick a later time',
+    })
+    expect(validateOrganise({ ...valid, title: 'x'.repeat(121) }, now).title).toMatch(/120 characters/)
+  })
+})
