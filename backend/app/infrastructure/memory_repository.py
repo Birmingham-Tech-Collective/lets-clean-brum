@@ -29,3 +29,7 @@ class InMemoryEventRepository:
             updated = replace(event, status=status)
             self._events[event_id] = updated
             return updated
+
+    def delete(self, event_id: str) -> bool:
+        with self._lock:
+            return self._events.pop(event_id, None) is not None

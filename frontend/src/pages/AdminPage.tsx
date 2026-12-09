@@ -1,17 +1,18 @@
 /**
  * /admin: for moderators (Birmingham Tech Collective volunteers). Not linked from public pages;
  * moderators bookmark it. Lists every event by date so spam and duplicates can be spotted, and
- * lets a moderator change an event's status.
+ * lets a moderator change an event's status or delete it.
  */
-import { useEffect, useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { ApiError } from '../api/EventsApi'
-import { useEventsApi } from '../hooks/useEventsApi'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { StatusPill } from '../components/StatusPill'
 import { LoadError, Loading } from '../components/States'
-import { parseLocal, postedDateTime, whenShort } from '../domain/dates'
+import { parseLocal, postedDateTime, shortDate, whenShort } from '../domain/dates'
 import { type CleanUpEvent, type EventStatus, STATUS_LABELS, STATUSES } from '../domain/event'
 import { isOverdue } from '../domain/listing'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useEventsApi } from '../hooks/useEventsApi'
 import { useLoad } from '../hooks/useLoad'
 import { useLocalNow } from '../hooks/useNow'
 
@@ -38,17 +39,29 @@ export function AdminPage() {
   // Rows saved since the filter last changed stay on screen even if they no longer match it, so
   // "Saved ✓" is seen and focus isn't lost while working down a filtered list.
   const [pinned, setPinned] = useState<Set<string>>(new Set())
+  const [removed, setRemoved] = useState<Set<string>>(new Set())
   const [announcement, setAnnouncement] = useState('')
+  const [confirming, setConfirming] = useState<CleanUpEvent | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [deletedMessage, setDeletedMessage] = useState<string | null>(null)
+  const deletedRef = useRef<HTMLParagraphElement>(null)
+
+  // The Delete button that opened the dialog has gone with its row: focus the confirmation.
+  useEffect(() => {
+    if (deletedMessage) deletedRef.current?.focus()
+  }, [deletedMessage])
   useDocumentTitle('Admin')
 
   const events = useMemo(
     () =>
       state.status === 'ready'
         ? state.data
+            .filter((e) => !removed.has(e.event_id))
             .map((e) => updates[e.event_id] ?? e)
             .sort((a, b) => a.date_time.localeCompare(b.date_time))
         : [],
-    [state, updates],
+    [state, updates, removed],
   )
 
   const rowFor = (event: CleanUpEvent): RowState =>
@@ -110,6 +123,36 @@ export function AdminPage() {
     }
   }
 
+  async function confirmDelete() {
+    if (!confirming) return
+    const event = confirming
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await api.remove(event.event_id)
+    } catch (error) {
+      const gone = error instanceof ApiError && error.status === 404
+      if (!gone) {
+        setDeleting(false)
+        setDeleteError(`Couldn't delete: ${error instanceof Error ? error.message : 'something went wrong'}. Try again.`)
+        return
+      }
+      // Already deleted (by another moderator, say): the outcome is the same.
+    }
+    const when = parseLocal(event.date_time)
+    const message = `Deleted: ${event.title} (${when ? shortDate(when) : event.date_time})`
+    setRemoved((current) => new Set(current).add(event.event_id))
+    setRows((current) => {
+      const next = { ...current }
+      delete next[event.event_id]
+      return next
+    })
+    setDeleting(false)
+    setConfirming(null)
+    setDeletedMessage(message)
+    setAnnouncement(message)
+  }
+
   const changeFilter = (next: Filter) => {
     setFilter(next)
     setPinned(new Set())
@@ -134,6 +177,12 @@ export function AdminPage() {
       <p class="visually-hidden" role="status" aria-live="polite">
         {announcement}
       </p>
+
+      {deletedMessage && (
+        <p class="notice notice--success" ref={deletedRef} tabIndex={-1}>
+          {deletedMessage}
+        </p>
+      )}
 
       {state.status === 'loading' && <Loading label="Loading clean-ups…" />}
       {state.status === 'error' && <LoadError error={state.error} onRetry={reload} />}
@@ -241,6 +290,16 @@ export function AdminPage() {
                           {row.error}
                         </p>
                       )}
+                      <button
+                        type="button"
+                        class="button button--secondary button--small admin-card__delete"
+                        onClick={() => {
+                          setDeleteError(null)
+                          setConfirming(event)
+                        }}
+                      >
+                        Delete<span class="visually-hidden"> {event.title}</span>
+                      </button>
                     </div>
                   </li>
                 )
@@ -249,6 +308,42 @@ export function AdminPage() {
           )}
         </>
       )}
+
+      {confirming &&
+        (() => {
+          const when = parseLocal(confirming.date_time)
+          return (
+            <ConfirmDialog
+              title="Delete this clean-up?"
+              confirmLabel="Yes, delete"
+              cancelLabel="Keep it"
+              busy={deleting}
+              error={deleteError}
+              onConfirm={confirmDelete}
+              onCancel={() => !deleting && setConfirming(null)}
+            >
+              <dl class="summary">
+                <div>
+                  <dt>Clean-up</dt>
+                  <dd>{confirming.title}</dd>
+                </div>
+                <div>
+                  <dt>When</dt>
+                  <dd>{when ? whenShort(when) : confirming.date_time}</dd>
+                </div>
+                <div>
+                  <dt>Meeting point</dt>
+                  <dd>{confirming.location}</dd>
+                </div>
+                <div>
+                  <dt>Posted</dt>
+                  <dd>{postedDateTime(confirming.created_at)}</dd>
+                </div>
+              </dl>
+              <p class="dialog__warning">This can't be undone.</p>
+            </ConfirmDialog>
+          )
+        })()}
     </div>
   )
 }

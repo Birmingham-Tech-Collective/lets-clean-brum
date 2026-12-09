@@ -87,3 +87,16 @@ def test_patch_rejects_unknown_statuses_and_events(client, valid_body):
     client.post("/events", json=valid_body)
     assert client.patch("/events/event-1", json={"status": "postponed"}).status_code == 422
     assert client.patch("/events/nope", json={"status": "cancelled"}).status_code == 404
+
+
+def test_delete_removes_the_event_from_every_view(client, valid_body):
+    client.post("/events", json=valid_body)
+    response = client.delete("/events/event-1")
+    assert response.status_code == 204
+    assert response.content == b""
+    assert client.get("/events/event-1").status_code == 404
+    assert client.get("/events").json() == []
+
+
+def test_delete_unknown_event_is_404(client):
+    assert client.delete("/events/nope").status_code == 404

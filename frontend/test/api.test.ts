@@ -88,3 +88,18 @@ describe('updateStatus', () => {
     )
   })
 })
+
+describe('remove', () => {
+  it('deletes from the mock, and 404s the second time', async () => {
+    const api = makeApi()
+    await api.remove('sample-1')
+    expect(await api.get('sample-1')).toBeNull()
+    await expect(api.remove('sample-1')).rejects.toMatchObject({ status: 404 })
+  })
+
+  it('sends DELETE and accepts 204 over HTTP', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    await expect(new HttpEventsApi('/api', fetchFn).remove('x')).resolves.toBeUndefined()
+    expect(fetchFn).toHaveBeenCalledWith('/api/events/x', expect.objectContaining({ method: 'DELETE' }))
+  })
+})

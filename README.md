@@ -130,7 +130,7 @@ Paths are relative to the `frontend` URL shown in the Aspire dashboard.
 | `/events` | All clean-ups: search, upcoming grouped by weekend, then finished or cancelled |
 | `/events/<id>` | One clean-up: when, where, what to bring |
 | `/organise` | Post a clean-up, then a confirmation with a link to share |
-| `/admin` | For moderators: change a clean-up's status. Not linked from the public pages, so bookmark it |
+| `/admin` | For moderators: change a clean-up's status or delete it. Not linked from the public pages, so bookmark it |
 
 To work on the frontend without any backend, run `npm run dev:mock` in `frontend/`. It uses an in-memory API with sample clean-ups. See [frontend/README.md](frontend/README.md).
 

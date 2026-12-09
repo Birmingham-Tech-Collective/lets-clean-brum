@@ -78,6 +78,11 @@ export class InMemoryEventsApi implements EventsApi {
     return { ...updated }
   }
 
+  async remove(eventId: string): Promise<void> {
+    await this.pause()
+    if (!this.events.delete(eventId)) throw new ApiError('Event not found', 404)
+  }
+
   protected pause(): Promise<void> {
     return this.delayMs > 0 ? new Promise((r) => setTimeout(r, this.delayMs)) : Promise.resolve()
   }

@@ -8,6 +8,8 @@ export interface EventsApi {
   create(event: NewEvent): Promise<CleanUpEvent>
   /** Changes only the status. Rejects with ApiError (status 404) if the event is gone. */
   updateStatus(eventId: string, status: EventStatus): Promise<CleanUpEvent>
+  /** Permanently deletes. Rejects with ApiError (status 404) if it's already gone. */
+  remove(eventId: string): Promise<void>
 }
 
 /** The server rejected the input. `fields` maps a field name (e.g. "date_time") to a message. */

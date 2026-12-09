@@ -4,6 +4,7 @@ import pytest
 
 from app.application.use_cases import (
     CreateEvent,
+    DeleteEvent,
     GetEvent,
     ListEvents,
     NewEvent,
@@ -138,3 +139,11 @@ def test_update_status_rejects_unknown_statuses_and_events(create, repository):
         UpdateEventStatus(repository).execute(created.event_id, "postponed")
     with pytest.raises(EventNotFound):
         UpdateEventStatus(repository).execute("missing", "cancelled")
+
+
+def test_delete_removes_the_event(create, repository):
+    created = create.execute(new_event())
+    DeleteEvent(repository).execute(created.event_id)
+    assert repository.get(created.event_id) is None
+    with pytest.raises(EventNotFound):
+        DeleteEvent(repository).execute(created.event_id)

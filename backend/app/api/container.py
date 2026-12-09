@@ -5,7 +5,13 @@ from dataclasses import dataclass
 from fastapi import Request
 
 from app.application.ports import Clock, EventRepository, IdGenerator
-from app.application.use_cases import CreateEvent, GetEvent, ListEvents, UpdateEventStatus
+from app.application.use_cases import (
+    CreateEvent,
+    DeleteEvent,
+    GetEvent,
+    ListEvents,
+    UpdateEventStatus,
+)
 from app.config import Settings
 from app.infrastructure.memory_repository import InMemoryEventRepository
 from app.infrastructure.sample_data import sample_events
@@ -18,6 +24,7 @@ class Container:
     list_events: ListEvents
     get_event: GetEvent
     update_event_status: UpdateEventStatus
+    delete_event: DeleteEvent
 
     @classmethod
     def build(cls, repository: EventRepository, clock: Clock, ids: IdGenerator) -> "Container":
@@ -26,6 +33,7 @@ class Container:
             list_events=ListEvents(repository),
             get_event=GetEvent(repository),
             update_event_status=UpdateEventStatus(repository),
+            delete_event=DeleteEvent(repository),
         )
 
 
