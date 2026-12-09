@@ -51,3 +51,10 @@ venv/
 !*.tfvars.example
 crash.log
 crash.*.log
+
+####################################
+# .NET / Aspire AppHost
+####################################
+bin/
+obj/
+.aspire/

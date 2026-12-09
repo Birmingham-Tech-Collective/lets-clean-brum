@@ -7,6 +7,7 @@ from app.api.container import Container, build_container
 from app.api.errors import register_error_handlers
 from app.api.routes import router
 from app.config import Settings, get_settings
+from app.telemetry import configure_telemetry
 
 
 def create_app(settings: Settings | None = None, container: Container | None = None) -> FastAPI:
@@ -21,6 +22,7 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     )
     register_error_handlers(app)
     app.include_router(router)
+    configure_telemetry(app)
     return app
 
 

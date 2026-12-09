@@ -20,6 +20,16 @@ dev = [
     # Local dev server only; Lambda runs the app through Mangum.
     "uvicorn>=0.32",
 ]
+# Only used when OTEL_EXPORTER_OTLP_ENDPOINT is set (Aspire sets it). Not packaged for Lambda.
+otel = [
+    "opentelemetry-exporter-otlp>=1.28",
+    "opentelemetry-instrumentation-botocore>=0.49b0",
+    "opentelemetry-instrumentation-fastapi>=0.49b0",
+    "opentelemetry-sdk>=1.28",
+]
+
+[tool.uv]
+default-groups = ["dev", "otel"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -28,8 +38,6 @@ addopts = "-q"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-# Removed when Aspire replaces docker-compose.
-extend-exclude = ["create_table.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
