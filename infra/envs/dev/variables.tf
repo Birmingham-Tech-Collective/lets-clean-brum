@@ -29,7 +29,7 @@ variable "events_deletion_protection" {
 }
 
 variable "cors_allow_origins" {
-  description = "Origins allowed to call the API from a browser. #10 adds the CloudFront URL."
+  description = "Extra origins allowed to call the API from a browser, besides the CloudFront site."
   type        = list(string)
   default     = ["http://localhost:5173"]
 }

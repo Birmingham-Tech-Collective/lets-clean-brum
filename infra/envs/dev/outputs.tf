@@ -22,3 +22,18 @@ output "lambda_function_name" {
   description = "Used by the backend-deploy workflow to update the code."
   value       = aws_lambda_function.api.function_name
 }
+
+output "site_url" {
+  description = "The app's public address."
+  value       = local.site_url
+}
+
+output "web_bucket_name" {
+  description = "Where the frontend build is uploaded (frontend/scripts/deploy.sh)."
+  value       = aws_s3_bucket.web.bucket
+}
+
+output "cloudfront_distribution_id" {
+  description = "Used to invalidate CloudFront's cache after an upload."
+  value       = aws_cloudfront_distribution.web.id
+}

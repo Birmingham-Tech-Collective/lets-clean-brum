@@ -1,0 +1,151 @@
+# The frontend: built files in a private S3 bucket, served over HTTPS by CloudFront.
+# Nobody can read the bucket directly; only this CloudFront distribution can (origin access control).
+
+data "aws_caller_identity" "current" {}
+
+# AWS-managed policies: long caching for the hashed build files, and standard security headers.
+data "aws_cloudfront_cache_policy" "caching_optimized" {
+  name = "Managed-CachingOptimized"
+}
+
+data "aws_cloudfront_response_headers_policy" "security_headers" {
+  name = "Managed-SecurityHeadersPolicy"
+}
+
+resource "aws_s3_bucket" "web" {
+  # The account ID keeps the name globally unique.
+  bucket        = "${local.name_prefix}-web-${data.aws_caller_identity.current.account_id}"
+  force_destroy = true # it only holds build output, which CI can upload again
+}
+
+resource "aws_s3_bucket_public_access_block" "web" {
+  bucket                  = aws_s3_bucket.web.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_ownership_controls" "web" {
+  bucket = aws_s3_bucket.web.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "web" {
+  bucket = aws_s3_bucket.web.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_cloudfront_origin_access_control" "web" {
+  name                              = "${local.name_prefix}-web"
+  description                       = "CloudFront reads the frontend bucket; nobody else can."
+  origin_access_control_origin_type = "s3"
+  signing_behavior                  = "always"
+  signing_protocol                  = "sigv4"
+}
+
+resource "aws_cloudfront_distribution" "web" {
+  enabled             = true
+  comment             = "${local.name_prefix} frontend"
+  default_root_object = "index.html"
+  http_version        = "http2and3"
+  is_ipv6_enabled     = true
+  # Edge locations in Europe and North America only: the cheapest price class, and the users are
+  # in Birmingham.
+  price_class = "PriceClass_100"
+
+  origin {
+    origin_id                = "web-bucket"
+    domain_name              = aws_s3_bucket.web.bucket_regional_domain_name
+    origin_access_control_id = aws_cloudfront_origin_access_control.web.id
+  }
+
+  default_cache_behavior {
+    target_origin_id           = "web-bucket"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = true
+    cache_policy_id            = data.aws_cloudfront_cache_policy.caching_optimized.id
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security_headers.id
+  }
+
+  # The app does its own routing (/events/abc, /organise, /admin): there's no file at those paths,
+  # so S3 answers 403 (CloudFront isn't allowed to list the bucket) and CloudFront serves
+  # index.html instead, with a 200 so browsers and link previews treat it as a real page.
+  custom_error_response {
+    error_code            = 403
+    response_code         = 200
+    response_page_path    = "/index.html"
+    error_caching_min_ttl = 10
+  }
+
+  custom_error_response {
+    error_code            = 404
+    response_code         = 200
+    response_page_path    = "/index.html"
+    error_caching_min_ttl = 10
+  }
+
+  restrictions {
+    geo_restriction {
+      restriction_type = "none"
+    }
+  }
+
+  # The free *.cloudfront.net certificate. A custom domain is a later, optional step.
+  viewer_certificate {
+    cloudfront_default_certificate = true
+  }
+}
+
+# Only this distribution may read objects (no listing, no writing, no public access).
+data "aws_iam_policy_document" "web_bucket" {
+  statement {
+    sid       = "CloudFrontReadOnly"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.web.arn}/*"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.web.arn]
+    }
+  }
+
+  statement {
+    sid       = "DenyInsecureTransport"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.web.arn, "${aws_s3_bucket.web.arn}/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "web" {
+  bucket = aws_s3_bucket.web.id
+  policy = data.aws_iam_policy_document.web_bucket.json
+
+  depends_on = [aws_s3_bucket_public_access_block.web]
+}

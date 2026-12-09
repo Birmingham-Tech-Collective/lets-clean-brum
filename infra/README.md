@@ -77,6 +77,7 @@ and commit the changed lock file.
 | File | Resources |
 |---|---|
 | `dynamodb.tf` | The `lets-clean-brum-dev-events` table: partition key `event_id`, on-demand billing, point-in-time recovery on. Deletion protection is on; set `events_deletion_protection = false` before destroying it. |
+| `frontend.tf` | A private S3 bucket for the built frontend, and a CloudFront distribution in front of it: HTTPS on the free `*.cloudfront.net` address, origin access control (only CloudFront can read the bucket), long caching for hashed files, security headers, and every app route (`/events/…`, `/admin`) answered with `index.html`. Cheapest price class (Europe and North America). |
 | `lambda.tf` | The `lets-clean-brum-dev-api` Lambda (Python 3.12, arm64) running FastAPI through Mangum; its log group (14 days); a role that can only Put/Get/Scan/Update/Delete items in the events table and write its own logs; and an API Gateway **HTTP API** with CORS and throttling (10 requests/second, bursts of 20) in front of it. |
 
 ### Recreating the Events table
@@ -106,9 +107,33 @@ curl "$(terraform -chdir=infra/envs/dev output -raw api_url)health"   # {"status
 
 The backend-deploy workflow (#12) does this automatically on every merge to `main`.
 
-Browsers may only call the API from the origins in `cors_allow_origins` (default:
-`http://localhost:5173`, for a local frontend against the deployed API). #10 adds the CloudFront
-address.
+Browsers may only call the API from the CloudFront site and the extra origins in
+`cors_allow_origins` (default: `http://localhost:5173`, for a local frontend against the deployed
+API).
+
+### Deploying the frontend
+
+The site is built with the API's address baked in, then uploaded:
+
+```bash
+cd frontend
+VITE_API_BASE_URL="$(terraform -chdir=../infra/envs/dev output -raw api_url)" npm run build
+scripts/deploy.sh \
+  "$(terraform -chdir=../infra/envs/dev output -raw web_bucket_name)" \
+  "$(terraform -chdir=../infra/envs/dev output -raw cloudfront_distribution_id)"
+terraform -chdir=../infra/envs/dev output -raw site_url   # open this
+```
+
+`deploy.sh` caches the hashed files under `assets/` for a year and makes browsers re-check
+`index.html` every time, then invalidates CloudFront so the new version shows straight away. The
+frontend-deploy workflow (#13) runs it automatically on every merge to `main`.
+
+To check the bucket really is private, fetch an object from S3 directly: it should be refused
+(`AccessDenied`), while the same file through the site URL works.
+
+```bash
+curl -sI "https://$(terraform -chdir=infra/envs/dev output -raw web_bucket_name).s3.eu-west-2.amazonaws.com/index.html" | head -1   # 403
+```
 
 ## Checking changes without AWS
 
