@@ -1,4 +1,4 @@
-import { useEventsApi } from '../api'
+import { useEventsApi } from '../hooks/useEventsApi'
 import { EventList } from '../components/EventRow'
 import { LoadError, Loading } from '../components/States'
 import { splitEvents } from '../domain/listing'

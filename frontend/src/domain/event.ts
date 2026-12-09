@@ -20,8 +20,6 @@ export interface NewEvent {
   date_time: string
 }
 
-export const STATUSES: readonly EventStatus[] = ['upcoming', 'cancelled', 'completed']
-
 export const STATUS_LABELS: Record<EventStatus, string> = {
   upcoming: 'Upcoming',
   cancelled: 'Cancelled',

@@ -1,12 +1,44 @@
+import { Component, type ComponentChildren } from 'preact'
 import { LocationProvider, Route, Router } from 'preact-iso'
-import { ApiContext, type EventsApi } from './api'
+import type { EventsApi } from './api'
 import { Layout } from './components/Layout'
+import { ApiContext } from './hooks/useEventsApi'
 import { ClockContext } from './hooks/useNow'
 import { EventDetailPage } from './pages/EventDetailPage'
 import { EventsPage } from './pages/EventsPage'
 import { HomePage } from './pages/HomePage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { OrganisePage } from './pages/OrganisePage'
+
+/** Last line of defence: a broken page shows a message instead of a blank screen. */
+class ErrorBoundary extends Component<{ children: ComponentChildren }, { failed: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <div class="container container--detail">
+        <div class="card" role="alert">
+          <h1 class="page-title">Something went wrong</h1>
+          <p>
+            This page couldn't be shown. Try the <a href="/events">list of clean-ups</a> or the{' '}
+            <a href="/">home page</a>.
+          </p>
+        </div>
+      </div>
+    )
+  }
+}
+
+/** After moving to another page, start keyboard and screen reader users at the new content. */
+function focusMain() {
+  window.scrollTo?.(0, 0)
+  document.getElementById('main')?.focus({ preventScroll: true })
+}
 
 interface AppProps {
   api: EventsApi
@@ -15,11 +47,12 @@ interface AppProps {
 
 export function App({ api, clock = () => new Date() }: AppProps) {
   return (
+    <ErrorBoundary>
     <ApiContext.Provider value={api}>
       <ClockContext.Provider value={clock}>
         <LocationProvider>
           <Layout>
-            <Router onRouteChange={() => window.scrollTo?.(0, 0)}>
+            <Router onRouteChange={focusMain}>
               <Route path="/" component={HomePage} />
               <Route path="/events" component={EventsPage} />
               <Route path="/events/:id" component={EventDetailPage} />
@@ -30,5 +63,6 @@ export function App({ api, clock = () => new Date() }: AppProps) {
         </LocationProvider>
       </ClockContext.Provider>
     </ApiContext.Provider>
+    </ErrorBoundary>
   )
 }

@@ -1,5 +1,5 @@
 /** Client-side checks for the organise form. The API applies the same rules. */
-import { isBefore, type LocalDateTime, parseLocal } from './dates'
+import { daysBetween, isBefore, type LocalDateTime, parseLocal } from './dates'
 import { MAX_LENGTHS } from './event'
 
 export interface OrganiseValues {
@@ -41,7 +41,9 @@ export function validateOrganise(values: OrganiseValues, now: LocalDateTime): Fi
   if (values.date && values.time) {
     const when = parseLocal(combineDateTime(values))
     if (!when) errors.date = 'Enter a real date, like 9 January 2027'
-    else if (!isBefore(now, when)) errors.date = 'Pick a date and time in the future'
+    else if (daysBetween(now, when) < 0) errors.date = 'Pick a date in the future'
+    else if (!isBefore(now, when)) errors.time = 'That time has passed. Pick a later time'
+
   }
   return errors
 }

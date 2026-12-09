@@ -51,6 +51,12 @@ describe('listing', () => {
     expect(isOverdue(events[4]!, now)).toBe(true)
   })
 
+  it('keeps a clean-up that started earlier today in Upcoming until the day ends', () => {
+    const today = event({ date_time: '2027-01-04T08:00' }) // NOW is 09:00 the same day
+    expect(splitEvents([today], now).upcoming).toEqual([today])
+    expect(isOverdue(today, now)).toBe(false)
+  })
+
   it('groups by this weekend, next weekend and later', () => {
     const upcoming = [
       event({ event_id: 'sat', date_time: '2027-01-09T10:00' }),
@@ -102,8 +108,12 @@ describe('validateOrganise', () => {
   })
 
   it('rejects past dates and long titles', () => {
+    expect(validateOrganise({ ...valid, date: '2027-01-03', time: '10:00' }, now)).toEqual({
+      date: 'Pick a date in the future',
+    })
+    // Today, but the time has gone: that's the time field's problem.
     expect(validateOrganise({ ...valid, date: '2027-01-04', time: '09:00' }, now)).toEqual({
-      date: 'Pick a date and time in the future',
+      time: 'That time has passed. Pick a later time',
     })
     expect(validateOrganise({ ...valid, title: 'x'.repeat(121) }, now).title).toMatch(/120 characters/)
   })

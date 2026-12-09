@@ -95,8 +95,7 @@ describe('organise', () => {
     await fill({ title: '', date: '2027-01-01' })
     await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
 
-    const summary = screen.getByRole('alert')
-    expect(summary).toHaveTextContent('There are 2 things to fix')
+    const summary = screen.getByRole('heading', { name: 'There are 2 things to fix' }).parentElement!
     expect(summary).toHaveFocus()
     const title = screen.getByLabelText('Name of your clean-up')
     expect(title).toHaveAttribute('aria-invalid', 'true')
@@ -119,7 +118,8 @@ describe('organise', () => {
     fireEvent.submit(button.closest('form')!)
     fireEvent.submit(button.closest('form')!)
 
-    expect(await screen.findByRole('heading', { name: 'Your clean-up is live' })).toBeInTheDocument()
+    const live = await screen.findByRole('heading', { name: 'Your clean-up is live' })
+    await waitFor(() => expect(live).toHaveFocus()) // Preact runs effects after paint
     expect(create).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText('Link to share')).toHaveValue(`${window.location.origin}/events/new-1`)
     expect(screen.getByRole('link', { name: 'View your clean-up' })).toHaveAttribute('href', '/events/new-1')
@@ -138,7 +138,8 @@ describe('organise', () => {
     renderAt('/organise', api)
     await fill()
     await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
-    expect(screen.getByRole('button', { name: 'Posting…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Posting…' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Posting…' })).toHaveFocus()
     resolve(event({ event_id: 'x' }))
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Your clean-up is live' })).toBeInTheDocument())
   })
@@ -150,8 +151,18 @@ describe('organise', () => {
     renderAt('/organise', api)
     await fill()
     await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent("There's 1 thing to fix")
+    expect(await screen.findByRole('heading', { name: "There's 1 thing to fix" })).toBeInTheDocument()
     expect(screen.getByLabelText('Meeting point')).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('shows a server error that is not about one field at the top of the form', async () => {
+    const api = makeApi([])
+    const { ValidationError } = await import('../src/api/EventsApi')
+    vi.spyOn(api, 'create').mockRejectedValue(new ValidationError({ body: 'Field required' }))
+    renderAt('/organise', api)
+    await fill()
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Field required')
   })
 })
 
@@ -159,5 +170,20 @@ describe('navigation', () => {
   it('has a not-found page for unknown paths', () => {
     renderAt('/nowhere')
     expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+  })
+
+  it('moves focus to the main content after following a link', async () => {
+    renderAt('/')
+    await userEvent.click(screen.getByRole('link', { name: 'Browse all clean-ups' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Clean-ups' })).toBeInTheDocument()
+    expect(document.getElementById('main')).toHaveFocus()
+  })
+
+  it('shows a message instead of a blank page when a page breaks', async () => {
+    const api = makeApi()
+    vi.spyOn(api, 'list').mockResolvedValue(undefined as never)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    renderAt('/events', api)
+    expect(await screen.findByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument()
   })
 })

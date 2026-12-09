@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { longDateTime, parseLocal } from '../domain/dates'
 import type { CleanUpEvent } from '../domain/event'
 
@@ -11,6 +11,9 @@ export function Confirmation({ event, onPostAnother }: Props) {
   const url = `${window.location.origin}/events/${encodeURIComponent(event.event_id)}`
   const when = parseLocal(event.date_time)
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  // The form has gone: move focus to the news, so it's announced and keyboard users start here.
+  useEffect(() => headingRef.current?.focus(), [])
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
 
   async function copy() {
@@ -33,7 +36,9 @@ export function Confirmation({ event, onPostAnother }: Props) {
   return (
     <div class="container container--form">
       <div class="card confirmation">
-        <h1 class="page-title">Your clean-up is live</h1>
+        <h1 class="page-title" ref={headingRef} tabIndex={-1}>
+          Your clean-up is live
+        </h1>
         <dl class="summary">
           <div>
             <dt>Clean-up</dt>

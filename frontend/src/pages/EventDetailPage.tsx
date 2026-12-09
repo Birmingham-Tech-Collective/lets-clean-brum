@@ -1,8 +1,8 @@
-import { useEventsApi } from '../api'
+import { useEventsApi } from '../hooks/useEventsApi'
 import { StatusPill } from '../components/StatusPill'
 import { LoadError, Loading } from '../components/States'
 import { longDate, parseLocal, postedDate, shortDate, time } from '../domain/dates'
-import { isOverdue } from '../domain/listing'
+import { isOverdue, isUpcoming } from '../domain/listing'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useLoad } from '../hooks/useLoad'
 import { useLocalNow } from '../hooks/useNow'
@@ -68,7 +68,7 @@ export function EventDetailPage({ id }: { id: string }) {
             <h2 class="tile__label">When</h2>
             <p class="tile__value">{when ? longDate(when) : event.date_time}</p>
             {when && <p>Starts {time(when)}</p>}
-            {event.status === 'upcoming' && <p class="muted">No sign-up, just turn up</p>}
+            {isUpcoming(event, now) && <p class="muted">No sign-up, just turn up</p>}
           </div>
           <div class="tile">
             <h2 class="tile__label">Meeting point</h2>

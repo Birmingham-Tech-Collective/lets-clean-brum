@@ -1,17 +1,20 @@
 /** How events are split, grouped and searched on the public pages. */
 import type { CleanUpEvent } from './event'
-import { daysBetween, isBefore, type LocalDateTime, parseLocal, weekday } from './dates'
+import { daysBetween, type LocalDateTime, parseLocal, weekday } from './dates'
 
-/** Upcoming means status "upcoming" and a start time that hasn't passed yet. */
+/**
+ * Upcoming means status "upcoming" and the day hasn't finished yet. A pick that started at 10:00
+ * still counts at 11:00: it may well be going on, and latecomers can still find it.
+ */
 export function isUpcoming(event: CleanUpEvent, now: LocalDateTime): boolean {
   const when = parseLocal(event.date_time)
-  return event.status === 'upcoming' && when !== null && !isBefore(when, now)
+  return event.status === 'upcoming' && when !== null && daysBetween(now, when) >= 0
 }
 
-/** Status "upcoming" but the date has gone by: nobody marked it completed or cancelled. */
+/** Status "upcoming" but its day has gone by: nobody marked it completed or cancelled. */
 export function isOverdue(event: CleanUpEvent, now: LocalDateTime): boolean {
   const when = parseLocal(event.date_time)
-  return event.status === 'upcoming' && when !== null && isBefore(when, now)
+  return event.status === 'upcoming' && when !== null && daysBetween(now, when) < 0
 }
 
 const byDate = (a: CleanUpEvent, b: CleanUpEvent) =>

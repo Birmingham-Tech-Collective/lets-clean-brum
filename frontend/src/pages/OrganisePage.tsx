@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
-import { useEventsApi, ValidationError } from '../api'
+import { useRef, useState } from 'preact/hooks'
+import { ValidationError } from '../api'
+import { useEventsApi } from '../hooks/useEventsApi'
 import { ErrorIcon, ErrorSummary } from '../components/ErrorSummary'
 import { longDateTime, parseLocal, toIso } from '../domain/dates'
 import { type CleanUpEvent, MAX_LENGTHS } from '../domain/event'
@@ -74,6 +75,8 @@ export function OrganisePage() {
   const [attempt, setAttempt] = useState(0)
   const [posting, setPosting] = useState(false)
   const [created, setCreated] = useState<CleanUpEvent | null>(null)
+  // A ref, not state: two submits in the same tick both see it straight away.
+  const postingRef = useRef(false)
   useDocumentTitle(created ? 'Your clean-up is live' : 'Organise a clean-up')
 
   const set = (field: OrganiseField) => (e: JSX.TargetedEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -81,13 +84,14 @@ export function OrganisePage() {
 
   async function submit(e: JSX.TargetedSubmitEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (posting) return
+    if (postingRef.current) return
     setFormError(null)
     const found = validateOrganise(values, now)
     setErrors(found)
     setAttempt((n) => n + 1)
     if (Object.keys(found).length > 0) return
 
+    postingRef.current = true
     setPosting(true)
     try {
       const event = await api.create({
@@ -99,13 +103,17 @@ export function OrganisePage() {
       setCreated(event)
       window.scrollTo?.(0, 0)
     } catch (error) {
-      if (error instanceof ValidationError) {
-        setErrors(fromServer(error.fields))
+      const fieldErrors = error instanceof ValidationError ? fromServer(error.fields) : {}
+      if (Object.keys(fieldErrors).length > 0) {
+        setErrors(fieldErrors)
         setAttempt((n) => n + 1)
+      } else if (error instanceof ValidationError) {
+        setFormError(Object.values(error.fields)[0] ?? 'Some details need fixing. Please check the form.')
       } else {
         setFormError(error instanceof Error ? error.message : 'Something went wrong. Please try again.')
       }
     } finally {
+      postingRef.current = false
       setPosting(false)
     }
   }
@@ -236,7 +244,8 @@ export function OrganisePage() {
         )}
 
         <div class="form__actions">
-          <button type="submit" class="button button--primary" disabled={posting} aria-disabled={posting}>
+          {/* aria-disabled rather than disabled, so keyboard focus stays on the button while posting. */}
+          <button type="submit" class="button button--primary" aria-disabled={posting}>
             {posting ? 'Posting…' : 'Post clean-up'}
           </button>
         </div>

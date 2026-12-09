@@ -17,7 +17,7 @@ export function ErrorSummary({ items, focusKey }: { items: SummaryItem[]; focusK
   if (items.length === 0) return null
   const heading = items.length === 1 ? "There's 1 thing to fix" : `There are ${items.length} things to fix`
   return (
-    <div class="error-summary" ref={ref} tabIndex={-1} role="alert" aria-labelledby="error-summary-title">
+    <div class="error-summary" ref={ref} tabIndex={-1} aria-labelledby="error-summary-title">
       <h2 id="error-summary-title" class="error-summary__title">
         {heading}
       </h2>

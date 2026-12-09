@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { useEventsApi } from '../api'
+import { useEventsApi } from '../hooks/useEventsApi'
 import { EventList } from '../components/EventRow'
 import { Empty, LoadError, Loading } from '../components/States'
 import { groupByWeekend, matchesSearch, splitEvents } from '../domain/listing'
@@ -49,7 +49,7 @@ export function EventsPage() {
                 />
               </div>
               <p class="visually-hidden" role="status">
-                {query ? `${matching.length} clean-ups match “${query}”` : ''}
+                {query ? `${matching.length} ${matching.length === 1 ? 'clean-up matches' : 'clean-ups match'} “${query}”` : ''}
               </p>
 
               <section class="section" aria-labelledby="upcoming">

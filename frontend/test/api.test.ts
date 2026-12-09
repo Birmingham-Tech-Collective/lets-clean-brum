@@ -35,10 +35,15 @@ function jsonResponse(status: number, body: unknown) {
 }
 
 describe('HttpEventsApi', () => {
-  it('calls the configured base URL', async () => {
+  it('calls the configured base URL, with no Content-Type on GETs (no CORS preflight)', async () => {
     const fetchFn = vi.fn().mockResolvedValue(jsonResponse(200, []))
     await new HttpEventsApi('/api/', fetchFn).list()
-    expect(fetchFn).toHaveBeenCalledWith('/api/events', expect.objectContaining({ headers: expect.any(Object) }))
+    expect(fetchFn).toHaveBeenCalledWith('/api/events', { headers: { Accept: 'application/json' } })
+  })
+
+  it('rejects a 200 that is not JSON, such as an HTML page', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(new Response('<!doctype html>', { status: 200 }))
+    await expect(new HttpEventsApi('/api', fetchFn).list()).rejects.toBeInstanceOf(ApiError)
   })
 
   it('maps 404 to null', async () => {

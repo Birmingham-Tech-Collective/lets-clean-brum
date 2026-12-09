@@ -35,16 +35,21 @@ export class HttpEventsApi implements EventsApi {
   protected async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     let response: Response
     try {
-      response = await this.fetchFn(`${this.baseUrl}${path}`, {
-        ...init,
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...init.headers },
-      })
+      // Content-Type only when there's a body: on a cross-origin GET it would force an extra
+      // CORS preflight request (and an extra Lambda call) for nothing.
+      const headers: Record<string, string> = { Accept: 'application/json' }
+      if (init.body !== undefined) headers['Content-Type'] = 'application/json'
+      response = await this.fetchFn(`${this.baseUrl}${path}`, { ...init, headers })
     } catch {
       throw new ApiError("Couldn't reach the server. Check your connection and try again.")
     }
     if (response.status === 204) return undefined as T
     const body: unknown = await response.json().catch(() => undefined)
-    if (response.ok) return body as T
+    if (response.ok) {
+      // e.g. index.html from a misrouted request: fail loudly rather than hand back undefined.
+      if (body === undefined) throw new ApiError('The server sent something unexpected. Please try again.', response.status)
+      return body as T
+    }
 
     const detail = (body as FastApiError | undefined)?.detail
     if (response.status === 422 && Array.isArray(detail) && init.method && init.method !== 'GET') {

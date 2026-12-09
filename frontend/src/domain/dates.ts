@@ -128,18 +128,3 @@ export function postedDate(isoInstant: string): string {
     year: 'numeric',
   }).format(date)
 }
-
-/** "6 Dec 2026, 21:53" for a UTC instant, in Birmingham. */
-export function postedDateTime(isoInstant: string): string {
-  const date = new Date(isoInstant)
-  if (Number.isNaN(date.getTime())) return ''
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: TIME_ZONE,
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(date)
-}
