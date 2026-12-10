@@ -139,7 +139,12 @@ scripts/deploy.sh \
 ```
 
 `deploy.sh` caches the hashed files under `assets/` for a year and makes browsers re-check
-`index.html` every time, then invalidates CloudFront so the new version shows straight away.
+`index.html` every time, then invalidates CloudFront so the new version shows straight away. The
+**frontend-deploy** workflow (`.github/workflows/frontend-deploy.yml`) runs the checks, builds
+with the API address from the `API_URL` repository variable and runs `deploy.sh` whenever a change
+under `frontend/` reaches `main`. It needs the repository variables `AWS_ROLE_ARN`, `API_URL`,
+`WEB_BUCKET_NAME` and `CLOUDFRONT_DISTRIBUTION_ID`, from `terraform output` in `infra/envs/dev`. Backend-only
+changes don't trigger it.
 
 Check the site works and the bucket is private. Run these from `frontend/`:
 
