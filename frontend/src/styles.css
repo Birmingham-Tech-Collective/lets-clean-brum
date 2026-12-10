@@ -307,10 +307,14 @@ a:hover {
   font-size: 1rem;
 }
 
+/* Disabled: neutral grey, not transparency. Text 5.4:1 on its own fill, border 3.6:1 against it
+   (4.2:1 against the page), so it clearly reads as "off" and is still legible. */
 .button:disabled,
 .button[aria-disabled='true'] {
   cursor: not-allowed;
-  opacity: 0.6;
+  background: #e7e5df;
+  color: #5b5b55;
+  border-color: #76766f;
 }
 
 /* Home */
