@@ -1,8 +1,11 @@
 """Request and response bodies. The JSON contract stays snake_case."""
 
-from pydantic import BaseModel, ConfigDict
+from typing import Literal
 
-from app.domain import Event, EventStatus
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.application.permissions import can_edit_details
+from app.domain import Event, EventStatus, Principal, Signup
 
 
 class EventCreate(BaseModel):
@@ -12,12 +15,26 @@ class EventCreate(BaseModel):
     date_time: str
 
 
-class EventStatusUpdate(BaseModel):
-    """Only the status can be changed; any other field is rejected with a 422."""
+class EventUpdate(BaseModel):
+    """Either a new status, or any of the editable details. Anything else is a 422."""
 
     model_config = ConfigDict(extra="forbid")
 
-    status: EventStatus
+    status: EventStatus | None = None
+    title: str | None = None
+    description: str | None = None
+    location: str | None = None
+    date_time: str | None = None
+
+    @model_validator(mode="after")
+    def status_or_details(self) -> "EventUpdate":
+        details = [self.title, self.description, self.location, self.date_time]
+        has_details = any(value is not None for value in details)
+        if self.status is not None and has_details:
+            raise ValueError("Send either a status or details to change, not both")
+        if self.status is None and not has_details:
+            raise ValueError("Send a status or at least one detail to change")
+        return self
 
 
 class EventOut(BaseModel):
@@ -28,9 +45,12 @@ class EventOut(BaseModel):
     date_time: str
     status: EventStatus
     created_at: str
+    organiser_name: str | None
+    can_edit: bool
+    """Whether the caller may edit this event's details."""
 
     @classmethod
-    def from_domain(cls, event: Event) -> "EventOut":
+    def from_domain(cls, event: Event, principal: Principal | None = None) -> "EventOut":
         return cls(
             event_id=event.event_id,
             title=event.title,
@@ -39,4 +59,64 @@ class EventOut(BaseModel):
             date_time=event.date_time,
             status=event.status,
             created_at=event.created_at,
+            organiser_name=event.organiser_name,
+            can_edit=can_edit_details(event, principal),
         )
+
+
+class SignupCreate(BaseModel):
+    """Guests give a name and email. Signed-in users can send nothing."""
+
+    name: str | None = None
+    email: str | None = None
+
+
+class SignupOut(BaseModel):
+    """Deliberately has no unsubscribe token: that only ever goes out by email."""
+
+    signup_id: str
+    event_id: str
+    name: str
+    email: str
+    created_at: str
+
+    @classmethod
+    def from_domain(cls, signup: Signup) -> "SignupOut":
+        return cls(
+            signup_id=signup.signup_id,
+            event_id=signup.event_id,
+            name=signup.name,
+            email=signup.email,
+            created_at=signup.created_at,
+        )
+
+
+class SignupPending(BaseModel):
+    """What every guest gets back, whether the sign-up is new, repeated or already confirmed,
+    so the API never reveals who has signed up. The details go to their inbox."""
+
+    status: Literal["check_your_email"] = "check_your_email"
+
+
+class MySignupOut(SignupOut):
+    event: EventOut
+
+
+class SignupCount(BaseModel):
+    count: int
+
+
+class MeOut(BaseModel):
+    user_id: str
+    email: str
+    name: str
+    is_moderator: bool
+
+
+class TokenRequest(BaseModel):
+    token: str = Field(max_length=200)
+
+
+class UnsubscribeOut(BaseModel):
+    event_id: str
+    event_title: str | None

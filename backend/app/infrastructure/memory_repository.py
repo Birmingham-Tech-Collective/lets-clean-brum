@@ -3,7 +3,7 @@
 from dataclasses import replace
 from threading import Lock
 
-from app.domain import Event, EventStatus
+from app.domain import Event, EventStatus, Signup, signup_id_for
 
 
 class InMemoryEventRepository:
@@ -21,6 +21,9 @@ class InMemoryEventRepository:
     def list_all(self) -> list[Event]:
         return list(self._events.values())
 
+    def list_for_organiser(self, organiser_id: str) -> list[Event]:
+        return [e for e in list(self._events.values()) if e.organiser_id == organiser_id]
+
     def update_status(self, event_id: str, status: EventStatus) -> Event | None:
         with self._lock:
             event = self._events.get(event_id)
@@ -30,6 +33,96 @@ class InMemoryEventRepository:
             self._events[event_id] = updated
             return updated
 
+    def update_details(
+        self, event_id: str, title: str, description: str, location: str, date_time: str
+    ) -> Event | None:
+        with self._lock:
+            event = self._events.get(event_id)
+            if event is None:
+                return None
+            updated = replace(
+                event,
+                title=title,
+                description=description,
+                location=location,
+                date_time=date_time,
+            )
+            self._events[event_id] = updated
+            return updated
+
     def delete(self, event_id: str) -> bool:
         with self._lock:
             return self._events.pop(event_id, None) is not None
+
+
+class InMemorySignupRepository:
+    def __init__(self, signups: list[Signup] | None = None) -> None:
+        self._signups: dict[tuple[str, str], Signup] = {
+            (s.event_id, s.signup_id): s for s in signups or []
+        }
+        self._lock = Lock()
+
+    def add(self, signup: Signup) -> None:
+        with self._lock:
+            self._signups[(signup.event_id, signup.signup_id)] = signup
+
+    def create(self, signup: Signup) -> bool:
+        with self._lock:
+            key = (signup.event_id, signup.signup_id)
+            if key in self._signups:
+                return False
+            self._signups[key] = signup
+            return True
+
+    def list_for_event(self, event_id: str) -> list[Signup]:
+        return sorted(
+            (s for s in list(self._signups.values()) if s.event_id == event_id),
+            key=lambda s: (s.created_at, s.signup_id),
+        )
+
+    def find(self, event_id: str, email: str) -> Signup | None:
+        return self._signups.get((event_id, signup_id_for(event_id, email)))
+
+    def get_by_token(self, token: str) -> Signup | None:
+        return next((s for s in list(self._signups.values()) if s.unsubscribe_token == token), None)
+
+    def list_for_email(self, email: str) -> list[Signup]:
+        return [s for s in list(self._signups.values()) if s.email == email]
+
+    def confirm(self, event_id: str, signup_id: str) -> Signup | None:
+        with self._lock:
+            signup = self._signups.get((event_id, signup_id))
+            if signup is None:
+                return None
+            confirmed = replace(signup, confirmed=True, expires_at=None)
+            self._signups[(event_id, signup_id)] = confirmed
+            return confirmed
+
+    def mark_confirmation_sent(self, event_id: str, signup_id: str, at: str) -> None:
+        with self._lock:
+            signup = self._signups.get((event_id, signup_id))
+            if signup is not None:
+                self._signups[(event_id, signup_id)] = replace(signup, confirmation_sent_at=at)
+
+    def claim_reminder(self, event_id: str, signup_id: str, day: str) -> bool:
+        with self._lock:
+            signup = self._signups.get((event_id, signup_id))
+            if signup is None or signup.reminded_on == day:
+                return False
+            self._signups[(event_id, signup_id)] = replace(signup, reminded_on=day)
+            return True
+
+    def release_reminder(self, event_id: str, signup_id: str, day: str) -> None:
+        with self._lock:
+            signup = self._signups.get((event_id, signup_id))
+            if signup is not None and signup.reminded_on == day:
+                self._signups[(event_id, signup_id)] = replace(signup, reminded_on=None)
+
+    def delete_for_event(self, event_id: str) -> None:
+        with self._lock:
+            for key in [k for k in self._signups if k[0] == event_id]:
+                del self._signups[key]
+
+    def delete(self, event_id: str, signup_id: str) -> bool:
+        with self._lock:
+            return self._signups.pop((event_id, signup_id), None) is not None

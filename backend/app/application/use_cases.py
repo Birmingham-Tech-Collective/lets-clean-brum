@@ -1,11 +1,33 @@
 """Use cases. Each one is a small class wired with the ports it needs."""
 
+import logging
 from dataclasses import dataclass
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 
-from app.application.ports import Clock, EventRepository, IdGenerator
-from app.application.validation import check_text, parse_local_date_time
-from app.domain import Event, EventNotFound, EventStatus, FieldError, InvalidEvent
+from app.application.notifications import AttendeeNotifications, Change, format_when
+from app.application.permissions import can_edit_details, can_set_status, require_moderator
+from app.application.ports import (
+    Clock,
+    EventRepository,
+    IdGenerator,
+    SignupRepository,
+)
+from app.application.validation import check_email, check_name, check_text, parse_local_date_time
+from app.domain import (
+    BIRMINGHAM,
+    Event,
+    EventNotFound,
+    EventStatus,
+    FieldError,
+    InvalidEvent,
+    NotAllowed,
+    Principal,
+    Signup,
+    SignupNotFound,
+    signup_id_for,
+)
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,13 +38,23 @@ class NewEvent:
     date_time: str
 
 
+@dataclass(frozen=True, slots=True)
+class EventChanges:
+    """The details to change. None means leave that field as it is."""
+
+    title: str | None = None
+    description: str | None = None
+    location: str | None = None
+    date_time: str | None = None
+
+
 class CreateEvent:
     def __init__(self, repository: EventRepository, clock: Clock, ids: IdGenerator) -> None:
         self._repository = repository
         self._clock = clock
         self._ids = ids
 
-    def execute(self, new: NewEvent) -> Event:
+    def execute(self, new: NewEvent, principal: Principal) -> Event:
         errors: list[FieldError] = []
         now = self._clock.now()
         title = check_text("title", new.title, errors)
@@ -40,6 +72,8 @@ class CreateEvent:
             date_time=date_time,
             status=EventStatus.UPCOMING,
             created_at=now.astimezone(UTC).isoformat(timespec="seconds"),
+            organiser_id=principal.user_id,
+            organiser_name=principal.name,
         )
         self._repository.add(event)
         return event
@@ -54,34 +88,158 @@ class ListEvents:
         return sorted(self._repository.list_all(), key=lambda e: (e.date_time, e.created_at))
 
 
-class UpdateEventStatus:
-    """Moderators can move an event between any of the statuses, e.g. to undo a mistake.
-    Only the status changes: everything else stays as the organiser submitted it."""
+class ListMyEvents:
+    """The events the signed-in user organised, soonest first."""
 
     def __init__(self, repository: EventRepository) -> None:
         self._repository = repository
 
-    def execute(self, event_id: str, status: str) -> Event:
+    def execute(self, principal: Principal) -> list[Event]:
+        events = self._repository.list_for_organiser(principal.user_id)
+        return sorted(events, key=lambda e: (e.date_time, e.created_at))
+
+
+class UpdateEventDetails:
+    """The organiser or a moderator can fix the title, description, location or date and time.
+    Anyone signed up is emailed what changed."""
+
+    def __init__(
+        self,
+        repository: EventRepository,
+        notifications: AttendeeNotifications,
+        clock: Clock,
+    ) -> None:
+        self._repository = repository
+        self._notifications = notifications
+        self._clock = clock
+
+    def execute(self, event_id: str, changes: EventChanges, principal: Principal) -> Event:
+        event = self._repository.get(event_id)
+        if event is None:
+            raise EventNotFound(event_id)
+        if not can_edit_details(event, principal):
+            raise NotAllowed("Only the organiser or a moderator can edit this clean-up")
+
+        errors: list[FieldError] = []
+        title = event.title
+        description = event.description
+        location = event.location
+        date_time = event.date_time
+        if changes.title is not None:
+            title = check_text("title", changes.title, errors)
+        if changes.description is not None:
+            description = check_text("description", changes.description, errors)
+        if changes.location is not None:
+            location = check_text("location", changes.location, errors)
+        if changes.date_time is not None:
+            date_errors: list[FieldError] = []
+            parsed = parse_local_date_time(changes.date_time, self._clock.now(), date_errors)
+            # Re-sending the stored time is fine even if it has passed; only a new time must be
+            # in the future.
+            if parsed != event.date_time:
+                errors.extend(date_errors)
+            date_time = parsed
+        if errors:
+            raise InvalidEvent(errors)
+
+        changed = [
+            Change(label, old, new)
+            for label, old, new in (
+                ("Title", event.title, title),
+                ("Description", event.description, description),
+                ("Location", event.location, location),
+                ("When", format_when(event.date_time), format_when(date_time)),
+            )
+            if old != new
+        ]
+        if not changed:
+            return event
+
+        updated = self._repository.update_details(event_id, title, description, location, date_time)
+        if updated is None:
+            raise EventNotFound(event_id)
+        if updated.status is EventStatus.UPCOMING:
+            attendees = self._notifications.attendees(event_id)
+            self._notifications.event_updated(updated, changed, attendees)
+        return updated
+
+
+class UpdateEventStatus:
+    """Moderators can move an event between any of the statuses, e.g. to undo a mistake.
+    An organiser can cancel their own event. Anyone signed up is emailed when the status
+    changes."""
+
+    def __init__(self, repository: EventRepository, notifications: AttendeeNotifications) -> None:
+        self._repository = repository
+        self._notifications = notifications
+
+    def execute(self, event_id: str, status: str, principal: Principal) -> Event:
         try:
             new_status = EventStatus(status)
         except ValueError:
             allowed = ", ".join(s.value for s in EventStatus)
             raise InvalidEvent([FieldError("status", f"Must be one of: {allowed}")]) from None
-        event = self._repository.update_status(event_id, new_status)
+        event = self._repository.get(event_id)
         if event is None:
             raise EventNotFound(event_id)
-        return event
+        if not can_set_status(event, principal, new_status):
+            raise NotAllowed("You can't change this clean-up's status")
+        if event.status is new_status:
+            return event
+        updated = self._repository.update_status(event_id, new_status)
+        if updated is None:
+            raise EventNotFound(event_id)
+        if new_status is EventStatus.CANCELLED:
+            self._notifications.event_cancelled(updated, self._notifications.attendees(event_id))
+        elif new_status is EventStatus.UPCOMING:
+            # Completing an event isn't news; reopening one is.
+            self._notifications.event_updated(
+                updated,
+                [Change("Status", event.status.value, new_status.value)],
+                self._notifications.attendees(event_id),
+            )
+        return updated
 
 
 class DeleteEvent:
-    """Moderators remove spam and duplicates. Deleting is permanent."""
+    """Moderators remove spam and duplicates. Deleting is permanent: the event and every sign-up
+    to it go, and then anyone confirmed on an upcoming event is told it's cancelled. The emails
+    come last, so nobody hears "cancelled" about an event that's still there."""
 
-    def __init__(self, repository: EventRepository) -> None:
+    ATTEMPTS = 3
+
+    def __init__(
+        self,
+        repository: EventRepository,
+        signups: SignupRepository,
+        notifications: AttendeeNotifications,
+    ) -> None:
         self._repository = repository
+        self._signups = signups
+        self._notifications = notifications
 
-    def execute(self, event_id: str) -> None:
+    def execute(self, event_id: str, principal: Principal) -> None:
+        require_moderator(principal)
+        event = self._repository.get(event_id)
+        if event is None:
+            raise EventNotFound(event_id)
+        attendees = self._notifications.attendees(event_id)  # a snapshot, taken before deleting
         if not self._repository.delete(event_id):
             raise EventNotFound(event_id)
+        self._delete_signups(event_id)
+        if event.status is EventStatus.UPCOMING:
+            self._notifications.event_cancelled(event, attendees)
+
+    def _delete_signups(self, event_id: str) -> None:
+        for _ in range(self.ATTEMPTS):
+            try:
+                self._signups.delete_for_event(event_id)
+            except Exception:
+                logger.exception("Couldn't delete sign-ups for event %s; retrying", event_id)
+            if not self._signups.list_for_event(event_id):
+                return
+        leftovers = [s.signup_id for s in self._signups.list_for_event(event_id)]
+        logger.error("Orphaned sign-ups left for deleted event %s: %s", event_id, leftovers)
 
 
 class GetEvent:
@@ -93,3 +251,254 @@ class GetEvent:
         if event is None:
             raise EventNotFound(event_id)
         return event
+
+
+@dataclass(frozen=True, slots=True)
+class NewSignup:
+    """What a guest types in. Signed-in users can leave both out: the token supplies them."""
+
+    name: str | None = None
+    email: str | None = None
+
+
+PENDING_LIFETIME = timedelta(days=7)
+CONFIRMATION_RESEND_AFTER = timedelta(minutes=10)
+
+
+def is_expired(signup: Signup, now: datetime) -> bool:
+    return signup.expires_at is not None and signup.expires_at <= int(now.timestamp())
+
+
+class SignUp:
+    """Say you're coming.
+
+    Signed-in users (whose email their account has verified) are confirmed at once. Guests start
+    unconfirmed and get one email with a link to confirm: until they do they're not counted and
+    get no other email, so nobody can make the app email a stranger repeatedly. Signing up again
+    with the same email never creates a second sign-up."""
+
+    def __init__(
+        self,
+        repository: EventRepository,
+        signups: SignupRepository,
+        notifications: AttendeeNotifications,
+        clock: Clock,
+        ids: IdGenerator,
+    ) -> None:
+        self._repository = repository
+        self._signups = signups
+        self._notifications = notifications
+        self._clock = clock
+        self._ids = ids
+
+    def execute(self, event_id: str, new: NewSignup, principal: Principal | None) -> Signup:
+        event = self._repository.get(event_id)
+        if event is None:
+            raise EventNotFound(event_id)
+        if event.status is not EventStatus.UPCOMING:
+            raise InvalidEvent([FieldError("event", "This clean-up isn't open for sign-ups")])
+
+        errors: list[FieldError] = []
+        name = check_name((principal.name if principal else None) or new.name or "", errors)
+        email = check_email((principal.email if principal else None) or new.email or "", errors)
+        if errors:
+            raise InvalidEvent(errors)
+
+        now = self._clock.now()
+        existing = self._signups.find(event_id, email)
+        if existing is not None and is_expired(existing, now):
+            self._signups.delete(event_id, existing.signup_id)
+            existing = None
+
+        if principal is not None:
+            return self._signed_in(event_id, name, email, principal, existing, now)
+        if existing is not None:
+            if not existing.confirmed:
+                self._resend_confirmation(event, existing, now)
+            return existing
+        signup = self._new(
+            event_id,
+            name,
+            email,
+            None,
+            now,
+            confirmed=False,
+            expires_at=int((now + PENDING_LIFETIME).timestamp()),
+        )
+        if self._signups.create(signup):
+            self._notifications.confirmation(event, signup)
+        return signup
+
+    def _signed_in(
+        self,
+        event_id: str,
+        name: str,
+        email: str,
+        principal: Principal,
+        existing: Signup | None,
+        now: datetime,
+    ) -> Signup:
+        if existing is not None:
+            # They've proved the address is theirs, which settles an earlier guest sign-up.
+            return existing if existing.confirmed else self._confirm(existing)
+        signup = self._new(event_id, name, email, principal.user_id, now, confirmed=True)
+        if self._signups.create(signup):
+            return signup
+        return self._signups.find(event_id, email) or signup
+
+    def _confirm(self, signup: Signup) -> Signup:
+        return self._signups.confirm(signup.event_id, signup.signup_id) or signup
+
+    def _new(
+        self,
+        event_id: str,
+        name: str,
+        email: str,
+        user_id: str | None,
+        now: datetime,
+        confirmed: bool,
+        expires_at: int | None = None,
+    ) -> Signup:
+        stamp = now.astimezone(UTC).isoformat(timespec="seconds")
+        return Signup(
+            signup_id=signup_id_for(event_id, email),
+            event_id=event_id,
+            name=name,
+            email=email,
+            user_id=user_id,
+            created_at=stamp,
+            unsubscribe_token=self._ids.new_token(),
+            confirmed=confirmed,
+            expires_at=expires_at,
+            confirmation_sent_at=None if confirmed else stamp,
+        )
+
+    def _resend_confirmation(self, event: Event, signup: Signup, now: datetime) -> None:
+        sent = signup.confirmation_sent_at
+        if sent and now - datetime.fromisoformat(sent) < CONFIRMATION_RESEND_AFTER:
+            return
+        if self._notifications.confirmation(event, signup):
+            self._signups.mark_confirmation_sent(
+                signup.event_id,
+                signup.signup_id,
+                now.astimezone(UTC).isoformat(timespec="seconds"),
+            )
+
+
+class ConfirmSignup:
+    """Confirm a guest sign-up using the secret link from the confirmation email."""
+
+    def __init__(
+        self, repository: EventRepository, signups: SignupRepository, clock: Clock
+    ) -> None:
+        self._repository = repository
+        self._signups = signups
+        self._clock = clock
+
+    def execute(self, token: str) -> tuple[Signup, Event | None]:
+        signup = self._signups.get_by_token(token)
+        if signup is None:
+            raise SignupNotFound(token)
+        if is_expired(signup, self._clock.now()):
+            self._signups.delete(signup.event_id, signup.signup_id)
+            raise SignupNotFound(token)
+        if not signup.confirmed:
+            signup = self._signups.confirm(signup.event_id, signup.signup_id) or signup
+        return signup, self._repository.get(signup.event_id)
+
+
+class CountSignups:
+    """How many people are going: confirmed sign-ups only."""
+
+    def __init__(self, repository: EventRepository, signups: SignupRepository) -> None:
+        self._repository = repository
+        self._signups = signups
+
+    def execute(self, event_id: str) -> int:
+        if self._repository.get(event_id) is None:
+            raise EventNotFound(event_id)
+        return sum(1 for s in self._signups.list_for_event(event_id) if s.confirmed)
+
+
+class Unsubscribe:
+    """Cancel one sign-up (confirmed or not) using the secret link from an email. No account
+    needed."""
+
+    def __init__(self, repository: EventRepository, signups: SignupRepository) -> None:
+        self._repository = repository
+        self._signups = signups
+
+    def execute(self, token: str) -> tuple[Signup, Event | None]:
+        """Returns the removed sign-up and its event (None if the event has since gone)."""
+        signup = self._signups.get_by_token(token)
+        if signup is None:
+            raise SignupNotFound(token)
+        self._signups.delete(signup.event_id, signup.signup_id)
+        return signup, self._repository.get(signup.event_id)
+
+
+class ListMySignups:
+    """The clean-ups the signed-in user has confirmed they're going to, soonest first."""
+
+    def __init__(self, repository: EventRepository, signups: SignupRepository) -> None:
+        self._repository = repository
+        self._signups = signups
+
+    def execute(self, principal: Principal) -> list[tuple[Signup, Event]]:
+        rows: list[tuple[Signup, Event]] = []
+        for signup in self._signups.list_for_email(principal.email.lower()):
+            event = self._repository.get(signup.event_id)
+            if event is not None and signup.confirmed:
+                rows.append((signup, event))
+        return sorted(rows, key=lambda row: (row[1].date_time, row[1].created_at))
+
+
+class SendTodayReminders:
+    """The morning job: email everyone confirmed on an upcoming clean-up that is today and
+    hasn't started yet.
+
+    Each sign-up's reminder is claimed with a conditional write before it's sent, so a retry or
+    an overlapping run can't send it twice. If the send fails the claim is released, so the
+    next run tries again."""
+
+    def __init__(
+        self,
+        repository: EventRepository,
+        signups: SignupRepository,
+        notifications: AttendeeNotifications,
+        clock: Clock,
+    ) -> None:
+        self._repository = repository
+        self._signups = signups
+        self._notifications = notifications
+        self._clock = clock
+
+    def execute(self) -> int:
+        """Returns how many emails were sent."""
+        now = self._clock.now().astimezone(BIRMINGHAM)
+        today = now.date().isoformat()
+        now_local = now.replace(tzinfo=None).isoformat(timespec="minutes")
+        sent = 0
+        for event in self._repository.list_all():
+            if event.status is not EventStatus.UPCOMING or event.date_time[:10] != today:
+                continue
+            if event.date_time <= now_local:
+                continue  # already started: "today" would be stale news
+            claimed = []
+            for signup in self._notifications.attendees(event.event_id):
+                if signup.reminded_on == today:
+                    continue
+                try:
+                    if self._signups.claim_reminder(event.event_id, signup.signup_id, today):
+                        claimed.append(signup)
+                except Exception:
+                    # One failed claim must not abort the run or resend to people already done.
+                    logger.exception("Couldn't claim reminder for %s", signup.email)
+            failed = self._notifications.happening_today(event, claimed)
+            for signup in failed:
+                try:
+                    self._signups.release_reminder(event.event_id, signup.signup_id, today)
+                except Exception:
+                    logger.exception("Couldn't release reminder for %s", signup.email)
+            sent += len(claimed) - len(failed)
+        return sent

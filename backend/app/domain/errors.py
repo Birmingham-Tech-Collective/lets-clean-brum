@@ -23,3 +23,20 @@ class InvalidEvent(DomainError):
     def __init__(self, errors: list[FieldError]) -> None:
         super().__init__("; ".join(f"{e.field}: {e.message}" for e in errors))
         self.errors = errors
+
+
+class NotAuthenticated(DomainError):
+    """No valid sign-in. The API answers 401."""
+
+
+class NotAllowed(DomainError):
+    """Signed in, but not permitted to do this. The API answers 403."""
+
+
+class AuthUnavailable(DomainError):
+    """Sign-in can't be checked right now (e.g. Cognito's keys are unreachable). The API
+    answers 503, so clients don't sign people out for a server problem."""
+
+
+class SignupNotFound(DomainError):
+    pass

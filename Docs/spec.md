@@ -9,28 +9,31 @@
 
 ## 1. Problem statement
 
-Birmingham has plenty of people willing to spend an hour picking litter, but no easy way to find out where and when a clean-up is happening. This project gives people a simple form to post a clean-up event, and a simple page to browse/manage those events. Deliberately kept to plain CRUD (Create, Read, Update, Delete) — no RSVPs, no photos, no maps, no email, no logins — so the developer can focus entirely on learning the fundamentals.
+Birmingham has plenty of people willing to spend an hour picking litter, but no easy way to find out where and when a clean-up is happening. This project gives people a simple form to post a clean-up event, and a simple page to browse/manage those events. Kept deliberately small: CRUD (Create, Read, Update, Delete) plus accounts, a simple sign-up list and a few emails. No photos, no maps, no chat.
 
 ## 2. Goals
 
-- Create: anyone can post a litter clean-up event via a form
-- Read: anyone can see a list of upcoming events, and view one in detail
-- Update: an admin can edit an event's status (Upcoming / Cancelled / Completed)
-- Delete: an admin can remove an event (e.g. duplicate or spam)
+- Create: anyone with an account can post a litter clean-up event via a form
+- Read: anyone, signed in or not, can see a list of upcoming events, and view one in detail
+- Update: the organiser can edit their event's details and cancel it; a moderator can change any event's status (Upcoming / Cancelled / Completed)
+- Delete: a moderator can remove an event (e.g. duplicate or spam)
+- Sign up: anyone, with or without an account, can say they're coming, and gets emails if the event changes
+- Accounts: sign in with Google, or with an email address and password
 
-**Non-goals (v1):** RSVP/attendee sign-up (joining an event just means turning up on the day), photo uploads, maps/location pins, email notifications, user accounts, login/auth. All of these are natural "v2" additions once CRUD basics are solid — see section 10.
+**Non-goals:** photo uploads, maps/location pins, comments or chat, and a full admin back-office. These are natural "v2" additions — see section 10.
 
 ## 3. Core user flows
 
 ### Flow A: Post a clean-up event (Create)
 1. Visitor lands on the homepage, clicks "Organise a clean-up"
-2. Fills in a form:
+2. If they aren't signed in, they're asked to sign in or create an account first (accounts keep spam out), and what they'd typed isn't lost. Browsing and signing up never need an account.
+3. Fills in a form:
    - Title (free text, e.g. "Cannon Hill Park litter pick")
    - Description (free text — what to bring, meeting point details)
    - Location (free-text field, e.g. "Cannon Hill Park, main gate")
    - Date & time (date/time picker)
-3. Submits → sees a confirmation screen with a reference number
-4. Event is saved to the database
+4. Submits → sees a confirmation screen with a reference number
+5. Event is saved to the database with them as its organiser
 
 ### Flow B: Browse events (Read)
 1. Anyone can visit an `/events` page
@@ -38,10 +41,42 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 3. Can click into an event to see the full detail on its own page
 
 ### Flow C: Manage events (Update / Delete)
-1. A simple `/admin` page lists all events with an "Edit" and "Delete" button next to each
-2. Edit lets you change the status (dropdown: Upcoming / Cancelled / Completed) and save
+1. The organiser of an event sees "Edit details" and "Cancel this clean-up" on its page. Editing reuses the organise form, pre-filled, and covers the title, description, location and date & time.
+2. A simple `/admin` page, for moderators only, lists all events with a status dropdown (Upcoming / Cancelled / Completed) and a "Delete" button next to each
 3. Delete removes the event (with a confirmation prompt — "are you sure?")
-4. No login required for v1 — keep it open, or just don't publicise the admin link. (Simple password protection is a good v1.5 add-on, not a blocker.)
+4. Anyone else who opens `/admin` sees a friendly "Moderators only" message with a link to sign in.
+
+### Flow D: Sign up to a clean-up
+1. On an event page, a "Sign up" panel shows how many people are going
+2. A guest enters their name and email; someone signed in just presses a button (their name and email come from their account, whose email Cognito has verified)
+3. A signed-in user sees "You're signed up". A guest sees "Check your email": they're sent **one** email asking them to confirm, and are only signed up, counted and emailed once they click the link (`/confirm?token=...`). Then it's "you're going: we'll email you if anything changes and on the morning of the clean-up". This stops anyone using the form to make the app email a stranger.
+4. The answer to a guest never depends on whether that email had already signed up (so nobody can discover who is going). Signing up again with the same email never makes a second sign-up; while unconfirmed it re-sends the confirmation at most once every 10 minutes, and unconfirmed sign-ups expire after 7 days.
+5. Every email has an unsubscribe link, which cancels that sign-up without needing an account
+6. `/my` lists the clean-ups you've organised and signed up to
+
+### Roles and permissions
+
+| Who | Can do |
+|---|---|
+| **Guest** (not signed in) | Browse events, see attendee counts, sign up with a name and email, unsubscribe from an email link |
+| **Signed-in user** | Everything a guest can, plus post clean-ups, sign up in one click, and see their own sign-ups |
+| **Organiser** (the account that posted an event) | Edit that event's details and cancel it, while it is still upcoming (not mark it completed or reopen it) |
+| **Moderator** (member of the `moderators` group in Cognito) | Edit any event's details, set any status, delete any event, and use `/admin` |
+
+Events created before accounts existed have no organiser, so only moderators can edit them.
+
+The API answers **401** when you need to sign in (no token, or an invalid or expired one) and **403** when you're signed in but not allowed to do that.
+
+### Notifications
+
+People who've signed up (and confirmed) get emails (plain text plus simple HTML, with the event title, when, meeting point, a link to the event and an unsubscribe link):
+
+0. **Confirm you're coming** — sent once to a guest when they sign up (see Flow D). Unconfirmed sign-ups get nothing else.
+1. **Event updated** — when an upcoming event's title, description, location or date & time change, or when it's reopened. One email per attendee listing what changed, old → new.
+2. **Event cancelled** — when an upcoming event is cancelled, or deleted by a moderator (their sign-ups are then removed).
+3. **Happening today** — every morning at 07:00 (Europe/London), to everyone confirmed on an upcoming event that is on that day and hasn't started yet. Each reminder is claimed with a conditional write before it is sent, so a retry or overlapping run never sends it twice; if the send fails the claim is released so the next run can try again.
+
+Marking an event completed doesn't send anything. A failure to deliver one email never blocks the change that triggered it, and emails to a crowd go out a few at a time (at most 8 in parallel). Deleting an event removes it and its sign-ups first, then emails the attendees. In mock and local development the emails are logged or caught by Mailpit instead of being sent.
 
 ## 4. Data model (DynamoDB)
 
@@ -57,8 +92,51 @@ DynamoDB is NoSQL, so there's no schema to enforce — but the app should always
 | `date_time` | String (ISO 8601) | when the clean-up happens |
 | `status` | String | upcoming / cancelled / completed — default "upcoming" |
 | `created_at` | String (ISO 8601) | set automatically on create |
+| `organiser_id` | String | the Cognito user id of whoever posted it. Missing on events from before accounts, which only moderators can edit |
+| `organiser_name` | String | their display name, shown on the event page |
+
+**Table: `Signups`**
+| Attribute | Type | Notes |
+|---|---|---|
+| `event_id` | String (UUID) | **Partition key** — one query lists an event's sign-ups |
+| `signup_id` | String | **Sort key**: a hash of `event_id` + the lower-cased email, so there is exactly one possible sign-up per person per event and a conditional write stops duplicates |
+| `name` | String | |
+| `email` | String | lower-cased; one sign-up per (`event_id`, `email`) |
+| `user_id` | String | the Cognito user id, if they were signed in; missing for guests |
+| `created_at` | String (ISO 8601) | |
+| `unsubscribe_token` | String | random and secret; the key to the unsubscribe link in each email. Never returned by the API |
+| `reminded_on` | String (date) | the day the "happening today" email was claimed, so it isn't sent twice |
+| `confirmed` | Boolean | guests start `false` and become `true` when they click the link in the confirmation email; signed-in users are `true` straight away |
+| `expires_at` | Number (Unix time) | set on unconfirmed sign-ups, 7 days ahead, and removed on confirmation. It is the table's **TTL** attribute, so DynamoDB deletes lapsed ones (lazily, so the API also ignores them) |
+| `confirmation_sent_at` | String (ISO 8601) | when the confirmation email last went out, to limit re-sends |
+
+Two global secondary indexes (GSIs), both on-demand: `by_email` (partition key `email`) finds one person's sign-ups and spots duplicates, and `by_token` (partition key `unsubscribe_token`) looks up an unsubscribe link. Both are good small lessons in modelling for the questions you ask, not just the data you store.
 
 **Why a UUID instead of an auto-increment ID:** DynamoDB doesn't do auto-increment natively — generating a UUID in the FastAPI backend on create is the standard, simplest approach, and it's a good early lesson in why NoSQL primary keys work differently from SQL ones.
+
+### API
+
+All bodies are JSON. Send `Authorization: Bearer <Cognito ID token>` where an account is needed.
+
+| Method and path | Who | What |
+|---|---|---|
+| `GET /events`, `GET /events/{id}` | anyone | Read. Each event has `organiser_name` and `can_edit` (whether *you* may edit it) |
+| `POST /events` | signed in | Post a clean-up; you become the organiser |
+| `PATCH /events/{id}` | organiser or moderator | Send **either** `{status}` **or** any of `title`, `description`, `location`, `date_time` (not both). Organisers can only set status to `cancelled` |
+| `DELETE /events/{id}` | moderator | Delete |
+| `POST /events/{id}/signups` | anyone | Sign up. Guests send `{name, email}` and always get `{"status": "check_your_email"}`; signed-in users can send nothing and get their own sign-up back |
+| `POST /signups/confirm` | anyone with the token | `{token}` from the confirmation email confirms a guest sign-up |
+| `GET /events/{id}/signups/count` | anyone | `{count}` of confirmed sign-ups |
+| `POST /unsubscribe` | anyone with the token | `{token}` cancels that sign-up |
+| `GET /me` | signed in | Who you are, and whether you're a moderator |
+| `GET /me/events` | signed in | The clean-ups you organised, soonest first |
+| `GET /me/signups` | signed in | The clean-ups you've confirmed you're going to |
+
+Errors keep one shape: `404 {"detail": "Event not found"}`, `422` with a list of field errors, `401` (with `WWW-Authenticate: Bearer`) and `403`.
+
+### Accounts
+
+Accounts are [Amazon Cognito](https://aws.amazon.com/cognito/): a user pool with email + password sign-up and Google as a federated identity provider, using Cognito's managed login page and the OAuth2 authorization code flow with PKCE. The backend verifies the ID token (signature against the pool's public keys, issuer, audience, expiry, and that the email is verified) on each request; there are no sessions to store. Local development swaps in fake `dev:` tokens (see the backend README), which the backend refuses to accept when running against real AWS.
 
 **Access pattern to keep in mind:** since this is NoSQL, "list all events" means scanning the whole table — fine at this scale (a few hundred/thousand rows), but worth explicitly noting as a NoSQL modelling lesson: in a bigger system you'd add a secondary index (e.g. on `status` or `date_time`) rather than scanning. Not needed for v1.
 
@@ -66,6 +144,8 @@ DynamoDB is NoSQL, so there's no schema to enforce — but the app should always
 
 - **Frontend:** React (Vite for the build tooling — faster and simpler to configure than Create React App)
 - **Backend:** Python + FastAPI (great for beginners: automatic interactive API docs at `/docs`, clear typing, minimal boilerplate)
+- **Accounts:** Amazon Cognito (free for the first 10,000 monthly users)
+- **Email:** Amazon SES, with a scheduled Lambda (EventBridge Scheduler) for the morning reminders
 - **Database:** Amazon DynamoDB (NoSQL, serverless, generous always-free tier — see cost notes below)
 - **Backend hosting:** AWS Lambda (via [Mangum](https://mangum.io/) to wrap the FastAPI app) + API Gateway
 - **Frontend hosting:** Amazon S3 (static site) + CloudFront (CDN + HTTPS)
@@ -90,7 +170,10 @@ DynamoDB is NoSQL, so there's no schema to enforce — but the app should always
  Lambda (FastAPI app via Mangum)
     │
     ▼
- DynamoDB (Events table, on-demand billing)
+ DynamoDB (Events + Signups tables, on-demand billing)
+
+ Beside it: Cognito (sign-in), SES (email), and a second small Lambda that
+ EventBridge Scheduler runs at 07:00 each morning to send "happening today" emails
 ```
 
 **Why this shape is the cheapest realistic option:**
@@ -116,9 +199,10 @@ Each step maps directly onto one CRUD operation, so progress is easy to see. Loc
 
 ## 8. What "done" looks like for v1
 
-- A resident can post a clean-up event in under a minute, from any device
+- A resident can sign in and post a clean-up event in under a minute, from any device
+- Anyone can sign up to a clean-up and gets an email if it changes
 - Anyone can browse the list of upcoming events and open one for detail
-- An admin can update a status or delete an event
+- The organiser can edit or cancel their event; a moderator can update a status or delete any event
 - Live on a real HTTPS URL via CloudFront, backend fully serverless on AWS
 - Running at effectively $0/month cost under the Free Tier, with a budget alert in place
 
@@ -136,11 +220,10 @@ Each step maps directly onto one CRUD operation, so progress is easy to see. Loc
 
 Keep these off the table for v1, but they're the obvious next lessons:
 
-- RSVP/attendee sign-up, so organisers can see a headcount before the day (a second entity, tied to events — a natural step up from single-table CRUD)
 - Photo uploads for before/after shots (S3 bucket for images, presigned upload URLs)
 - A map pin instead of free-text location
-- Email/reminder notifications for people who've RSVP'd (Amazon SES, also has a free tier)
-- Simple password protection on the admin page (Amazon Cognito, or even just a shared secret header to start)
+- Sign-up limits and a waiting list, or organisers messaging their attendees
+- Calendar (.ics) invites in the emails
 - Infrastructure as code with AWS SAM/CDK if not already used, so the whole stack can be rebuilt with one command
 - A secondary index on `status` or `date_time` if the events list grows large enough that scanning becomes noticeably slow
 

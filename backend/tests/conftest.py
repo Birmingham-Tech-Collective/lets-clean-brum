@@ -10,6 +10,17 @@ SETTING_VARS = (
     "AUTO_CREATE_TABLE",
     "SEED_SAMPLE_DATA",
     "CORS_ALLOW_ORIGINS",
+    "SIGNUPS_TABLE_NAME",
+    "AUTH_MODE",
+    "COGNITO_USER_POOL_ID",
+    "COGNITO_APP_CLIENT_ID",
+    "NOTIFIER",
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "NOTIFY_FROM_EMAIL",
+    "SITE_URL",
+    "AWS_LAMBDA_FUNCTION_NAME",
+    "AWS_EXECUTION_ENV",
     "OTEL_EXPORTER_OTLP_ENDPOINT",
 )
 for _name in SETTING_VARS:
@@ -21,9 +32,11 @@ from fastapi.testclient import TestClient
 
 from app.api.container import Container
 from app.config import Settings, get_settings
-from app.infrastructure.memory_repository import InMemoryEventRepository
+from app.infrastructure.auth import DevTokenVerifier
+from app.infrastructure.memory_repository import InMemoryEventRepository, InMemorySignupRepository
+from app.infrastructure.notifiers import InMemoryNotifier
 from app.main import create_app
-from tests.fakes import FakeClock, SequentialIds
+from tests.fakes import MODERATOR, ORGANISER, OTHER_USER, FakeClock, SequentialIds, auth
 
 
 @pytest.fixture(autouse=True)
@@ -47,10 +60,47 @@ def clock() -> FakeClock:
 
 
 @pytest.fixture
-def client(repository: InMemoryEventRepository, clock: FakeClock) -> TestClient:
-    container = Container.build(repository, clock, SequentialIds())
+def signups() -> InMemorySignupRepository:
+    return InMemorySignupRepository()
+
+
+@pytest.fixture
+def notifier() -> InMemoryNotifier:
+    return InMemoryNotifier()
+
+
+@pytest.fixture
+def container(repository, signups, notifier, clock) -> Container:
+    return Container.build(
+        repository,
+        signups,
+        notifier,
+        DevTokenVerifier(),
+        clock,
+        SequentialIds(),
+        site_url="https://clean.example",
+    )
+
+
+@pytest.fixture
+def client(container: Container) -> TestClient:
     app = create_app(Settings(repository_backend="memory"), container=container)
     return TestClient(app)
+
+
+@pytest.fixture
+def organiser() -> dict[str, str]:
+    return auth(ORGANISER)
+
+
+@pytest.fixture
+def other_user() -> dict[str, str]:
+    return auth(OTHER_USER)
+
+
+@pytest.fixture
+def moderator() -> dict[str, str]:
+    return auth(MODERATOR)
 
 
 @pytest.fixture

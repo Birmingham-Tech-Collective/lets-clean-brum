@@ -4,9 +4,11 @@ FastAPI backend, laid out in clean-architecture layers. Dependencies only point 
 
 ```
 app/
-  domain/          Event entity, EventStatus, domain errors. No framework imports.
-  application/     Ports (EventRepository, Clock, IdGenerator) and use cases.
-  infrastructure/  Adapters: DynamoDB repository, in-memory repository (the mock), clock, ids.
+  domain/          Event, Signup and Principal entities, domain errors. No framework imports.
+  application/     Ports (repositories, TokenVerifier, Notifier, Clock, IdGenerator), use cases,
+                   permission rules and the email composer.
+  infrastructure/  Adapters: DynamoDB and in-memory repositories (the mock), Cognito and dev token
+                   verifiers, SES/SMTP/log/in-memory notifiers, clock, ids.
   api/             FastAPI routers, pydantic schemas, dependency wiring, error mapping.
   config.py        Settings read from environment variables.
   main.py          create_app() factory and the module-level `app`.
@@ -23,12 +25,28 @@ app/
 | `AUTO_CREATE_TABLE` | `false` | Create the table on start-up if it's missing (local only) |
 | `SEED_SAMPLE_DATA` | `false` | Load sample clean-ups into the in-memory repository |
 | `CORS_ALLOW_ORIGINS` | `http://localhost:5173` | Comma-separated list of allowed origins |
+| `SIGNUPS_TABLE_NAME` | `Signups` | DynamoDB table for sign-ups |
+| `AUTH_MODE` | `cognito` | `cognito` checks real ID tokens; `dev` accepts fake ones (local only) |
+| `COGNITO_USER_POOL_ID` | unset | The user pool whose tokens are accepted. With this or the client id unset, nobody can sign in (browsing still works) |
+| `COGNITO_APP_CLIENT_ID` | unset | The app client id: tokens must be issued for it |
+| `NOTIFIER` | `log` | `log` (write emails to the log), `smtp` (e.g. Mailpit) or `ses` |
+| `SMTP_HOST` / `SMTP_PORT` | unset / `1025` | Where `NOTIFIER=smtp` sends |
+| `NOTIFY_FROM_EMAIL` | `noreply@lets-clean-brum.local` | The From address (must be a verified SES identity with `NOTIFIER=ses`) |
+| `SITE_URL` | `http://localhost:5173` | The frontend's address, for links in emails |
+
+## Accounts, sign-ups and emails
+
+- **Auth:** `Authorization: Bearer <ID token>`. `CognitoTokenVerifier` checks the RS256 signature against the pool's JWKS (cached), plus issuer, audience (the app client), `token_use=id` and expiry; membership of the `moderators` group makes a moderator. `AUTH_MODE=dev` accepts `dev:<user_id>:<email>:<name>[:moderator]` instead, and the app refuses to start with it when `REPOSITORY_BACKEND=dynamodb` and no `DYNAMODB_ENDPOINT` is set (i.e. in AWS).
+- **Permissions** live in `app/application/permissions.py` and the use cases: 401 means "sign in", 403 means "not allowed".
+- **Guest sign-ups** are double opt-in: `POST /events/{id}/signups` always answers `{"status": "check_your_email"}` for a guest and emails a `/confirm?token=` link; only confirmed sign-ups are counted and emailed. Unconfirmed ones carry an `expires_at` (7 days), which is the Signups table's DynamoDB TTL attribute.
+- **Emails** are composed in `app/application/notifications.py` and sent through the `Notifier` port.
+- **Reminders:** `lambda_handler.reminders_handler` runs `SendTodayReminders`. It is a second Lambda function with the same code, started each morning at 07:00 (Europe/London) by a schedule.
 
 ## Running and testing
 
 ```bash
 uv sync
-REPOSITORY_BACKEND=memory SEED_SAMPLE_DATA=true uv run uvicorn app.main:app --reload
+REPOSITORY_BACKEND=memory SEED_SAMPLE_DATA=true AUTH_MODE=dev uv run uvicorn app.main:app --reload
 uv run pytest
 uv run ruff check .
 ```

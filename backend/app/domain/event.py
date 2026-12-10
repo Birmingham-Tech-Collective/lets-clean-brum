@@ -25,3 +25,7 @@ class Event:
     status: EventStatus
     created_at: str
     """UTC, ISO 8601 with offset."""
+    organiser_id: str | None = None
+    """The account that posted the event. None for events created before accounts existed:
+    only moderators can edit those."""
+    organiser_name: str | None = None
