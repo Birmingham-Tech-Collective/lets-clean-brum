@@ -57,8 +57,8 @@ resource "aws_iam_role" "api" {
 }
 
 # Least privilege: exactly the DynamoDB calls the app makes, on the Events and Signups tables
-# only, sending email from the one verified address, and writing logs to its own log group. No
-# dynamodb:* and no "*" resources.
+# only, deleting accounts from this user pool, sending email from the one verified address, and
+# writing logs to its own log group. No dynamodb:* and no "*" resources.
 data "aws_iam_policy_document" "api" {
   statement {
     sid = "EventsTable"
@@ -83,6 +83,21 @@ data "aws_iam_policy_document" "api" {
       "dynamodb:BatchWriteItem",
     ]
     resources = [aws_dynamodb_table.signups.arn, "${aws_dynamodb_table.signups.arn}/index/*"]
+  }
+
+  # Account deletion finds sign-ups by account id with a filtered scan (rare, small table). Scan
+  # is on the table itself, not its indexes.
+  statement {
+    sid       = "SignupsScan"
+    actions   = ["dynamodb:Scan"]
+    resources = [aws_dynamodb_table.signups.arn]
+  }
+
+  # "Delete my account" removes the person's sign-in too. Only this call, only on this pool.
+  statement {
+    sid       = "DeleteAccounts"
+    actions   = ["cognito-idp:AdminDeleteUser"]
+    resources = [aws_cognito_user_pool.main.arn]
   }
 
   statement {

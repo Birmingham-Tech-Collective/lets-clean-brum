@@ -107,8 +107,10 @@ resource "aws_cognito_user_pool_client" "web" {
   explicit_auth_flows           = ["ALLOW_REFRESH_TOKEN_AUTH", "ALLOW_USER_SRP_AUTH"]
   prevent_user_existence_errors = "ENABLED"
 
-  id_token_validity      = 60
-  access_token_validity  = 60
+  # Short, because deleting an account doesn't revoke tokens already issued (see Docs/spec.md,
+  # Accounts). The refresh token keeps people signed in; the frontend refreshes in the background.
+  id_token_validity      = 30
+  access_token_validity  = 30
   refresh_token_validity = 30
 
   token_validity_units {

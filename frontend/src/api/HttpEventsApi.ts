@@ -92,6 +92,10 @@ export class HttpEventsApi implements EventsApi {
     return this.request<MySignup[]>('/me/signups')
   }
 
+  deleteAccount(): Promise<void> {
+    return this.request<void>('/me', { method: 'DELETE' })
+  }
+
   protected async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const token = (await this.tokens?.getIdToken()) ?? null
     let response = await this.send(path, init, token)

@@ -17,6 +17,9 @@ import { useLoad } from '../hooks/useLoad'
 import { useLocalNow } from '../hooks/useNow'
 import { signInPath } from '../hooks/useRequireSignIn'
 
+/** Shown when the organiser's name has been removed (their account was deleted). */
+const FORMER_ORGANISER = 'a former organiser'
+
 function BackLink() {
   return (
     <a class="back-link" href="/events">
@@ -116,7 +119,7 @@ export function EventDetailPage({ id }: { id: string }) {
         <div class="detail__head">
           <StatusPill status={event.status} overdue={isOverdue(event, now)} />
           <h1 class="page-title">{event.title}</h1>
-          {event.organiser_name && <p class="muted">Organised by {event.organiser_name}</p>}
+          <p class="muted">Organised by {event.organiser_name ?? FORMER_ORGANISER}</p>
         </div>
         {event.can_edit && (
           <div class="detail__manage">

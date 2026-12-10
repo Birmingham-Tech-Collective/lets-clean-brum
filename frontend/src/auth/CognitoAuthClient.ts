@@ -152,7 +152,8 @@ export class CognitoAuthClient implements AuthClient {
   async signOut(): Promise<void> {
     this.clear()
     this.storage.removeItem(PENDING_KEY)
-    this.listeners.notify()
+    // No listeners are told: the page is about to be replaced by Cognito's logout page, and
+    // telling them first would let a page that needs an account bounce to /signin on the way out.
     // Also end the Hosted UI's own session, or "Continue with Google" would sign straight back in.
     const params = new URLSearchParams({
       client_id: this.config.clientId,

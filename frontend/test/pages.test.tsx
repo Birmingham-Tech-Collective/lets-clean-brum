@@ -317,7 +317,9 @@ describe('loading, error and empty states', () => {
     const loading = makeApi()
     vi.spyOn(loading, 'list').mockImplementation(never)
     renderAt('/', loading)
-    expect(await screen.findByRole('status')).toHaveTextContent('Loading clean-ups…')
+    await waitFor(() =>
+      expect(screen.getAllByRole('status').map((s) => s.textContent)).toContain('Loading clean-ups…'),
+    )
     cleanup()
 
     const api = makeApi()

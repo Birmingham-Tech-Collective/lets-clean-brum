@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'preact/hooks'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { EventList } from '../components/EventRow'
 import { LoadError, Loading } from '../components/States'
+import { ACCOUNT_DELETED_MESSAGE, takeAccountDeletedFlag } from '../domain/accountNotice'
 import { splitEvents } from '../domain/listing'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useLoad } from '../hooks/useLoad'
@@ -10,10 +12,26 @@ export function HomePage() {
   const api = useEventsApi()
   const now = useLocalNow()
   const [state, reload] = useLoad(() => api.list())
+  const [notice, setNotice] = useState('')
+  // The region below is on the page from the first render and its text is filled in afterwards,
+  // which is what makes screen readers announce it. The flag (set when sign-out went via Cognito)
+  // is cleared as it's taken, and ?account=deleted is removed from the address, so a reload
+  // doesn't show the notice again.
+  useEffect(() => {
+    const fromFlag = takeAccountDeletedFlag()
+    const url = new URL(window.location.href)
+    const fromQuery = url.searchParams.get('account') === 'deleted'
+    if (fromQuery) {
+      url.searchParams.delete('account')
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+    }
+    if (fromFlag || fromQuery) setNotice(ACCOUNT_DELETED_MESSAGE)
+  }, [])
   useDocumentTitle(null)
 
   return (
     <div class="container">
+      <div role="status">{notice && <p class="notice notice--success">{notice}</p>}</div>
       <section class="hero">
         <p class="eyebrow">Birmingham litter picks</p>
         <h1 class="hero__title">An hour, a bin bag, and your neighbours.</h1>

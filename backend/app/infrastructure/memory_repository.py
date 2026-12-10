@@ -54,6 +54,15 @@ class InMemoryEventRepository:
         with self._lock:
             return self._events.pop(event_id, None) is not None
 
+    def anonymise_organiser(self, event_id: str) -> Event | None:
+        with self._lock:
+            event = self._events.get(event_id)
+            if event is None:
+                return None
+            updated = replace(event, organiser_id=None, organiser_name=None)
+            self._events[event_id] = updated
+            return updated
+
 
 class InMemorySignupRepository:
     def __init__(self, signups: list[Signup] | None = None) -> None:
@@ -88,6 +97,9 @@ class InMemorySignupRepository:
 
     def list_for_email(self, email: str) -> list[Signup]:
         return [s for s in list(self._signups.values()) if s.email == email]
+
+    def list_for_user(self, user_id: str) -> list[Signup]:
+        return [s for s in list(self._signups.values()) if s.user_id == user_id]
 
     def confirm(
         self, event_id: str, signup_id: str, expires_at: int | None = None

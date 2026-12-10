@@ -18,6 +18,7 @@ import { HomePage } from './pages/HomePage'
 import { AdminPage } from './pages/AdminPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { OrganisePage } from './pages/OrganisePage'
+import { PrivacyPage } from './pages/PrivacyPage'
 
 /** Last line of defence: a broken page shows a message instead of a blank screen. */
 class ErrorBoundary extends Component<{ children: ComponentChildren }, { failed: boolean }> {
@@ -75,6 +76,7 @@ function Routes() {
       <Route path="/organise" component={OrganisePage} />
       <Route path="/admin" component={AdminPage} />
       <Route path="/my" component={MyPage} />
+      <Route path="/privacy" component={PrivacyPage} />
       <Route path="/signin" component={SignInPage} />
       <Route path="/auth/callback" component={AuthCallbackPage} />
       <Route path="/confirm" component={ConfirmPage} />

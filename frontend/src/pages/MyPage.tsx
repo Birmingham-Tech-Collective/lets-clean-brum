@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Ref } from 'preact'
+import { DeleteAccountDialog } from '../components/DeleteAccountDialog'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { EventList } from '../components/EventRow'
 import { LoadError, Loading } from '../components/States'
@@ -127,6 +128,25 @@ function Lists({ user }: { user: AuthUser }) {
   )
 }
 
+/** Closing the account: what it does is spelled out in the dialog, and DELETE must be typed. */
+function DeleteAccountSection() {
+  const [confirming, setConfirming] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  return (
+    <section class="section" aria-labelledby="delete-account-heading">
+      <h2 id="delete-account-heading">Delete my account</h2>
+      <p>
+        This removes your sign-ups and your sign-in, and cancels any upcoming clean-ups you organise. See{' '}
+        <a href="/privacy">how we use your details</a> for the full picture.
+      </p>
+      <button ref={button} type="button" class="button button--danger" onClick={() => setConfirming(true)}>
+        Delete my account
+      </button>
+      {confirming && <DeleteAccountDialog returnFocusTo={button.current} onCancel={() => setConfirming(false)} />}
+    </section>
+  )
+}
+
 /** /my: the clean-ups you've posted and the ones you're going to. */
 export function MyPage() {
   const user = useRequireSignIn()
@@ -139,6 +159,7 @@ export function MyPage() {
         <p class="muted">Signed in as {user.name} ({user.email}).</p>
       </div>
       <Lists user={user} />
+      <DeleteAccountSection />
     </div>
   )
 }

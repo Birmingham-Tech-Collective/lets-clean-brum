@@ -59,7 +59,11 @@ class AttendeeNotifications:
             ]
         )
 
-    def event_cancelled(self, event: Event, attendees: list[Signup]) -> None:
+    def event_cancelled(
+        self, event: Event, attendees: list[Signup], reason: str | None = None
+    ) -> None:
+        sorry = f"Sorry, {event.title} has been cancelled"
+        sorry += f" ({reason})." if reason else "."
         self.deliver(
             [
                 (
@@ -68,7 +72,7 @@ class AttendeeNotifications:
                         signup,
                         event,
                         subject=f"Cancelled: {event.title}",
-                        intro=f"Sorry, {event.title} has been cancelled.",
+                        intro=sorry,
                         details=[],
                         closing=(
                             "Thanks for offering to help. Keep an eye on the site for the next one."

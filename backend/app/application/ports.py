@@ -33,6 +33,11 @@ class EventRepository(Protocol):
         """Remove the event. Returns False if it didn't exist."""
         ...
 
+    def anonymise_organiser(self, event_id: str) -> Event | None:
+        """Forget who organised the event (id and name). Returns the updated event, or None if it
+        doesn't exist."""
+        ...
+
 
 class SignupRepository(Protocol):
     def add(self, signup: Signup) -> None:
@@ -54,6 +59,10 @@ class SignupRepository(Protocol):
 
     def list_for_email(self, email: str) -> list[Signup]:
         """Every sign-up made with this (lower-cased) email, for any event."""
+        ...
+
+    def list_for_user(self, user_id: str) -> list[Signup]:
+        """Every sign-up made by this account, for any event, whatever email it used."""
         ...
 
     def confirm(
@@ -84,6 +93,15 @@ class SignupRepository(Protocol):
 
     def delete(self, event_id: str, signup_id: str) -> bool:
         """Remove the sign-up. Returns False if it didn't exist."""
+        ...
+
+
+class AccountDirectory(Protocol):
+    """Where accounts live (Amazon Cognito in AWS)."""
+
+    def delete_user(self, username: str) -> None:
+        """Remove the account so it can no longer sign in. Succeeds if it's already gone, so a
+        retry after a partial failure is safe."""
         ...
 
 

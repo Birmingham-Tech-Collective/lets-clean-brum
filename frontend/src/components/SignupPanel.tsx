@@ -204,11 +204,15 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
           )}
           {user ? (
             <p>
-              Signing up as <strong>{user.name}</strong> ({user.email}). We'll email you if plans change.
+              Signing up as <strong>{user.name}</strong> ({user.email}). We'll email you if plans change.{' '}
+              <a href="/privacy">How we use your details</a>
             </p>
           ) : (
             <>
-              <p class="muted">No account needed. Tell us who you are and we'll email you if plans change.</p>
+              <p class="muted">
+                No account needed. Tell us who you are and we'll email you if plans change.{' '}
+                <a href="/privacy">How we use your details</a>
+              </p>
               <Field id="signup-name" label="Your name" error={errors.name || undefined}>
                 {(describedBy, invalid) => (
                   <input

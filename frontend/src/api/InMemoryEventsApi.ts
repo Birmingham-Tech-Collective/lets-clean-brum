@@ -343,6 +343,28 @@ export class InMemoryEventsApi implements EventsApi {
     return rows.sort((a, b) => byDate(a.event, b.event))
   }
 
+  async deleteAccount(): Promise<void> {
+    await this.pause()
+    const user = this.currentUser()
+    if (!user) throw unauthorised()
+    const email = user.email.toLowerCase()
+    // Their sign-ups first, so they aren't emailed about clean-ups they organise.
+    for (const signup of [...this.signups.values()]) {
+      if (signup.email === email || signup.user_id === user.user_id) this.signups.delete(signup.signup_id)
+    }
+    for (const event of [...this.events.values()]) {
+      if (event.organiser_id !== user.user_id) continue
+      let current = event
+      if (event.status === 'upcoming') {
+        current = { ...event, status: 'cancelled' }
+        this.events.set(event.event_id, current)
+        this.emailAttendees(current, 'cancelled', [], undefined, 'the organiser closed their account')
+      }
+      this.events.set(event.event_id, { ...current, organiser_id: null, organiser_name: null })
+    }
+    this.persist()
+  }
+
   // ---- the demo outbox ----
 
   /** Everything the mock has "emailed", newest first. Only the mock has this. */
@@ -459,7 +481,13 @@ export class InMemoryEventsApi implements EventsApi {
     ])
   }
 
-  private emailAttendees(event: StoredEvent, kind: 'updated' | 'cancelled', changes: [string, string, string][] = [], to = this.confirmedFor(event.event_id)) {
+  private emailAttendees(
+    event: StoredEvent,
+    kind: 'updated' | 'cancelled',
+    changes: [string, string, string][] = [],
+    to = this.confirmedFor(event.event_id),
+    reason?: string,
+  ) {
     const when = whenLabel(event.date_time)
     for (const signup of to) {
       const links: MockEmailLink[] = [
@@ -469,7 +497,7 @@ export class InMemoryEventsApi implements EventsApi {
       if (kind === 'cancelled') {
         this.send(signup.email, `Cancelled: ${event.title}`, [
           `Hi ${signup.name},`,
-          `Sorry: ${event.title} (${when}, ${event.location}) has been cancelled.`,
+          `Sorry: ${event.title} (${when}, ${event.location}) has been cancelled${reason ? ` (${reason})` : ''}.`,
           'Thanks for being up for it. We hope to see you at another clean-up soon.',
         ], links)
       } else {

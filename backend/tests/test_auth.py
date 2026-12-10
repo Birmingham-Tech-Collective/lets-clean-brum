@@ -80,8 +80,18 @@ def verifier(jwks_client) -> CognitoTokenVerifier:
 
 def test_a_valid_id_token_becomes_a_principal(verifier):
     assert verifier.verify(token()) == Principal(
-        user_id="abc-123", email="Olivia@example.org", name="Olivia Organiser", is_moderator=False
+        user_id="abc-123",
+        email="Olivia@example.org",
+        name="Olivia Organiser",
+        is_moderator=False,
+        username="abc-123",
     )
+
+
+def test_the_cognito_username_claim_is_kept_for_account_deletion(verifier):
+    principal = verifier.verify(token(claims(**{"cognito:username": "google_1234"})))
+    assert principal.user_id == "abc-123"
+    assert principal.account_username == "google_1234"
 
 
 def test_members_of_the_moderators_group_are_moderators(verifier):

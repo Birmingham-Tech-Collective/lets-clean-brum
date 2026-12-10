@@ -9,6 +9,10 @@
 #   CLOUDFRONT_DISTRIBUTION_ID  cloudfront_distribution_id
 #   COGNITO_DOMAIN              cognito_domain: baked into the build as VITE_COGNITO_DOMAIN
 #   COGNITO_CLIENT_ID           cognito_app_client_id: baked in as VITE_COGNITO_CLIENT_ID
+# Optional:
+#   CONTACT_EMAIL               an address people can write to about their data (shown on the
+#                               privacy page as VITE_CONTACT_EMAIL); without it the page points
+#                               to the collective's GitHub instead
 name: Frontend deploy
 
 on:
@@ -53,6 +57,7 @@ jobs:
           VITE_API_BASE_URL: ${{ vars.API_URL }}
           VITE_COGNITO_DOMAIN: ${{ vars.COGNITO_DOMAIN }}
           VITE_COGNITO_CLIENT_ID: ${{ vars.COGNITO_CLIENT_ID }}
+          VITE_CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
       - uses: actions/upload-artifact@v4
         with:
           name: frontend-dist

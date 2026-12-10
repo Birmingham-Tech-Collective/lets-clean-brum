@@ -1,0 +1,160 @@
+import { useDocumentTitle } from '../hooks/useDocumentTitle'
+
+/*
+ * OWNER REVIEW NEEDED. This notice was written to describe what the app actually does (see
+ * Docs/spec.md and backend/app/application/use_cases.py for the retention rules), in plain
+ * English. It is not legal advice. Someone responsible for the Birmingham Tech Collective should
+ * read the wording, change anything that isn't right, and update LAST_UPDATED when it changes.
+ * If the app starts collecting something new (e.g. photos), this page must change in the same pull
+ * request.
+ */
+const LAST_UPDATED = '2026-12-10'
+const LAST_UPDATED_TEXT = '10 December 2026'
+
+const GITHUB_URL = 'https://github.com/Birmingham-Tech-Collective'
+const ICO_COMPLAINT_URL = 'https://ico.org.uk/make-a-complaint/'
+
+/** Where to write about personal data: the configured address, else the collective's GitHub. */
+function Contact() {
+  const email = import.meta.env.VITE_CONTACT_EMAIL?.trim()
+  if (email) return <a href={`mailto:${email}`}>{email}</a>
+  return (
+    <>
+      contact the organisers through <a href={GITHUB_URL}>the Birmingham Tech Collective on GitHub</a>
+    </>
+  )
+}
+
+/** /privacy: how Let's Clean Brum uses people's details. */
+export function PrivacyPage() {
+  useDocumentTitle('Privacy notice')
+  return (
+    <div class="container container--detail">
+      <article class="card prose">
+        <h1 class="page-title">Privacy notice</h1>
+        <p class="muted">
+          Last updated: <time dateTime={LAST_UPDATED}>{LAST_UPDATED_TEXT}</time>
+        </p>
+        <p class="lead">
+          Let's Clean Brum helps people organise and join litter clean-ups in Birmingham. This page explains what we
+          do with your details, in plain English.
+        </p>
+
+        <section aria-labelledby="privacy-who">
+          <h2 id="privacy-who">Who is responsible</h2>
+          <p>
+            The Birmingham Tech Collective is responsible for this service and for the details it holds. To ask
+            about your details, <Contact />.
+          </p>
+        </section>
+
+        <section aria-labelledby="privacy-collect">
+          <h2 id="privacy-collect">What we collect</h2>
+          <ul>
+            <li>
+              <strong>If you sign up as a guest:</strong> your name and email address.
+            </li>
+            <li>
+              <strong>If you create an account:</strong> your name, email address and an account ID. If you use
+              "Continue with Google", Google gives us your name and email address. We never see your password.
+            </li>
+            <li>
+              <strong>Clean-ups you organise:</strong> the details you post (title, description, place, date) and your
+              name as the organiser.
+            </li>
+            <li>
+              <strong>Your sign-ups:</strong> which clean-ups you've said you're coming to, and when.
+            </li>
+          </ul>
+          <p>We don't use advertising or tracking cookies, and we don't sell or share your details for marketing.</p>
+        </section>
+
+        <section aria-labelledby="privacy-why">
+          <h2 id="privacy-why">Why we use it</h2>
+          <p>
+            To run clean-ups and to send the emails you asked for: a confirmation link, a message if a clean-up you're
+            going to changes or is cancelled, and a reminder on the morning. Our legal basis is legitimate interests:
+            we can't run a clean-up without knowing who is coming and being able to tell them if plans change, and
+            that's what you'd expect when you sign up. You can object at any time: every email has an unsubscribe link
+            that removes your sign-up. Guests only get these emails once they've confirmed their address.
+          </p>
+        </section>
+
+        <section aria-labelledby="privacy-see">
+          <h2 id="privacy-see">Who can see what</h2>
+          <ul>
+            <li>Everyone can see clean-ups, including the organiser's name.</li>
+            <li>
+              The organiser of a clean-up, and the site's moderators, can see the <strong>names</strong> of the people
+              signed up to it (guests are marked as guests), and when they signed up. They can't see email addresses.
+            </li>
+            <li>
+              We use Amazon Web Services to run the site and Amazon SES to send email. They handle your details for
+              us and only on our behalf.
+            </li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="privacy-where">
+          <h2 id="privacy-where">Where it's kept</h2>
+          <p>
+            In Amazon Web Services' London region: the database for clean-ups and sign-ups, Amazon Cognito for
+            accounts, and Amazon SES for email. Short-lived technical logs of how the service ran are kept for 14 days.
+          </p>
+        </section>
+
+        <section aria-labelledby="privacy-long">
+          <h2 id="privacy-long">How long we keep it</h2>
+          <ul>
+            <li>
+              <strong>Sign-ups:</strong> deleted automatically 30 days after the clean-up takes place. The deletion
+              runs in the background, so it can take up to about 2 days after that to happen.
+            </li>
+            <li>
+              <strong>Guest sign-ups you haven't confirmed:</strong> deleted after 7 days (again, allow up to about 2
+              days for it to happen).
+            </li>
+            <li>
+              <strong>Accounts:</strong> kept until you delete yours.
+            </li>
+            <li>
+              <strong>Clean-ups you organised:</strong> kept after the date so there's a record, until you delete your
+              account. Then ones that haven't happened yet are cancelled, and the rest stay without your name (they
+              show "a former organiser").
+            </li>
+          </ul>
+          <p>
+            <strong>Backups:</strong> the database keeps backups so we can recover from mistakes. When something is
+            deleted, a copy can stay in those backups for up to 35 days before it is gone for good. We don't use the
+            backups for anything else.
+          </p>
+        </section>
+
+        <section aria-labelledby="privacy-rights">
+          <h2 id="privacy-rights">Your rights</h2>
+          <p>
+            Under UK data protection law you can ask to see the details we hold about you, ask us to correct them, ask
+            us to delete them, ask us to restrict how we use them, ask for a copy in a form you can reuse (data
+            portability), and object to how we use them. To ask, <Contact />. If you're unhappy with how we've
+            handled things you can complain to the Information Commissioner's Office (ICO):{' '}
+            <a href={ICO_COMPLAINT_URL}>ico.org.uk/make-a-complaint</a>.
+          </p>
+        </section>
+
+        <section aria-labelledby="privacy-delete">
+          <h2 id="privacy-delete">How to delete your details</h2>
+          <ul>
+            <li>
+              <strong>With an account:</strong> sign in, go to <a href="/my">My clean-ups</a> and choose "Delete my
+              account". It removes your sign-ups and your sign-in straight away (copies in backups go within 35 days, as above).
+            </li>
+            <li>
+              <strong>As a guest:</strong> use the unsubscribe link in any email we sent you to remove that sign-up, or{' '}
+              <Contact /> and we'll delete anything we hold for your email address.
+            </li>
+          </ul>
+        </section>
+      </article>
+    </div>
+  )
+}
