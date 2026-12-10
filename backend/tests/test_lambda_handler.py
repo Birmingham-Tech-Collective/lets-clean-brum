@@ -7,12 +7,16 @@ import pytest
 
 from app.api.container import Container
 from app.config import Settings
-from app.infrastructure.memory_repository import InMemoryEventRepository
+from app.infrastructure.auth import DevTokenVerifier
+from app.infrastructure.memory_repository import InMemoryEventRepository, InMemorySignupRepository
+from app.infrastructure.notifiers import InMemoryNotifier
 from app.main import create_app
-from tests.fakes import FakeClock, SequentialIds
+from tests.fakes import ORGANISER, FakeClock, SequentialIds, auth
 
 
-def http_api_event(method: str, path: str, body: dict | None = None) -> dict:
+def http_api_event(
+    method: str, path: str, body: dict | None = None, headers: dict | None = None
+) -> dict:
     """The shape API Gateway sends for an HTTP API with payload format 2.0."""
     raw = json.dumps(body) if body is not None else None
     return {
@@ -27,6 +31,7 @@ def http_api_event(method: str, path: str, body: dict | None = None) -> dict:
             "origin": "https://d111111abcdef8.cloudfront.net",
             "x-forwarded-proto": "https",
             "x-forwarded-port": "443",
+            **{k.lower(): v for k, v in (headers or {}).items()},
         },
         "requestContext": {
             "accountId": "123456789012",
@@ -60,7 +65,14 @@ class FakeLambdaContext:
 def handler():
     from mangum import Mangum
 
-    container = Container.build(InMemoryEventRepository(), FakeClock(), SequentialIds())
+    container = Container.build(
+        InMemoryEventRepository(),
+        InMemorySignupRepository(),
+        InMemoryNotifier(),
+        DevTokenVerifier(),
+        FakeClock(),
+        SequentialIds(),
+    )
     settings = Settings(
         _env_file=None,
         repository_backend="memory",
@@ -101,6 +113,7 @@ def test_create_and_read_through_api_gateway_events(handler):
                 "location": "Typhoo Wharf",
                 "date_time": "2027-01-09T10:00",
             },
+            headers=auth(ORGANISER),
         ),
         FakeLambdaContext(),
     )
@@ -126,3 +139,44 @@ def test_not_found_and_docs_through_api_gateway(handler):
 
     schema = handler(http_api_event("GET", "/openapi.json"), FakeLambdaContext())
     assert "/events/{event_id}" in body_of(schema)["paths"]
+
+
+def test_authorization_headers_reach_the_app_through_api_gateway(handler):
+    refused = handler(http_api_event("GET", "/me"), FakeLambdaContext())
+    assert refused["statusCode"] == 401
+
+    me = handler(http_api_event("GET", "/me", headers=auth(ORGANISER)), FakeLambdaContext())
+    assert body_of(me)["user_id"] == "organiser-1"
+
+
+def test_reminders_handler_emails_todays_signups(monkeypatch):
+    import lambda_handler
+    from app.domain import Event, EventStatus, Signup
+
+    events = InMemoryEventRepository(
+        [
+            Event(
+                event_id="e1",
+                title="Canal pick",
+                description="Gloves provided",
+                location="Typhoo Wharf",
+                date_time="2027-01-04T14:00",  # FakeClock's today
+                status=EventStatus.UPCOMING,
+                created_at="2027-01-01T10:00:00+00:00",
+            )
+        ]
+    )
+    signups = InMemorySignupRepository(
+        [Signup("s1", "e1", "Gail", "gail@example.org", None, "2027-01-02T10:00:00+00:00", "tok")]
+    )
+    notifier = InMemoryNotifier()
+    container = Container.build(
+        events, signups, notifier, DevTokenVerifier(), FakeClock(), SequentialIds()
+    )
+    monkeypatch.setattr(lambda_handler.app.state, "container", container)
+
+    assert lambda_handler.reminders_handler({}, FakeLambdaContext()) == {"sent": 1}
+    assert [e.to for e in notifier.sent] == ["gail@example.org"]
+    # EventBridge may retry: the second run sends nothing.
+    assert lambda_handler.reminders_handler({}, FakeLambdaContext()) == {"sent": 0}
+    assert len(notifier.sent) == 1

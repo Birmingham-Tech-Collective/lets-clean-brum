@@ -1,5 +1,7 @@
 """DynamoDbEventRepository against moto's DynamoDB mock (no AWS, no Docker)."""
 
+from dataclasses import replace
+
 import boto3
 import pytest
 from moto import mock_aws
@@ -98,3 +100,86 @@ def test_delete_reports_whether_the_event_existed(table):
     assert repository.delete("a") is True
     assert repository.get("a") is None
     assert repository.delete("a") is False
+
+
+def test_update_details_changes_only_the_four_details(table):
+    repository = DynamoDbEventRepository(table)
+    repository.add(replace(make_event("a"), organiser_id="u1", organiser_name="Olivia"))
+
+    updated = repository.update_details(
+        "a", "New title", "New text", "New place", "2027-02-01T09:30"
+    )
+
+    assert updated == replace(
+        make_event("a"),
+        title="New title",
+        description="New text",
+        location="New place",
+        date_time="2027-02-01T09:30",
+        organiser_id="u1",
+        organiser_name="Olivia",
+    )
+    assert repository.get("a") == updated
+
+
+def test_update_details_does_not_create_missing_events(table):
+    repository = DynamoDbEventRepository(table)
+    assert repository.update_details("ghost", "t", "d", "l", "2027-02-01T09:30") is None
+    assert repository.get("ghost") is None
+
+
+def test_organiser_fields_round_trip(table):
+    repository = DynamoDbEventRepository(table)
+    event = replace(make_event("a"), organiser_id="u1", organiser_name="Olivia")
+    repository.add(event)
+    assert repository.get("a") == event
+
+
+def test_items_written_before_accounts_still_load(table):
+    # No organiser_id or organiser_name, like every event created before this change.
+    table.put_item(
+        Item={
+            "event_id": "old",
+            "title": "Old pick",
+            "description": "Gloves",
+            "location": "Digbeth",
+            "date_time": "2027-01-09T10:00",
+            "status": "upcoming",
+            "created_at": "2026-12-01T10:00:00+00:00",
+        }
+    )
+    repository = DynamoDbEventRepository(table)
+    event = repository.get("old")
+    assert event is not None
+    assert event.organiser_id is None
+    assert event.organiser_name is None
+    assert [e.event_id for e in repository.list_all()] == ["old"]
+    # ...and editing one keeps it loadable.
+    updated = repository.update_details("old", "Renamed", "Gloves", "Digbeth", "2027-01-09T10:00")
+    assert updated is not None and updated.organiser_id is None
+
+
+def test_ensure_table_creates_the_signups_table_with_its_indexes(monkeypatch):
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    with mock_aws():
+        resource = boto3.resource("dynamodb", region_name="eu-west-2")
+        ensure_table(resource, "Events", "Signups")
+        ensure_table(resource, "Events", "Signups")  # idempotent
+
+        client = resource.meta.client
+        assert sorted(client.list_tables()["TableNames"]) == ["Events", "Signups"]
+        description = client.describe_table(TableName="Signups")["Table"]
+        assert description["KeySchema"] == [
+            {"AttributeName": "event_id", "KeyType": "HASH"},
+            {"AttributeName": "signup_id", "KeyType": "RANGE"},
+        ]
+        assert {i["IndexName"] for i in description["GlobalSecondaryIndexes"]} == {
+            "by_email",
+            "by_token",
+        }
+        assert description["BillingModeSummary"]["BillingMode"] == "PAY_PER_REQUEST"
+
+
+def test_settings_default_the_signups_table_name():
+    assert Settings(_env_file=None).signups_table_name == "Signups"

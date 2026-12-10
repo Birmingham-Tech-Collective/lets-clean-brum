@@ -1,5 +1,6 @@
 """Real implementations of the Clock and IdGenerator ports."""
 
+import secrets
 import uuid
 from datetime import datetime
 
@@ -14,3 +15,6 @@ class SystemClock:
 class UuidGenerator:
     def new_id(self) -> str:
         return str(uuid.uuid4())
+
+    def new_token(self) -> str:
+        return secrets.token_urlsafe(32)

@@ -21,18 +21,46 @@ def dynamodb_resource(settings: Settings) -> Any:
     return boto3.resource("dynamodb", **kwargs)
 
 
-def ensure_table(resource: Any, table_name: str) -> None:
-    """Create the table if it doesn't exist. Local development only: Terraform owns it in AWS."""
+def ensure_table(resource: Any, table_name: str, signups_table_name: str | None = None) -> None:
+    """Create the events table (and the signups table, if a name is given) when they don't exist.
+    Local development only: Terraform owns them in AWS."""
     existing = _list_tables_when_ready(resource)
-    if table_name in existing:
-        return
-    table = resource.create_table(
-        TableName=table_name,
-        KeySchema=[{"AttributeName": "event_id", "KeyType": "HASH"}],
-        AttributeDefinitions=[{"AttributeName": "event_id", "AttributeType": "S"}],
-        BillingMode="PAY_PER_REQUEST",
-    )
-    table.wait_until_exists()
+    if table_name not in existing:
+        table = resource.create_table(
+            TableName=table_name,
+            KeySchema=[{"AttributeName": "event_id", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "event_id", "AttributeType": "S"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        table.wait_until_exists()
+    if signups_table_name is not None and signups_table_name not in existing:
+        signups = resource.create_table(
+            TableName=signups_table_name,
+            KeySchema=[
+                {"AttributeName": "event_id", "KeyType": "HASH"},
+                {"AttributeName": "signup_id", "KeyType": "RANGE"},
+            ],
+            AttributeDefinitions=[
+                {"AttributeName": "event_id", "AttributeType": "S"},
+                {"AttributeName": "signup_id", "AttributeType": "S"},
+                {"AttributeName": "email", "AttributeType": "S"},
+                {"AttributeName": "unsubscribe_token", "AttributeType": "S"},
+            ],
+            GlobalSecondaryIndexes=[
+                {
+                    "IndexName": "by_email",
+                    "KeySchema": [{"AttributeName": "email", "KeyType": "HASH"}],
+                    "Projection": {"ProjectionType": "ALL"},
+                },
+                {
+                    "IndexName": "by_token",
+                    "KeySchema": [{"AttributeName": "unsubscribe_token", "KeyType": "HASH"}],
+                    "Projection": {"ProjectionType": "ALL"},
+                },
+            ],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        signups.wait_until_exists()
 
 
 def _list_tables_when_ready(resource: Any, attempts: int = 10, delay: float = 1.0) -> list[str]:

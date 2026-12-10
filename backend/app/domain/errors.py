@@ -23,3 +23,15 @@ class InvalidEvent(DomainError):
     def __init__(self, errors: list[FieldError]) -> None:
         super().__init__("; ".join(f"{e.field}: {e.message}" for e in errors))
         self.errors = errors
+
+
+class NotAuthenticated(DomainError):
+    """No valid sign-in. The API answers 401."""
+
+
+class NotAllowed(DomainError):
+    """Signed in, but not permitted to do this. The API answers 403."""
+
+
+class SignupNotFound(DomainError):
+    pass

@@ -5,7 +5,10 @@ from datetime import datetime
 
 from app.domain import BIRMINGHAM, FieldError
 
-MAX_LENGTHS = {"title": 120, "description": 2000, "location": 200}
+MAX_LENGTHS = {"title": 120, "description": 2000, "location": 200, "name": 100, "email": 254}
+
+# Deliberately loose: one @, something either side, a dot in the domain, no spaces.
+EMAIL_SHAPE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 # A calendar date and a time of day at least, e.g. 2027-01-09T10:00, optionally with seconds
 # and an offset. Date-only, week-date and compact forms are rejected.
@@ -42,3 +45,13 @@ def parse_local_date_time(value: str, now: datetime, errors: list[FieldError]) -
     if local <= now.astimezone(BIRMINGHAM).replace(second=0, microsecond=0):
         errors.append(FieldError("date_time", "Must be in the future"))
     return local.replace(tzinfo=None).isoformat(timespec="minutes")
+
+
+def check_email(value: str, errors: list[FieldError]) -> str:
+    """Trim and lower-case an email address, so the same person always matches."""
+    found: list[FieldError] = []
+    cleaned = check_text("email", value, found).lower()
+    if not found and not EMAIL_SHAPE.match(cleaned):
+        found.append(FieldError("email", "Must be a valid email address"))
+    errors.extend(found)
+    return cleaned

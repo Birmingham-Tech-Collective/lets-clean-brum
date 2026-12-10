@@ -1,9 +1,18 @@
+import pytest
+
+
+@pytest.fixture
+def posted(client, valid_body, organiser) -> dict:
+    """An upcoming event posted by the organiser."""
+    return client.post("/events", json=valid_body, headers=organiser).json()
+
+
 def test_health(client):
     assert client.get("/health").json() == {"status": "ok"}
 
 
-def test_create_then_read_back(client, valid_body):
-    created = client.post("/events", json=valid_body)
+def test_create_then_read_back(client, valid_body, organiser):
+    created = client.post("/events", json=valid_body, headers=organiser)
     assert created.status_code == 200
     event = created.json()
     assert event == {
@@ -11,10 +20,14 @@ def test_create_then_read_back(client, valid_body):
         "event_id": "event-1",
         "status": "upcoming",
         "created_at": "2027-01-04T09:00:00+00:00",
+        "organiser_name": "Olivia Organiser",
+        "can_edit": True,
     }
 
-    assert client.get("/events").json() == [event]
-    assert client.get("/events/event-1").json() == event
+    # Guests see the same event, but can't edit it.
+    assert client.get("/events").json() == [{**event, "can_edit": False}]
+    assert client.get("/events/event-1").json() == {**event, "can_edit": False}
+    assert client.get("/events/event-1", headers=organiser).json() == event
 
 
 def test_unknown_event_is_404(client):
@@ -23,9 +36,11 @@ def test_unknown_event_is_404(client):
     assert response.json() == {"detail": "Event not found"}
 
 
-def test_validation_errors_are_422_with_field_locations(client, valid_body):
+def test_validation_errors_are_422_with_field_locations(client, valid_body, organiser):
     response = client.post(
-        "/events", json={**valid_body, "title": " ", "date_time": "2020-01-01T10:00"}
+        "/events",
+        json={**valid_body, "title": " ", "date_time": "2020-01-01T10:00"},
+        headers=organiser,
     )
     assert response.status_code == 422
     assert response.json()["detail"] == [
@@ -34,8 +49,8 @@ def test_validation_errors_are_422_with_field_locations(client, valid_body):
     ]
 
 
-def test_missing_fields_use_fastapis_422(client):
-    response = client.post("/events", json={"title": "Only a title"})
+def test_missing_fields_use_fastapis_422(client, organiser):
+    response = client.post("/events", json={"title": "Only a title"}, headers=organiser)
     assert response.status_code == 422
     assert {tuple(d["loc"]) for d in response.json()["detail"]} >= {("body", "location")}
 
@@ -56,47 +71,116 @@ def test_cors_rejects_other_origins(client):
     assert "access-control-allow-origin" not in response.headers
 
 
+def test_cors_lets_the_authorization_header_through(client):
+    response = client.options(
+        "/events",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert response.status_code == 200
+    assert "authorization" in response.headers["access-control-allow-headers"].lower()
+
+
 def test_oversized_ids_are_rejected_before_reaching_the_database(client):
     assert client.get("/events/" + "x" * 101).status_code == 422
 
 
-def test_list_is_soonest_first(client, valid_body):
-    client.post("/events", json={**valid_body, "title": "Later", "date_time": "2027-02-01T10:00"})
-    client.post("/events", json={**valid_body, "title": "Sooner"})
+def test_list_is_soonest_first(client, valid_body, organiser):
+    later = {**valid_body, "title": "Later", "date_time": "2027-02-01T10:00"}
+    client.post("/events", json=later, headers=organiser)
+    client.post("/events", json={**valid_body, "title": "Sooner"}, headers=organiser)
     assert [e["title"] for e in client.get("/events").json()] == ["Sooner", "Later"]
 
 
-def test_patch_updates_the_status_and_it_shows_everywhere(client, valid_body):
-    client.post("/events", json=valid_body)
-    response = client.patch("/events/event-1", json={"status": "completed"})
+def test_patch_updates_the_status_and_it_shows_everywhere(client, posted, moderator):
+    response = client.patch("/events/event-1", json={"status": "completed"}, headers=moderator)
     assert response.status_code == 200
     assert response.json()["status"] == "completed"
     assert client.get("/events/event-1").json()["status"] == "completed"
     assert client.get("/events").json()[0]["status"] == "completed"
 
 
-def test_patch_only_allows_the_status(client, valid_body):
-    client.post("/events", json=valid_body)
-    response = client.patch("/events/event-1", json={"status": "cancelled", "title": "Changed"})
+def test_patch_rejects_mixing_status_and_details(client, posted, valid_body, moderator):
+    response = client.patch(
+        "/events/event-1", json={"status": "cancelled", "title": "Changed"}, headers=moderator
+    )
     assert response.status_code == 422
     assert client.get("/events/event-1").json()["title"] == valid_body["title"]
     assert client.get("/events/event-1").json()["status"] == "upcoming"
 
 
-def test_patch_rejects_unknown_statuses_and_events(client, valid_body):
-    client.post("/events", json=valid_body)
-    assert client.patch("/events/event-1", json={"status": "postponed"}).status_code == 422
-    assert client.patch("/events/nope", json={"status": "cancelled"}).status_code == 404
+def test_patch_rejects_empty_bodies_and_unknown_fields(client, posted, moderator):
+    assert client.patch("/events/event-1", json={}, headers=moderator).status_code == 422
+    response = client.patch("/events/event-1", json={"organiser_name": "Me"}, headers=moderator)
+    assert response.status_code == 422
 
 
-def test_delete_removes_the_event_from_every_view(client, valid_body):
-    client.post("/events", json=valid_body)
-    response = client.delete("/events/event-1")
+def test_patch_rejects_unknown_statuses_and_events(client, posted, moderator):
+    assert (
+        client.patch("/events/event-1", json={"status": "postponed"}, headers=moderator).status_code
+        == 422
+    )
+    assert (
+        client.patch("/events/nope", json={"status": "cancelled"}, headers=moderator).status_code
+        == 404
+    )
+    assert client.patch("/events/nope", json={"title": "x"}, headers=moderator).status_code == 404
+
+
+def test_patch_edits_details_and_trims_them(client, posted, organiser):
+    response = client.patch(
+        "/events/event-1",
+        json={"title": "  Better title ", "date_time": "2027-01-10T11:30"},
+        headers=organiser,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["title"] == "Better title"
+    assert body["date_time"] == "2027-01-10T11:30"
+    assert body["location"] == posted["location"]
+    assert client.get("/events/event-1").json()["title"] == "Better title"
+
+
+def test_patch_details_use_the_same_validation_as_create(client, posted, organiser):
+    response = client.patch(
+        "/events/event-1",
+        json={"title": " ", "date_time": "2020-01-01T10:00"},
+        headers=organiser,
+    )
+    assert response.status_code == 422
+    assert [d["loc"] for d in response.json()["detail"]] == [
+        ["body", "title"],
+        ["body", "date_time"],
+    ]
+    assert client.get("/events/event-1").json()["title"] == posted["title"]
+
+
+def test_delete_removes_the_event_from_every_view(client, posted, moderator):
+    response = client.delete("/events/event-1", headers=moderator)
     assert response.status_code == 204
     assert response.content == b""
     assert client.get("/events/event-1").status_code == 404
     assert client.get("/events").json() == []
 
 
-def test_delete_unknown_event_is_404(client):
-    assert client.delete("/events/nope").status_code == 404
+def test_delete_unknown_event_is_404(client, moderator):
+    assert client.delete("/events/nope", headers=moderator).status_code == 404
+
+
+def test_legacy_events_without_an_organiser_are_still_served(client, repository, valid_body):
+    from app.domain import Event, EventStatus
+
+    repository.add(
+        Event(
+            event_id="old",
+            status=EventStatus.UPCOMING,
+            created_at="2026-12-01T10:00:00+00:00",
+            **valid_body,
+        )
+    )
+    event = client.get("/events/old").json()
+    assert event["organiser_name"] is None
+    assert event["can_edit"] is False

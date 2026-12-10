@@ -72,6 +72,9 @@ def sample_events(now: datetime) -> list[Event]:
             date_time=date_time,
             status=status,
             created_at=created,
+            # Matches the dev sign-in "organiser" user, so mock mode has events to edit.
+            organiser_id="dev-organiser",
+            organiser_name="Olivia Organiser",
         )
         for index, (title, location, date_time, status, description) in enumerate(rows, start=1)
     ]
