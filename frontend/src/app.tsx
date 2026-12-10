@@ -1,5 +1,5 @@
 import { Component, type ComponentChildren } from 'preact'
-import { LocationProvider, Route, Router } from 'preact-iso'
+import { LocationProvider, Route, Router, useLocation } from 'preact-iso'
 import type { EventsApi } from './api'
 import { Layout } from './components/Layout'
 import { ApiContext } from './hooks/useEventsApi'
@@ -41,6 +41,31 @@ function focusMain() {
   document.getElementById('main')?.focus({ preventScroll: true })
 }
 
+/** True for paths like /events/abc% that the router can't decode (it would throw a URIError). */
+function isMalformed(path: string): boolean {
+  try {
+    decodeURIComponent(path)
+    return false
+  } catch {
+    return true
+  }
+}
+
+function Routes() {
+  const { path } = useLocation()
+  if (isMalformed(path)) return <NotFoundPage />
+  return (
+    <Router onRouteChange={focusMain}>
+      <Route path="/" component={HomePage} />
+      <Route path="/events" component={EventsPage} />
+      <Route path="/events/:id" component={EventDetailPage} />
+      <Route path="/organise" component={OrganisePage} />
+      <Route path="/admin" component={AdminPage} />
+      <Route default component={NotFoundPage} />
+    </Router>
+  )
+}
+
 interface AppProps {
   api: EventsApi
   clock?: () => Date
@@ -53,14 +78,7 @@ export function App({ api, clock = () => new Date() }: AppProps) {
       <ClockContext.Provider value={clock}>
         <LocationProvider>
           <Layout>
-            <Router onRouteChange={focusMain}>
-              <Route path="/" component={HomePage} />
-              <Route path="/events" component={EventsPage} />
-              <Route path="/events/:id" component={EventDetailPage} />
-              <Route path="/organise" component={OrganisePage} />
-              <Route path="/admin" component={AdminPage} />
-              <Route default component={NotFoundPage} />
-            </Router>
+            <Routes />
           </Layout>
         </LocationProvider>
       </ClockContext.Provider>

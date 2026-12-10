@@ -197,3 +197,12 @@ describe('navigation', () => {
     expect(await screen.findByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument()
   })
 })
+
+describe('malformed addresses', () => {
+  it.each(['/events/abc%', '/events/%E0%A4%A'])('shows the not-found page for %s, inside the layout', async (path) => {
+    renderAt(path)
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: "Let's Clean Brum" })).toBeInTheDocument()
+    await waitFor(() => expect(document.title).toContain('Page not found'))
+  })
+})
