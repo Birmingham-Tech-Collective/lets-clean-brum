@@ -32,6 +32,8 @@ export function AccountMenu() {
     }
   }, [open])
 
+  // Sign-in isn't set up on this site: nothing to offer.
+  if (!user && auth.kind === 'none') return null
   if (!user) {
     return (
       <a class="site-nav__link" href={signInPath(url)} aria-current={url.startsWith('/signin') ? 'page' : undefined}>

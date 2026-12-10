@@ -26,7 +26,6 @@ export interface CognitoDeps {
 
 interface Tokens {
   id_token: string
-  access_token: string
   refresh_token?: string
   /** Milliseconds since the epoch: the ID token's own `exp`. */
   expires_at: number
@@ -35,6 +34,7 @@ interface Tokens {
 interface Pending {
   verifier: string
   state: string
+  nonce: string
   returnTo: string
 }
 
@@ -85,7 +85,8 @@ export class CognitoAuthClient implements AuthClient {
   async signIn(provider?: SignInProvider, returnTo = '/'): Promise<void> {
     const { verifier, challenge } = await createPkce()
     const state = randomString(16)
-    const pending: Pending = { verifier, state, returnTo: safeReturnTo(returnTo) }
+    const nonce = randomString(16)
+    const pending: Pending = { verifier, state, nonce, returnTo: safeReturnTo(returnTo) }
     this.storage.setItem(PENDING_KEY, JSON.stringify(pending))
     const params = new URLSearchParams({
       response_type: 'code',
@@ -93,6 +94,7 @@ export class CognitoAuthClient implements AuthClient {
       redirect_uri: this.config.redirectUri,
       scope: SCOPES,
       state,
+      nonce,
       code_challenge: challenge,
       code_challenge_method: 'S256',
     })
@@ -138,6 +140,10 @@ export class CognitoAuthClient implements AuthClient {
       code_verifier: pending.verifier,
     })
     if (!tokens.ok) throw new AuthError("We couldn't finish signing you in. Please try again.")
+    // The nonce ties this ID token to the sign-in we started (the server checks the signature).
+    if (decodeJwt(tokens.value.id_token)?.nonce !== pending.nonce) {
+      throw new AuthError("That sign-in couldn't be verified. Please try again.")
+    }
     this.saveTokens(tokens.value)
     this.listeners.notify()
     return pending.returnTo
@@ -145,6 +151,7 @@ export class CognitoAuthClient implements AuthClient {
 
   async signOut(): Promise<void> {
     this.clear()
+    this.storage.removeItem(PENDING_KEY)
     this.listeners.notify()
     // Also end the Hosted UI's own session, or "Continue with Google" would sign straight back in.
     const params = new URLSearchParams({
@@ -158,7 +165,12 @@ export class CognitoAuthClient implements AuthClient {
     const tokens = this.readTokens()
     if (!tokens) return null
     if (tokens.expires_at - this.now() > EXPIRY_MARGIN_MS) return tokens.id_token
-    return this.refreshIdToken()
+    const fresh = await this.refreshIdToken()
+    if (fresh) return fresh
+    // The refresh failed (offline, throttled): a token that hasn't actually expired still works,
+    // so keep using it rather than quietly turning a signed-in person into a guest.
+    const still = this.readTokens()
+    return still && still.expires_at > this.now() ? still.id_token : null
   }
 
   refreshIdToken(): Promise<string | null> {
@@ -183,8 +195,8 @@ export class CognitoAuthClient implements AuthClient {
       this.listeners.notify()
       return result.value.id_token ?? null
     }
-    // The refresh token was refused (expired or revoked): that's signing out. A network failure
-    // or server error isn't: stay signed in and try again on the next request.
+    // Only "invalid_grant" means the refresh token is dead (expired or revoked): that's signing
+    // out. A network failure, throttling or a server error isn't: stay signed in, try again later.
     if (result.rejected) this.signedOut()
     return null
   }
@@ -200,7 +212,7 @@ export class CognitoAuthClient implements AuthClient {
 
   private async requestTokens(
     form: Record<string, string>,
-  ): Promise<{ ok: true; value: TokenResponse & { id_token: string; access_token: string } } | { ok: false; rejected: boolean }> {
+  ): Promise<{ ok: true; value: TokenResponse & { id_token: string } } | { ok: false; rejected: boolean }> {
     let response: Response
     try {
       response = await this.fetchFn(`${this.base}/oauth2/token`, {
@@ -212,17 +224,14 @@ export class CognitoAuthClient implements AuthClient {
       return { ok: false, rejected: false }
     }
     const body = (await response.json().catch(() => ({}))) as TokenResponse
-    if (response.ok && body.id_token && body.access_token) {
-      return { ok: true, value: { ...body, id_token: body.id_token, access_token: body.access_token } }
-    }
-    return { ok: false, rejected: response.status >= 400 && response.status < 500 }
+    if (response.ok && body.id_token) return { ok: true, value: { ...body, id_token: body.id_token } }
+    return { ok: false, rejected: (response.status === 400 || response.status === 401) && body.error === 'invalid_grant' }
   }
 
-  private saveTokens(response: { id_token: string; access_token: string; refresh_token?: string }) {
+  private saveTokens(response: { id_token: string; refresh_token?: string }) {
     const exp = Number(decodeJwt(response.id_token)?.exp)
     const tokens: Tokens = {
       id_token: response.id_token,
-      access_token: response.access_token,
       refresh_token: response.refresh_token,
       // No readable expiry: treat it as short-lived so it gets refreshed.
       expires_at: Number.isFinite(exp) ? exp * 1000 : this.now() + 5 * 60_000,
@@ -250,7 +259,7 @@ export class CognitoAuthClient implements AuthClient {
     try {
       const saved = this.storage.getItem(PENDING_KEY)
       const parsed = saved ? (JSON.parse(saved) as Partial<Pending>) : null
-      return parsed?.verifier && parsed.state ? { verifier: parsed.verifier, state: parsed.state, returnTo: safeReturnTo(parsed.returnTo) } : null
+      return parsed?.verifier && parsed.state && parsed.nonce ? { verifier: parsed.verifier, state: parsed.state, nonce: parsed.nonce, returnTo: safeReturnTo(parsed.returnTo) } : null
     } catch {
       return null
     }
@@ -261,6 +270,7 @@ export class CognitoAuthClient implements AuthClient {
   }
 }
 
+/** Names and the moderator flag are read from the (unverified) ID token as a hint for the UI only: the API checks the signature and enforces every permission. */
 function userFromIdToken(idToken: string): AuthUser | null {
   const claims = decodeJwt(idToken)
   if (!claims || typeof claims.sub !== 'string') return null

@@ -1,30 +1,68 @@
 import type { ComponentChildren } from 'preact'
 /** The pages that emailed links open: /confirm?token=… and /unsubscribe?token=… */
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { ApiError } from '../api'
-import { LoadError, Loading } from '../components/States'
+import { LoadError } from '../components/States'
 import type { SignupNotice } from '../domain/account'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useEventsApi } from '../hooks/useEventsApi'
-import { useLoad } from '../hooks/useLoad'
 
 type Action = 'confirm' | 'unsubscribe'
 
-/** Runs the action once on arrival. A missing token is the same as a dead link. */
+type Phase =
+  | { name: 'ready' }
+  | { name: 'working' }
+  | { name: 'done'; result: SignupNotice | 'invalid' }
+  | { name: 'error'; error: Error }
+
+/**
+ * Waits for a button press before doing anything: some mail programs open every link in an email
+ * to scan it, and that mustn't confirm or cancel anyone's sign-up. A missing token is a dead link.
+ * The token is read once and then removed from the address bar, so it doesn't linger in history
+ * or get shared by copying the URL.
+ */
 function useTokenAction(action: Action) {
   const api = useEventsApi()
   const { query } = useLocation()
-  const token = query.token
-  return useLoad<SignupNotice | 'invalid'>(async () => {
-    if (!token) return 'invalid'
+  const [token] = useState(() => query.token ?? '')
+  const [phase, setPhase] = useState<Phase>(token ? { name: 'ready' } : { name: 'done', result: 'invalid' })
+
+  useEffect(() => {
+    if (window.location.search) window.history.replaceState(window.history.state, '', window.location.pathname)
+  }, [])
+
+  async function run() {
+    setPhase({ name: 'working' })
     try {
-      return await (action === 'confirm' ? api.confirmSignup(token) : api.unsubscribe(token))
+      const result = await (action === 'confirm' ? api.confirmSignup(token) : api.unsubscribe(token))
+      setPhase({ name: 'done', result })
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 404 || error.status === 422)) return 'invalid'
-      throw error
+      if (error instanceof ApiError && (error.status === 404 || error.status === 422)) {
+        setPhase({ name: 'done', result: 'invalid' })
+      } else {
+        setPhase({ name: 'error', error: error instanceof Error ? error : new Error(String(error)) })
+      }
     }
-  }, token)
+  }
+  return [phase, run] as const
+}
+
+function Prompt({ title, children, button, busy, onClick }: { title: string; children: ComponentChildren; button: string; busy: boolean; onClick: () => void }) {
+  return (
+    <div class="container container--form">
+      <div class="card confirmation">
+        <h1 class="page-title">{title}</h1>
+        {children}
+        <div class="confirmation__actions">
+          {/* aria-disabled rather than disabled, so keyboard focus stays on the button. */}
+          <button type="button" class="button button--primary" aria-disabled={busy} onClick={() => !busy && onClick()}>
+            {busy ? 'Just a moment…' : button}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 function Result({ title, children }: { title: string; children: ComponentChildren }) {
@@ -46,24 +84,24 @@ function Result({ title, children }: { title: string; children: ComponentChildre
 const eventLink = (notice: SignupNotice) => `/events/${encodeURIComponent(notice.event_id)}`
 
 export function ConfirmPage() {
-  const [state, reload] = useTokenAction('confirm')
-  useDocumentTitle(state.status === 'ready' && state.data !== 'invalid' ? "You're going" : 'Confirm your sign-up')
+  const [phase, run] = useTokenAction('confirm')
+  useDocumentTitle(phase.name === 'done' && phase.result !== 'invalid' ? "You're going" : 'Confirm your sign-up')
 
-  if (state.status === 'loading') {
+  if (phase.name === 'ready' || phase.name === 'working') {
+    return (
+      <Prompt title="Confirm you're coming" button="Confirm I'm coming" busy={phase.name === 'working'} onClick={run}>
+        <p>One click and you're on the list. We'll email you if anything changes, and on the morning of the clean-up.</p>
+      </Prompt>
+    )
+  }
+  if (phase.name === 'error') {
     return (
       <div class="container container--form">
-        <Loading label="Confirming…" />
+        <LoadError error={phase.error} onRetry={run} />
       </div>
     )
   }
-  if (state.status === 'error') {
-    return (
-      <div class="container container--form">
-        <LoadError error={state.error} onRetry={reload} />
-      </div>
-    )
-  }
-  if (state.data === 'invalid') {
+  if (phase.result === 'invalid') {
     return (
       <Result title="This link doesn't work">
         <p>
@@ -78,7 +116,7 @@ export function ConfirmPage() {
       </Result>
     )
   }
-  const notice = state.data
+  const notice = phase.result
   return (
     <Result title="You're going!">
       {notice.event_title ? (
@@ -106,24 +144,24 @@ export function ConfirmPage() {
 }
 
 export function UnsubscribePage() {
-  const [state, reload] = useTokenAction('unsubscribe')
-  useDocumentTitle(state.status === 'ready' && state.data !== 'invalid' ? "You're unsubscribed" : 'Unsubscribe')
+  const [phase, run] = useTokenAction('unsubscribe')
+  useDocumentTitle(phase.name === 'done' && phase.result !== 'invalid' ? "You're unsubscribed" : 'Unsubscribe')
 
-  if (state.status === 'loading') {
+  if (phase.name === 'ready' || phase.name === 'working') {
+    return (
+      <Prompt title="Unsubscribe" button="Stop emails about this clean-up" busy={phase.name === 'working'} onClick={run}>
+        <p>Press the button and we'll stop emailing you about this clean-up.</p>
+      </Prompt>
+    )
+  }
+  if (phase.name === 'error') {
     return (
       <div class="container container--form">
-        <Loading label="Unsubscribing…" />
+        <LoadError error={phase.error} onRetry={run} />
       </div>
     )
   }
-  if (state.status === 'error') {
-    return (
-      <div class="container container--form">
-        <LoadError error={state.error} onRetry={reload} />
-      </div>
-    )
-  }
-  if (state.data === 'invalid') {
+  if (phase.result === 'invalid') {
     return (
       <Result title="Nothing to unsubscribe from">
         <p>
@@ -138,7 +176,7 @@ export function UnsubscribePage() {
       </Result>
     )
   }
-  const notice = state.data
+  const notice = phase.result
   return (
     <Result title="You're unsubscribed">
       <p>

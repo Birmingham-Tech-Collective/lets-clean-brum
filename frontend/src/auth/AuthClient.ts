@@ -7,7 +7,8 @@ export type SignInProvider = 'google'
  * PKCE); DevAuthClient fakes it for mock mode and local development.
  */
 export interface AuthClient {
-  readonly kind: 'cognito' | 'dev'
+  /** `none`: sign-in isn't configured on this site (guests can still browse and sign up). */
+  readonly kind: 'cognito' | 'dev' | 'none'
   /** Who is signed in right now, or null for a guest. Synchronous: it reads stored tokens. */
   currentUser(): AuthUser | null
   /**
@@ -51,10 +52,23 @@ export class Listeners {
   }
 }
 
-/** Only same-site paths: stops "?next=https://evil.example" turning sign-in into an open redirect. */
+/**
+ * Only same-site paths: stops "?next=https://evil.example" turning sign-in into an open redirect.
+ * Browsers strip tabs and newlines from URLs, so "/\t/evil.example" would become "//evil.example";
+ * control characters and backslashes are refused outright, and what's left is resolved against
+ * this site and must stay on it.
+ */
 export function safeReturnTo(value: string | null | undefined, fallback = '/'): string {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return fallback
-  return value
+  // eslint-disable-next-line no-control-regex
+  if (!value || !value.startsWith('/') || /[\u0000-\u001f\u007f\\]/.test(value)) return fallback
+  try {
+    const origin = window.location.origin
+    const url = new URL(value, origin)
+    if (url.origin !== origin || !url.pathname.startsWith('/') || url.pathname.startsWith('//')) return fallback
+    return url.pathname + url.search + url.hash
+  } catch {
+    return fallback
+  }
 }
 
 /** Pages that need an account: a guest "going back" to one of these would just bounce again. */

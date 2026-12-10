@@ -1,6 +1,7 @@
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { needsAccount, safeReturnTo } from '../auth/AuthClient'
+import { NOT_CONFIGURED_MESSAGE } from '../auth/NotConfiguredAuthClient'
 import { DEV_USERS, type DevAuthClient, devUserFor } from '../auth/DevAuthClient'
 import { Field } from '../components/Field'
 import type { AuthUser } from '../domain/account'
@@ -33,13 +34,19 @@ function CognitoChoices({ next }: { next: string }) {
   const auth = useAuthClient()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A ref, not state: a double click must not start two sign-ins (the second would overwrite the
+  // first one's PKCE secrets, and the way back would fail).
+  const starting = useRef(false)
 
   async function go(provider?: 'google') {
+    if (starting.current) return
+    starting.current = true
     setBusy(true)
     setError(null)
     try {
       await auth.signIn(provider, next)
     } catch {
+      starting.current = false
       setBusy(false)
       setError("We couldn't start signing you in. Please try again.")
     }
@@ -157,7 +164,13 @@ export function SignInPage() {
       ) : (
         <div class="card auth">
           {reason && <p class="lead">{reason}</p>}
-          {auth.kind === 'dev' ? <DevChoices next={next} /> : <CognitoChoices next={next} />}
+          {auth.kind === 'dev' && <DevChoices next={next} />}
+          {auth.kind === 'cognito' && <CognitoChoices next={next} />}
+          {auth.kind === 'none' && (
+            <p class="notice" role="status">
+              {NOT_CONFIGURED_MESSAGE} You can still browse every clean-up and sign up to one as a guest.
+            </p>
+          )}
           <p class="auth__guest">
             <a href={guestPath}>Continue as a guest</a>
             <span class="muted"> You can browse every clean-up and sign up to one without an account.</span>

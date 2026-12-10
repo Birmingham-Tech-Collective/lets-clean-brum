@@ -1,10 +1,11 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/preact'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/preact'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../src/api/EventsApi'
 import type { StoredEvent, StoredSignup } from '../src/api/InMemoryEventsApi'
 import type { AuthClient } from '../src/auth/AuthClient'
 import { CognitoAuthClient } from '../src/auth/CognitoAuthClient'
+import { NotConfiguredAuthClient } from '../src/auth/NotConfiguredAuthClient'
 import { DRAFT_KEY } from '../src/domain/draft'
 import { event, jwt, makeBackend, memoryStorage, MO, OLIVIA, renderAs, renderAt, STRANGER } from './helpers'
 
@@ -143,6 +144,17 @@ describe('sign-in page (dev)', () => {
     expect(screen.getByRole('link', { name: 'Continue as a guest' })).toHaveAttribute('href', '/events/sample-2')
   })
 
+  it.each(['%2F%09%2Fevil.com', '%2F%0A%2Fevil.com', '%2F%0D%2Fevil.com', '%2F%5Cevil.com', '%2F%2Fevil.com', 'javascript%3Aalert(1)'])(
+    'will not follow next=%s to another site',
+    async (next) => {
+      renderAt(`/signin?next=${next}`)
+      expect(screen.getByRole('link', { name: 'Continue as a guest' })).toHaveAttribute('href', '/')
+      await userEvent.click(screen.getByRole('button', { name: /Sign in as Olivia/ }))
+      await screen.findByRole('button', { name: /Account menu/ })
+      expect(path()).toBe('/')
+    },
+  )
+
   it('will not be used as an open redirect', async () => {
     renderAt('/signin?next=https%3A%2F%2Fevil.example')
     expect(screen.getByRole('link', { name: 'Continue as a guest' })).toHaveAttribute('href', '/')
@@ -183,6 +195,15 @@ describe('sign-in page (Cognito)', () => {
     expect(screen.queryByText(/stand-in for real sign-in/)).toBeNull()
   })
 
+  it('starts only one sign-in on a double click, or Google then email', async () => {
+    const auth = fakeCognito()
+    renderAt('/signin', undefined, auth)
+    const google = screen.getByRole('button', { name: 'Continue with Google' })
+    await userEvent.dblClick(google)
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in or create an account with email' }))
+    expect(auth.signIn).toHaveBeenCalledTimes(1)
+  })
+
   it('opens the Hosted UI page for email sign-in, sign-up and forgotten passwords', async () => {
     const auth = fakeCognito()
     renderAt('/signin', undefined, auth)
@@ -201,22 +222,64 @@ describe('sign-in page (Cognito)', () => {
   })
 })
 
+describe('sign-in when it is not set up', () => {
+  const none = () => new NotConfiguredAuthClient()
+
+  it('says so on /signin, and still lets guests carry on', async () => {
+    renderAt('/signin', undefined, none())
+    expect(screen.getByText(/Sign-in isn't set up on this site yet/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Sign in as/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Continue with Google/ })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Continue as a guest' })).toBeInTheDocument()
+  })
+
+  it('shows no Sign in link in the header', async () => {
+    renderAt('/events', undefined, none())
+    expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
+  })
+
+  it('shows the same message when someone tries to post, edit or open /my', async () => {
+    for (const target of ['/organise', '/my', '/events/sample-1/edit']) {
+      renderAt(target, undefined, none())
+      expect(await screen.findByText(/Sign-in isn't set up on this site yet/)).toBeInTheDocument()
+      cleanup()
+    }
+  })
+
+  it('keeps browsing and guest sign-up working', async () => {
+    renderAt('/events/sample-1', makeBackend({ seed: [mine({ event_id: 'sample-1' })], signups: [] }).api, none())
+    await userEvent.type(await screen.findByLabelText('Your name'), 'Gus')
+    await userEvent.type(screen.getByLabelText('Your email address'), 'gus@example.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument()
+  })
+
+  it('says it too on the callback page', async () => {
+    renderAt('/auth/callback?code=x', undefined, none())
+    expect(await screen.findByRole('alert')).toHaveTextContent("Sign-in isn't set up")
+  })
+})
+
 describe('the callback page', () => {
   const config = { domain: 'x.auth.test', clientId: 'c', redirectUri: `${window.location.origin}/auth/callback` }
 
-  async function startSignIn(fetchFn: typeof fetch) {
+  async function startSignIn(claims: Record<string, unknown> = {}) {
     const storage = memoryStorage()
     const redirect = vi.fn()
-    const auth = new CognitoAuthClient(config, { storage, fetchFn, redirect })
+    const holder = { nonce: '' }
+    const fetchFn = vi.fn(async () => {
+      const id = jwt({ sub: 'u1', name: 'Zoë', email: 'z@example.com', exp: Date.now() / 1000 + 3600, nonce: holder.nonce, ...claims })
+      return new Response(JSON.stringify({ id_token: id, access_token: 'a', refresh_token: 'r' }), { status: 200 })
+    })
+    const auth = new CognitoAuthClient(config, { storage, fetchFn: fetchFn as unknown as typeof fetch, redirect })
     await auth.signIn(undefined, '/my')
-    return { auth, state: new URL(redirect.mock.calls[0]![0]).searchParams.get('state')! }
+    const params = new URL(redirect.mock.calls[0]![0]).searchParams
+    holder.nonce = params.get('nonce')!
+    return { auth, state: params.get('state')! }
   }
 
   it('finishes signing in and goes back to where the person was', async () => {
-    const id = jwt({ sub: 'u1', name: 'Zoë', email: 'z@example.com', exp: Date.now() / 1000 + 3600 })
-    const { auth, state } = await startSignIn(
-      vi.fn().mockResolvedValue(new Response(JSON.stringify({ id_token: id, access_token: 'a', refresh_token: 'r' }), { status: 200 })),
-    )
+    const { auth, state } = await startSignIn()
     renderAt(`/auth/callback?code=abc&state=${state}`, undefined, auth)
     expect(await screen.findByRole('heading', { name: 'My clean-ups' })).toBeInTheDocument()
     expect(path()).toBe('/my')
@@ -224,7 +287,7 @@ describe('the callback page', () => {
   })
 
   it('explains what went wrong, with a way to try again or carry on as a guest', async () => {
-    const { auth } = await startSignIn(vi.fn())
+    const { auth } = await startSignIn()
     renderAt('/auth/callback?error=access_denied', undefined, auth)
     const heading = await screen.findByRole('heading', { name: "We couldn't sign you in" })
     await waitFor(() => expect(heading).toHaveFocus())
@@ -369,11 +432,21 @@ describe('the confirm page', () => {
     await b.api.signUp('e1', { name: 'Gus Guest', email: 'gus@example.com' })
     return b
   }
+  const press = () => userEvent.click(screen.getByRole('button', { name: "Confirm I'm coming" }))
 
-  it('confirms the sign-up from the emailed link and says so', async () => {
+  it('waits for a button press, so a mail scanner opening the link confirms nobody', async () => {
+    const { api, auth } = await backend()
+    const confirm = vi.spyOn(api, 'confirmSignup')
+    renderAt('/confirm?token=token-1', api, auth)
+    expect(await screen.findByRole('heading', { name: "Confirm you're coming" })).toBeInTheDocument()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(await api.signupCount('e1')).toBe(0)
+  })
+
+  it('confirms the sign-up when the button is pressed and says so', async () => {
     const { api, auth } = await backend()
     renderAt('/confirm?token=token-1', api, auth)
-    expect(await screen.findByRole('status')).toHaveTextContent('Confirming…')
+    await press()
     const heading = await screen.findByRole('heading', { name: "You're going!" })
     await waitFor(() => expect(heading).toHaveFocus())
     expect(screen.getByText('Cannon Hill Park litter pick', { selector: 'strong' })).toBeInTheDocument()
@@ -382,9 +455,34 @@ describe('the confirm page', () => {
     expect(document.title).toContain("You're going")
   })
 
+  it('takes the token out of the address bar, but keeps using it', async () => {
+    const { api, auth } = await backend()
+    renderAt('/confirm?token=token-1', api, auth)
+    await screen.findByRole('button', { name: "Confirm I'm coming" })
+    await waitFor(() => expect(window.location.search).toBe(''))
+    expect(window.location.pathname).toBe('/confirm')
+    await press()
+    expect(await screen.findByRole('heading', { name: "You're going!" })).toBeInTheDocument()
+  })
+
+  it('shows the button as busy while it works, and only sends once', async () => {
+    const { api, auth } = await backend()
+    let finish: () => void = () => {}
+    const confirm = vi.spyOn(api, 'confirmSignup').mockImplementation(() => new Promise((r) => (finish = () => r({ event_id: 'e1', event_title: 'X' }))))
+    renderAt('/confirm?token=token-1', api, auth)
+    await press()
+    const busy = screen.getByRole('button', { name: 'Just a moment…' })
+    expect(busy).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(busy)
+    expect(confirm).toHaveBeenCalledTimes(1)
+    finish()
+    expect(await screen.findByRole('heading', { name: "You're going!" })).toBeInTheDocument()
+  })
+
   it('explains a link that has expired or been used', async () => {
     const { api, auth } = await backend()
     renderAt('/confirm?token=wrong', api, auth)
+    await press()
     expect(await screen.findByRole('heading', { name: "This link doesn't work" })).toBeInTheDocument()
     expect(screen.getByText(/confirmation links last a week/)).toBeInTheDocument()
     expect(await api.signupCount('e1')).toBe(0)
@@ -402,18 +500,20 @@ describe('the confirm page', () => {
     const { api, auth } = await backend()
     vi.spyOn(api, 'confirmSignup').mockRejectedValueOnce(new ApiError("Couldn't reach the server."))
     renderAt('/confirm?token=token-1', api, auth)
+    await press()
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the server.")
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('heading', { name: "You're going!" })).toBeInTheDocument()
   })
 
-  it('works end to end: sign up, open the emailed link, see the count go up', async () => {
+  it('works end to end: sign up, open the emailed link, confirm, see the count go up', async () => {
     const { api, auth } = await backend()
     renderAt('/events/e1', api, auth)
     expect(await screen.findByText('Nobody has signed up yet. Be the first!')).toBeInTheDocument()
     const link = api.outbox()[0]!.links.find((l) => l.label.startsWith('Confirm'))!
     window.history.pushState(null, '', new URL(link.href).pathname + new URL(link.href).search)
     cleanupAndRender(api, auth)
+    await press()
     expect(await screen.findByRole('heading', { name: "You're going!" })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('link', { name: 'See the clean-up' }))
     expect(await screen.findByText('1 person going')).toBeInTheDocument()
@@ -426,14 +526,23 @@ function cleanupAndRender(api: ReturnType<typeof makeBackend>['api'], auth: Retu
 }
 
 describe('the unsubscribe page', () => {
-  const backend = async () => {
-    const b = makeBackend({ seed: [mine()], signups: [signup()] })
-    return b
-  }
+  const backend = () => makeBackend({ seed: [mine()], signups: [signup()] })
+  const press = () => userEvent.click(screen.getByRole('button', { name: 'Stop emails about this clean-up' }))
+
+  it('waits for a button press, so a mail scanner opening the link unsubscribes nobody', async () => {
+    const { api, auth } = backend()
+    const unsubscribe = vi.spyOn(api, 'unsubscribe')
+    renderAt('/unsubscribe?token=tok-gus', api, auth)
+    expect(await screen.findByRole('button', { name: 'Stop emails about this clean-up' })).toBeInTheDocument()
+    expect(unsubscribe).not.toHaveBeenCalled()
+    expect(await api.signupCount('e1')).toBe(1)
+    await waitFor(() => expect(window.location.search).toBe('')) // token removed from the address bar
+  })
 
   it("confirms You won't get emails about the clean-up", async () => {
-    const { api, auth } = await backend()
+    const { api, auth } = backend()
     renderAt('/unsubscribe?token=tok-gus', api, auth)
+    await press()
     const heading = await screen.findByRole('heading', { name: "You're unsubscribed" })
     await waitFor(() => expect(heading).toHaveFocus())
     expect(screen.getByText(/You won't get emails about/)).toHaveTextContent("You won't get emails about Cannon Hill Park litter pick.")
@@ -442,11 +551,13 @@ describe('the unsubscribe page', () => {
   })
 
   it('says what happened when the link has already been used', async () => {
-    const { api, auth } = await backend()
+    const { api, auth } = backend()
     renderAt('/unsubscribe?token=tok-gus', api, auth)
+    await press()
     await screen.findByRole('heading', { name: "You're unsubscribed" })
     document.body.innerHTML = ''
     renderAt('/unsubscribe?token=tok-gus', api, auth)
+    await press()
     expect(await screen.findByRole('heading', { name: 'Nothing to unsubscribe from' })).toBeInTheDocument()
     expect(screen.getByText(/already been used/)).toBeInTheDocument()
   })
@@ -457,9 +568,10 @@ describe('the unsubscribe page', () => {
   })
 
   it('copes with a clean-up that no longer exists', async () => {
-    const { api, auth } = await backend()
+    const { api, auth } = backend()
     vi.spyOn(api, 'unsubscribe').mockResolvedValue({ event_id: 'e1', event_title: null })
     renderAt('/unsubscribe?token=tok-gus', api, auth)
+    await press()
     expect(await screen.findByText("You won't get any more emails about that clean-up.")).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Browse clean-ups' })).toBeInTheDocument()
   })

@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { needsAccount, safeReturnTo } from '../src/auth/AuthClient'
 import { CognitoAuthClient, PENDING_KEY, TOKENS_KEY } from '../src/auth/CognitoAuthClient'
 import { DevAuthClient, devToken, devUserFor } from '../src/auth/DevAuthClient'
 import { createAuthClient } from '../src/auth'
+import { NotConfiguredAuthClient } from '../src/auth/NotConfiguredAuthClient'
 import { base64Url, challengeFor, createPkce, decodeJwt, randomString } from '../src/auth/pkce'
 import { jwt, memoryStorage, MO, OLIVIA } from './helpers'
 
@@ -109,20 +110,28 @@ describe('CognitoAuthClient sign-in', () => {
   })
 })
 
+/** Answers token requests with a response built from the nonce the sign-in sent. */
+type Answer = (nonce: string) => Response | Promise<Response>
+
 describe('CognitoAuthClient callback', () => {
-  async function started(fetchFn: typeof fetch) {
-    const s = setup(fetchFn)
+  async function started(answer: Answer = () => tokenResponse({})) {
+    const holder = { nonce: '' }
+    const fetchFn: ReturnType<typeof vi.fn> = vi.fn(async () => answer(holder.nonce))
+    const s = setup(fetchFn as unknown as typeof fetch)
     await s.client.signIn(undefined, '/my')
-    const state = new URL(s.redirect.mock.calls[0]![0]).searchParams.get('state')!
+    const params = new URL(s.redirect.mock.calls[0]![0]).searchParams
+    holder.nonce = params.get('nonce')!
+    const state = params.get('state')!
     const verifier = JSON.parse(s.storage.getItem(PENDING_KEY)!).verifier as string
-    return { ...s, state, verifier }
+    return { ...s, fetchFn, state, verifier, nonce: holder.nonce }
   }
 
   it('swaps the code for tokens (with the verifier), signs in and returns where to go', async () => {
-    const id = idToken({ 'cognito:groups': ['moderators'] })
-    const { client, fetchFn, state, verifier, storage } = await started(
-      vi.fn().mockResolvedValue(tokenResponse({ id_token: id, access_token: 'access', refresh_token: 'refresh' })),
-    )
+    let id = ''
+    const { client, fetchFn, state, verifier, storage } = await started((nonce) => {
+      id = idToken({ 'cognito:groups': ['moderators'], nonce })
+      return tokenResponse({ id_token: id, access_token: 'access', refresh_token: 'refresh' })
+    })
     const listener = vi.fn()
     client.subscribe(listener)
     expect(client.currentUser()).toBeNull()
@@ -145,27 +154,26 @@ describe('CognitoAuthClient callback', () => {
     expect(listener).toHaveBeenCalled()
     expect(storage.getItem(PENDING_KEY)).toBeNull() // single use
     expect(await client.getIdToken()).toBe(id)
+    expect(storage.getItem(TOKENS_KEY)).not.toContain('access') // only what's needed is kept
   })
 
   it('uses the start of the email when there is no name, and is not a moderator without the group', async () => {
-    const { client, state } = await started(
-      vi.fn().mockResolvedValue(tokenResponse({ id_token: idToken({ name: undefined, 'cognito:groups': ['other'] }), access_token: 'a' })),
+    const { client, state } = await started((nonce) =>
+      tokenResponse({ id_token: idToken({ name: undefined, 'cognito:groups': ['other'], nonce }), access_token: 'a' }),
     )
     await client.handleCallback(`https://clean.test/auth/callback?code=abc&state=${state}`)
     expect(client.currentUser()).toMatchObject({ name: 'zoe', is_moderator: false })
   })
 
   it('only exchanges the code once when the page runs twice', async () => {
-    const { client, fetchFn, state } = await started(
-      vi.fn().mockResolvedValue(tokenResponse({ id_token: idToken(), access_token: 'a' })),
-    )
+    const { client, fetchFn, state } = await started((nonce) => tokenResponse({ id_token: idToken({ nonce }), access_token: 'a' }))
     const url = `https://clean.test/auth/callback?code=abc&state=${state}`
     expect(await Promise.all([client.handleCallback(url), client.handleCallback(url)])).toEqual(['/my', '/my'])
     expect(fetchFn).toHaveBeenCalledTimes(1)
   })
 
   it('refuses a state that is not the one it sent (someone else’s link)', async () => {
-    const { client, fetchFn } = await started(vi.fn())
+    const { client, fetchFn } = await started()
     await expect(client.handleCallback('https://clean.test/auth/callback?code=abc&state=wrong')).rejects.toThrow(/couldn't be completed/)
     expect(fetchFn).not.toHaveBeenCalled()
     expect(client.currentUser()).toBeNull()
@@ -176,28 +184,43 @@ describe('CognitoAuthClient callback', () => {
     await expect(client.handleCallback('https://clean.test/auth/callback?code=abc&state=x')).rejects.toThrow(/start again/)
   })
 
+  it('asks for a nonce, and refuses an ID token that does not carry it', async () => {
+    const { client, state, nonce, redirect } = await started(() => tokenResponse({ id_token: idToken({ nonce: 'someone-elses' }), access_token: 'a' }))
+    expect(nonce).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(new URL(redirect.mock.calls[0]![0]).searchParams.get('nonce')).toBe(nonce)
+    await expect(client.handleCallback(`https://clean.test/auth/callback?code=abc&state=${state}`)).rejects.toThrow(/couldn't be verified/)
+    expect(client.currentUser()).toBeNull()
+  })
+
+  it('refuses an ID token with no nonce at all', async () => {
+    const { client, state } = await started(() => tokenResponse({ id_token: idToken(), access_token: 'a' }))
+    await expect(client.handleCallback(`https://clean.test/auth/callback?code=abc&state=${state}`)).rejects.toThrow(/couldn't be verified/)
+  })
+
   it('says so when sign-in was cancelled', async () => {
-    const { client, state } = await started(vi.fn())
+    const { client, state } = await started()
     await expect(
       client.handleCallback(`https://clean.test/auth/callback?error=access_denied&state=${state}`),
     ).rejects.toThrow('Sign-in was cancelled')
   })
 
   it('shows Cognito’s own explanation for other errors', async () => {
-    const { client, state } = await started(vi.fn())
+    const { client, state } = await started()
     await expect(
       client.handleCallback(`https://clean.test/auth/callback?error=invalid_request&error_description=${encodeURIComponent('Email not verified')}&state=${state}`),
     ).rejects.toThrow('Email not verified')
   })
 
   it('fails kindly when the token request is refused or the network is down', async () => {
-    const refused = await started(vi.fn().mockResolvedValue(tokenResponse({ error: 'invalid_grant' }, 400)))
+    const refused = await started(() => tokenResponse({ error: 'invalid_grant' }, 400))
     await expect(
       refused.client.handleCallback(`https://clean.test/auth/callback?code=abc&state=${refused.state}`),
     ).rejects.toThrow(/finish signing you in/)
     expect(refused.client.currentUser()).toBeNull()
 
-    const offline = await started(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    const offline = await started(() => {
+      throw new TypeError('Failed to fetch')
+    })
     await expect(
       offline.client.handleCallback(`https://clean.test/auth/callback?code=abc&state=${offline.state}`),
     ).rejects.toThrow(/finish signing you in/)
@@ -257,6 +280,27 @@ describe('CognitoAuthClient tokens', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1)
   })
 
+  it('stays signed in when the refresh is throttled or fails on the server', async () => {
+    for (const status of [408, 429, 500, 503]) {
+      const { client, advance } = await signedIn(vi.fn().mockResolvedValue(tokenResponse({ error: 'slow_down' }, status)))
+      advance(3600 * 1000)
+      expect(await client.getIdToken()).toBeNull()
+      expect(client.currentUser()).not.toBeNull()
+    }
+    // ... and a 400 that isn't invalid_grant isn't a sign-out either.
+    const { client, advance } = await signedIn(vi.fn().mockResolvedValue(tokenResponse({ error: 'invalid_request' }, 400)))
+    advance(3600 * 1000)
+    await client.getIdToken()
+    expect(client.currentUser()).not.toBeNull()
+  })
+
+  it('keeps sending a token that has not yet expired when the refresh fails', async () => {
+    const { client, advance } = await signedIn(vi.fn().mockRejectedValue(new TypeError('offline')))
+    advance(3600 * 1000 - 30_000) // inside the refresh margin, but still valid for 30 seconds
+    expect(await client.getIdToken()).toBe(idToken())
+    expect(client.currentUser()).not.toBeNull()
+  })
+
   it('signs out when the refresh token is refused', async () => {
     const { client, advance } = await signedIn(vi.fn().mockResolvedValue(tokenResponse({ error: 'invalid_grant' }, 400)))
     const listener = vi.fn()
@@ -290,12 +334,21 @@ describe('CognitoAuthClient tokens', () => {
     expect(client.currentUser()).toBeNull()
   })
 
+  it('forgets a half-finished sign-in when signing out', async () => {
+    const { client, storage } = setup()
+    await client.signIn()
+    expect(storage.getItem(PENDING_KEY)).not.toBeNull()
+    await client.signOut()
+    expect(storage.getItem(PENDING_KEY)).toBeNull()
+  })
+
   it('signs out locally and on the Hosted UI, returning to the site', async () => {
     const { client, storage, redirect } = await signedIn(vi.fn())
     await client.signOut()
     expect(storage.getItem(TOKENS_KEY)).toBeNull()
     expect(client.currentUser()).toBeNull()
     const url = new URL(redirect.mock.calls[0]![0])
+    expect(storage.getItem(PENDING_KEY)).toBeNull()
     expect(url.origin + url.pathname).toBe(`https://${CONFIG.domain}/logout`)
     expect(url.searchParams.get('client_id')).toBe('client123')
     expect(url.searchParams.get('logout_uri')).toBe('https://clean.test/')
@@ -345,14 +398,37 @@ describe('return paths', () => {
   it.each([
     ['/events/e1', '/events/e1'],
     ['/organise?x=1', '/organise?x=1'],
-    ['//evil.example', '/'],
-    ['https://evil.example', '/'],
-    ['/\\evil.example', '/'],
+    ['/events/e1?a=b#c', '/events/e1?a=b#c'],
+    ['/events/a%20b', '/events/a%20b'],
+    ['//evil.com', '/'],
+    ['///evil.com', '/'],
+    ['/\\evil.com', '/'],
+    ['/\\/evil.com', '/'],
+    ['/\tevil.com', '/'],
+    ['/\t/evil.com', '/'],
+    ['/\n/evil.com', '/'],
+    ['/\r/evil.com', '/'],
+    ['/\u0000/evil.com', '/'],
+    ['https://evil.com', '/'],
+    ['http://localhost:3000/', '/'],
+    ['javascript:alert(1)', '/'],
+    ['/javascript:alert(1)', '/javascript:alert(1)'], // a path on this site, not a scheme
+    ['%2F%2Fevil.com', '/'],
+    ['/%09/evil.com', '/%09/evil.com'], // encoded: stays a path on this site (it is not decoded)
+    ['/%5Cevil.com', '/%5Cevil.com'],
     ['', '/'],
     [null, '/'],
     [undefined, '/'],
   ])('safeReturnTo(%j) is %j', (input, expected) => {
     expect(safeReturnTo(input)).toBe(expected)
+  })
+
+  it('never resolves to another origin, whatever is thrown at it', () => {
+    const nasty = ['/\t/evil.com', '/%09/evil.com', '/%0a/evil.com', '//evil.com', '/\\evil.com', '/%2f/evil.com', '/%2F%2Fevil.com', '/.//evil.com', '/..//evil.com']
+    for (const input of nasty) {
+      const result = safeReturnTo(input)
+      expect(new URL(result, window.location.origin).origin).toBe(window.location.origin)
+    }
   })
 
   it('knows which pages a guest cannot go back to', () => {
@@ -362,7 +438,11 @@ describe('return paths', () => {
 })
 
 describe('createAuthClient', () => {
-  it('is the dev client unless a Cognito client id is set', () => {
+  const dev = (value: boolean) => vi.stubEnv('DEV', value)
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('is the dev client in `vite` dev unless a Cognito client id is set', () => {
+    dev(true)
     vi.stubEnv('VITE_COGNITO_CLIENT_ID', '')
     expect(createAuthClient().kind).toBe('dev')
     vi.stubEnv('VITE_COGNITO_CLIENT_ID', 'abc')
@@ -370,20 +450,51 @@ describe('createAuthClient', () => {
     expect(createAuthClient().kind).toBe('cognito')
     vi.stubEnv('VITE_AUTH_MODE', 'dev')
     expect(createAuthClient().kind).toBe('dev')
-    vi.unstubAllEnvs()
   })
 
-  it('always uses dev sign-in in mock mode, so it works offline', () => {
+  it('never offers the fake sign-in on a deployed build: with no Cognito settings it is "not configured"', () => {
+    dev(false)
+    vi.stubEnv('VITE_COGNITO_CLIENT_ID', '')
+    expect(createAuthClient().kind).toBe('none')
+    vi.stubEnv('VITE_AUTH_MODE', 'dev')
+    expect(createAuthClient().kind).toBe('none')
+  })
+
+  it('uses Cognito on a deployed build once it is set up', () => {
+    dev(false)
+    vi.stubEnv('VITE_COGNITO_CLIENT_ID', 'abc')
+    vi.stubEnv('VITE_COGNITO_DOMAIN', CONFIG.domain)
+    expect(createAuthClient().kind).toBe('cognito')
+  })
+
+  it('always uses dev sign-in in mock mode, so it works offline, even in a production build', () => {
+    dev(false)
     vi.stubEnv('VITE_API_MODE', 'mock')
     vi.stubEnv('VITE_COGNITO_CLIENT_ID', 'abc')
     expect(createAuthClient().kind).toBe('dev')
-    vi.unstubAllEnvs()
   })
 
-  it('explains what is missing when Cognito is asked for without settings', () => {
+  it('degrades to "not configured" instead of throwing when Cognito is half set up', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.stubEnv('VITE_AUTH_MODE', 'cognito')
     vi.stubEnv('VITE_COGNITO_CLIENT_ID', '')
-    expect(() => createAuthClient()).toThrow(/VITE_COGNITO_DOMAIN and VITE_COGNITO_CLIENT_ID/)
-    vi.unstubAllEnvs()
+    expect(createAuthClient().kind).toBe('none')
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/VITE_COGNITO_DOMAIN and VITE_COGNITO_CLIENT_ID/))
+    // A domain that can't be turned into a URL doesn't crash it either.
+    vi.stubEnv('VITE_COGNITO_CLIENT_ID', 'abc')
+    vi.stubEnv('VITE_COGNITO_DOMAIN', 'x')
+    vi.stubEnv('VITE_COGNITO_REDIRECT_URI', 'not a url')
+    expect(() => createAuthClient()).not.toThrow()
+  })
+})
+
+describe('NotConfiguredAuthClient', () => {
+  it('is signed out for good, and signing in explains why', async () => {
+    const client = new NotConfiguredAuthClient()
+    expect(client.currentUser()).toBeNull()
+    expect(await client.getIdToken()).toBeNull()
+    expect(await client.refreshIdToken()).toBeNull()
+    await expect(client.signIn()).rejects.toThrow("Sign-in isn't set up on this site yet.")
+    await expect(client.handleCallback()).rejects.toThrow("Sign-in isn't set up")
   })
 })

@@ -52,6 +52,11 @@ email them). Posting a clean-up needs an account.
   in the browser). Tokens live in `sessionStorage` and the ID token is sent as
   `Authorization: Bearer`; it's refreshed a minute before it expires, and if the API still refuses
   it, the app signs out and carries on as a guest.
+  Tokens are checked in the browser only to show names; the API verifies the signature and
+  enforces every permission. The refresh token is readable by script on the page, so set the app
+  client's refresh-token validity short (for example 1 day) and enable rotation if available.
+  Without Cognito settings, a deployed build shows "Sign-in isn't set up on this site yet"
+  (guests can still browse and sign up); the dev sign-in only exists under `vite` and in mock mode.
 - **Dev mode**: `/signin` lets you pick a demo organiser or moderator, or make someone up. It sends
   `dev:<id>:<email>:<name>[:moderator]` tokens, which the backend accepts only with `AUTH_MODE=dev`.
 - **Mock mode** (`npm run dev:mock`): fully offline. Sign in as Mo Moderator and open `/admin` to see

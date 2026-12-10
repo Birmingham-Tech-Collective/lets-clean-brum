@@ -66,6 +66,24 @@ describe('HttpEventsApi and the Authorization header', () => {
     expect(guest).toHaveBeenCalledTimes(1)
   })
 
+  it('retries each of two parallel 401s once, and never loops', async () => {
+    const fetchFn = vi.fn().mockImplementation(async () => jsonResponse(401, { detail: 'Invalid or expired token' }))
+    let refreshes = 0
+    const source: TokenSource = {
+      getIdToken: vi.fn().mockResolvedValue('stale'),
+      // Like the real clients, simultaneous refreshes share one request.
+      refreshIdToken: vi.fn().mockImplementation(async () => {
+        refreshes++
+        return 'still-bad'
+      }),
+    }
+    const api = new HttpEventsApi('/api', fetchFn, source)
+    const results = await Promise.allSettled([api.list(), api.myEvents()])
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected'])
+    expect(fetchFn).toHaveBeenCalledTimes(4) // each request: the original and one retry, never more
+    expect(refreshes).toBe(2)
+  })
+
   it('does not retry a 403', async () => {
     const fetchFn = vi.fn().mockResolvedValue(jsonResponse(403, { detail: 'Only moderators can do this' }))
     await expect(new HttpEventsApi('/api', fetchFn, tokens('t', 'u')).remove('x')).rejects.toMatchObject({ status: 403 })
