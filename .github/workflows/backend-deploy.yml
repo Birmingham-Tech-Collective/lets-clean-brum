@@ -1,0 +1,101 @@
+# When backend code reaches main: test it, package it for Lambda, and update the live function's
+# code. Only the code changes; the function itself, its settings and permissions are Terraform's
+# (infra/envs/dev/lambda.tf). A failing test stops the deploy.
+#
+# Repository variables (Settings → Secrets and variables → Actions → Variables):
+#   AWS_ROLE_ARN          required; until it's set only the tests run
+#   LAMBDA_FUNCTION_NAME  optional, default lets-clean-brum-dev-api (terraform output lambda_function_name)
+#   API_URL               optional, terraform output api_url; if set, /health is checked after the deploy
+name: Backend deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - backend/**
+      - .github/workflows/backend-deploy.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+
+  deploy:
+    name: Deploy to Lambda
+    needs: test # failing tests block the deploy
+    # The AWS role only trusts main, so a manual run from another branch would fail at sign-in.
+    if: vars.AWS_ROLE_ARN != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # for the OIDC token AWS exchanges for temporary credentials
+    env:
+      FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION_NAME || 'lets-clean-brum-dev-api' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Package for Lambda (arm64, Python 3.12)
+        run: backend/scripts/package_lambda.sh
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-west-2
+
+      # A merge that also changes infra/ runs terraform-apply at the same time, which may be
+      # updating the function's settings: wait for any update in progress, and retry if Lambda
+      # still reports a conflict.
+      - name: Update the function code
+        run: |
+          for attempt in 1 2 3 4 5; do
+            aws lambda wait function-updated --function-name "$FUNCTION_NAME"
+            if aws lambda update-function-code \
+                --function-name "$FUNCTION_NAME" \
+                --zip-file fileb://backend/dist/lambda.zip \
+                --query '{version: Version, sha256: CodeSha256}' --output table; then
+              aws lambda wait function-updated --function-name "$FUNCTION_NAME"
+              exit 0
+            fi
+            echo "Update failed (attempt $attempt), retrying in 20s"
+            sleep 20
+          done
+          exit 1
+
+      - name: Check the deployed API answers
+        if: vars.API_URL != ''
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if curl -fsS --max-time 10 "${API_URL%/}/health"; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::${API_URL%/}/health didn't answer after the deploy"
+          exit 1
