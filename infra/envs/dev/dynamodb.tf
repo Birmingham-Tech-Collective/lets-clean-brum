@@ -85,3 +85,51 @@ resource "aws_dynamodb_table" "signups" {
 
   deletion_protection_enabled = var.signups_deletion_protection
 }
+
+# The Reports table: one item per littered-area report (partition key report_id). The by_reporter
+# index (reporter_id, newest first) answers "my reports" and the per-person daily limit exactly as
+# backend/app/infrastructure/dynamodb.py (ensure_table) creates it locally, and projects every
+# attribute because the backend turns what it reads straight back into a report. Anonymising a
+# report removes reporter_id, which drops it from the index. The table also holds the daily
+# upload counters (`quota#<user>#<day>` items): they carry expires_at, so the time-to-live below
+# tidies them up (the counters are correct without it, as the date is part of the key).
+resource "aws_dynamodb_table" "reports" {
+  name         = "${local.name_prefix}-reports"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "report_id"
+
+  attribute {
+    name = "report_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "reporter_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "created_at"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "by_reporter"
+    hash_key        = "reporter_id"
+    range_key       = "created_at"
+    projection_type = "ALL"
+  }
+
+  ttl {
+    attribute_name = "expires_at"
+    enabled        = true
+  }
+
+  # As for the Events table: no server_side_encryption block, so the free AWS-owned key is used.
+
+  point_in_time_recovery {
+    enabled = var.reports_point_in_time_recovery
+  }
+
+  deletion_protection_enabled = var.reports_deletion_protection
+}

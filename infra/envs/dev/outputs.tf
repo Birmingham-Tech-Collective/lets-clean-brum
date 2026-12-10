@@ -62,3 +62,13 @@ output "cognito_domain" {
   description = "The sign-in page's hostname: the COGNITO_DOMAIN repository variable / VITE_COGNITO_DOMAIN, and Google's redirect URI is https://<this>/oauth2/idpresponse."
   value       = local.cognito_domain
 }
+
+output "reports_table_name" {
+  description = "Set as REPORTS_TABLE_NAME on the backend (the Lambda functions get it automatically)."
+  value       = aws_dynamodb_table.reports.name
+}
+
+output "photos_bucket_name" {
+  description = "Where report photos live (PHOTOS_BUCKET on the backend). Moderators can remove a photo with aws s3 rm; see infra/README.md."
+  value       = aws_s3_bucket.photos.bucket
+}
