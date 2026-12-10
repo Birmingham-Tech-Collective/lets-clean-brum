@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 
 interface Props {
   /** Used as the share sheet's title. */
@@ -12,12 +12,22 @@ export function ShareLink({ title, url }: Props) {
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle')
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
 
+  const field = useRef<HTMLTextAreaElement>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>()
+
+  useEffect(() => () => clearTimeout(timer.current), [])
+
   async function copy() {
+    clearTimeout(timer.current)
     try {
       await navigator.clipboard.writeText(url)
       setCopied('copied')
+      // Back to idle, so copying again is announced again.
+      timer.current = setTimeout(() => setCopied('idle'), 3000)
     } catch {
       setCopied('failed')
+      field.current?.focus()
+      field.current?.select()
     }
   }
 
@@ -38,7 +48,8 @@ export function ShareLink({ title, url }: Props) {
       <textarea
         id="event-link"
         class="input share__url"
-        rows={2}
+        ref={field}
+        rows={3}
         readOnly
         value={url}
         onFocus={(e) => e.currentTarget.select()}

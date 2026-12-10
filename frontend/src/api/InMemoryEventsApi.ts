@@ -17,6 +17,19 @@ export interface InMemoryOptions {
   storageKey?: string
 }
 
+const TEXT_FIELDS = ['event_id', 'title', 'description', 'location', 'date_time', 'created_at'] as const
+
+/** Stored data can be anything (old versions, hand edits), so check it before trusting it. */
+function isEvent(value: unknown): value is CleanUpEvent {
+  if (typeof value !== 'object' || value === null) return false
+  const record = value as Record<string, unknown>
+  return (
+    TEXT_FIELDS.every((f) => typeof record[f] === 'string') &&
+    typeof record.status === 'string' &&
+    (STATUSES as readonly string[]).includes(record.status)
+  )
+}
+
 export class InMemoryEventsApi implements EventsApi {
   protected events = new Map<string, CleanUpEvent>()
   protected readonly now: () => Date
@@ -98,7 +111,7 @@ export class InMemoryEventsApi implements EventsApi {
     try {
       const saved = this.storage?.getItem(this.storageKey)
       const parsed: unknown = saved ? JSON.parse(saved) : null
-      return Array.isArray(parsed) ? (parsed as CleanUpEvent[]) : null
+      return Array.isArray(parsed) && parsed.every(isEvent) ? parsed : null
     } catch {
       return null
     }

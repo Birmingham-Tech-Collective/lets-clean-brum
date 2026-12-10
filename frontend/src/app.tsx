@@ -1,3 +1,4 @@
+import { useEffect } from 'preact/hooks'
 import { Component, type ComponentChildren } from 'preact'
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso'
 import type { EventsApi } from './api'
@@ -53,7 +54,11 @@ function isMalformed(path: string): boolean {
 
 function Routes() {
   const { path } = useLocation()
-  if (isMalformed(path)) return <NotFoundPage />
+  const malformed = isMalformed(path)
+  useEffect(() => {
+    if (malformed) focusMain()
+  }, [malformed, path])
+  if (malformed) return <NotFoundPage />
   return (
     <Router onRouteChange={focusMain}>
       <Route path="/" component={HomePage} />

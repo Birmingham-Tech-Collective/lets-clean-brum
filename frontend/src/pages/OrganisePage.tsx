@@ -134,7 +134,9 @@ export function OrganisePage() {
 
   const when = values.date && values.time ? parseLocal(combineDateTime(values)) : null
   // Date inputs don't show the weekday, so say it back (and it catches a wrong month or year).
-  const day = values.date ? parseLocal(`${values.date}T00:00`) : null
+  const parsedDay = values.date ? parseLocal(`${values.date}T00:00`) : null
+  // Only once the year is complete: typing "1902" on the way to "2026" shouldn't be announced.
+  const day = parsedDay && parsedDay.year >= 1000 ? parsedDay : null
   const summary = FIELD_ORDER.filter((f) => errors[f]).map((f) => ({ fieldId: f, message: errors[f]! }))
   const minDate = toIso(now).slice(0, 10)
 
@@ -217,7 +219,7 @@ export function OrganisePage() {
             hint="For example, 19/12/2026"
             error={errors.date}
             after={
-              <p id="date-day" class="field__hint date-day" aria-live="polite">
+              <p id="date-day" class="field__hint date-day">
                 {day ? longDate(day) : ''}
               </p>
             }

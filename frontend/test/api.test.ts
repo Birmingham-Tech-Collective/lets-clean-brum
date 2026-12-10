@@ -129,4 +129,28 @@ describe('InMemoryEventsApi persistence', () => {
     const api = new InMemoryEventsApi([{ ...input, event_id: 's1', status: 'upcoming', created_at: '2027-01-01T00:00:00+00:00' }], { storage })
     expect(await api.list()).toHaveLength(1)
   })
+
+  it.each([['[null]'], ['[{}]'], ['[1]'], ['{}'], ['[{"event_id":"a","title":"t","description":"d","location":"l","date_time":"x","created_at":"c","status":"bogus"}]'], ['[{"event_id":1,"title":"t","description":"d","location":"l","date_time":"x","created_at":"c","status":"upcoming"}]']])(
+    'ignores stored data that is not a list of events (%s)',
+    async (bad) => {
+      const storage = store()
+      storage.setItem('lets-clean-brum:mock-events', bad)
+      const seed = { ...input, event_id: 's1', status: 'upcoming' as const, created_at: '2027-01-01T00:00:00+00:00' }
+      expect(await new InMemoryEventsApi([seed], { storage }).list()).toEqual([seed])
+    },
+  )
+
+  it('carries on when storage throws', async () => {
+    const storage = {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+      setItem: () => {
+        throw new Error('full')
+      },
+    }
+    const api = new InMemoryEventsApi([], { now: () => new Date('2027-01-04T09:00:00Z'), storage })
+    await api.create(input)
+    expect(await api.list()).toHaveLength(1)
+  })
 })

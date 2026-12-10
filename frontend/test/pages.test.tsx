@@ -116,6 +116,23 @@ describe('sharing from the event page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Copy link' }))
     expect(await screen.findByText(/Couldn’t copy/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Share…' })).toBeNull()
+    expect(screen.getByLabelText('Link to share')).toHaveFocus()
+  })
+
+  it('clears "Link copied" after a few seconds so the next copy is announced', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    renderAt('/events/sample-2')
+    const button = await screen.findByRole('button', { name: 'Copy link' })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      fireEvent.click(button)
+      expect(await screen.findByText('Link copied')).toBeInTheDocument()
+      await vi.advanceTimersByTimeAsync(3100)
+      expect(screen.queryByText('Link copied')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('is not shown for a clean-up that has finished', async () => {
@@ -172,6 +189,15 @@ describe('organise', () => {
     expect(screen.getByLabelText('Date')).toHaveAccessibleDescription(/Saturday 19 December 2026/)
     fireEvent.input(screen.getByLabelText('Date'), { target: { value: '' } })
     expect(screen.queryByText(/Saturday 19 December/)).toBeNull()
+  })
+
+  it('does not announce a weekday for a partly typed year', async () => {
+    renderAt('/organise')
+    fireEvent.input(screen.getByLabelText('Date'), { target: { value: '0020-12-19' } })
+    expect(document.getElementById('date-day')?.textContent).toBe('')
+    fireEvent.input(screen.getByLabelText('Date'), { target: { value: '1902-12-19' } })
+    expect(screen.getByText('Friday 19 December 1902')).toBeInTheDocument()
+    expect(document.getElementById('date-day')).not.toHaveAttribute('aria-live')
   })
 
   it('posts once, shows the confirmation and can start another', async () => {
