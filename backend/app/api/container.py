@@ -1,6 +1,7 @@
 """Composition root: builds the use cases from settings and puts them on app.state."""
 
 import logging
+import os
 from dataclasses import dataclass
 
 from fastapi import Request
@@ -15,6 +16,7 @@ from app.application.ports import (
     TokenVerifier,
 )
 from app.application.use_cases import (
+    ConfirmSignup,
     CountSignups,
     CreateEvent,
     DeleteEvent,
@@ -56,6 +58,7 @@ class Container:
     update_event_status: UpdateEventStatus
     delete_event: DeleteEvent
     sign_up: SignUp
+    confirm_signup: ConfirmSignup
     count_signups: CountSignups
     unsubscribe: Unsubscribe
     list_my_events: ListMyEvents
@@ -82,7 +85,8 @@ class Container:
             update_event_details=UpdateEventDetails(repository, notifications, clock),
             update_event_status=UpdateEventStatus(repository, notifications),
             delete_event=DeleteEvent(repository, signups, notifications),
-            sign_up=SignUp(repository, signups, clock, ids),
+            sign_up=SignUp(repository, signups, notifications, clock, ids),
+            confirm_signup=ConfirmSignup(repository, signups, clock),
             count_signups=CountSignups(repository, signups),
             unsubscribe=Unsubscribe(repository, signups),
             list_my_events=ListMyEvents(repository),
@@ -115,6 +119,11 @@ def build_token_verifier(settings: Settings) -> TokenVerifier:
     if settings.auth_mode == "dev":
         # Dev tokens aren't signed, so anyone could pose as a moderator. That's fine on a laptop
         # (memory, or DynamoDB Local via DYNAMODB_ENDPOINT) and a disaster in AWS.
+        if os.getenv("AWS_LAMBDA_FUNCTION_NAME") or os.getenv("AWS_EXECUTION_ENV"):
+            raise UnsafeConfiguration(
+                "AUTH_MODE=dev would let anyone sign in as anyone, and this looks like AWS Lambda."
+                " Use AUTH_MODE=cognito."
+            )
         if settings.repository_backend == "dynamodb" and not settings.dynamodb_endpoint:
             raise UnsafeConfiguration(
                 "AUTH_MODE=dev would let anyone sign in as anyone. Refusing to start with real "

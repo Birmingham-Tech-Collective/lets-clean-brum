@@ -61,6 +61,11 @@ def ensure_table(resource: Any, table_name: str, signups_table_name: str | None 
             BillingMode="PAY_PER_REQUEST",
         )
         signups.wait_until_exists()
+        # Unconfirmed sign-ups carry an expires_at time and DynamoDB deletes them after it.
+        resource.meta.client.update_time_to_live(
+            TableName=signups_table_name,
+            TimeToLiveSpecification={"Enabled": True, "AttributeName": "expires_at"},
+        )
 
 
 def _list_tables_when_ready(resource: Any, attempts: int = 10, delay: float = 1.0) -> list[str]:

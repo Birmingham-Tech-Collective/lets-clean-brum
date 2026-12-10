@@ -3,7 +3,7 @@
 import pytest
 
 from app.application.notifications import format_when
-from app.domain import Signup
+from app.domain import Signup, signup_id_for
 from tests.fakes import MODERATOR, auth
 
 
@@ -12,15 +12,17 @@ def make_signup(
     name: str = "Gail Guest",
     email: str = "gail@example.org",
     token: str = "gail-token",
+    **overrides,
 ) -> Signup:
     return Signup(
-        signup_id=f"signup-{email}",
+        signup_id=signup_id_for(event_id, email),
         event_id=event_id,
         name=name,
         email=email,
         user_id=None,
         created_at="2027-01-04T09:00:00+00:00",
         unsubscribe_token=token,
+        **overrides,
     )
 
 
@@ -202,3 +204,93 @@ def test_a_failing_mail_server_does_not_block_the_change_or_other_recipients(
     assert client.get(f"/events/{event['event_id']}").json()["title"] == "Still saved"
     assert [e.to for e in notifier.sent] == ["gus@example.org"]
     assert "gail@example.org" in caplog.text
+
+
+def test_the_event_is_gone_before_anyone_is_told_it_is_cancelled(
+    client, event, attendees, notifier, repository, moderator
+):
+    seen = []
+    original = notifier.send
+
+    def record(email):
+        seen.append(repository.get(event["event_id"]))
+        original(email)
+
+    notifier.send = record
+    client.delete(f"/events/{event['event_id']}", headers=moderator)
+    assert len(seen) == 2
+    assert seen == [None, None]
+
+
+def test_a_race_on_delete_sends_no_cancellation(
+    client, event, attendees, notifier, repository, signups, moderator
+):
+    """If another request deletes the event first, ours finds nothing to cancel and says nothing."""
+    repository.delete = lambda event_id: False
+    assert client.delete(f"/events/{event['event_id']}", headers=moderator).status_code == 404
+    assert notifier.sent == []
+    assert len(signups.list_for_event(event["event_id"])) == 2
+
+
+def test_delete_retries_removing_signups_and_logs_what_is_left(
+    client, event, attendees, notifier, signups, moderator, caplog
+):
+    calls = []
+
+    def broken(event_id):
+        calls.append(event_id)
+        raise OSError("throttled")
+
+    signups.delete_for_event = broken
+
+    assert client.delete(f"/events/{event['event_id']}", headers=moderator).status_code == 204
+
+    assert len(calls) == 3
+    assert "Orphaned sign-ups left" in caplog.text
+    assert len(notifier.sent) == 2  # attendees are still told
+
+
+def test_delete_succeeds_if_a_retry_removes_the_signups(
+    client, event, attendees, signups, moderator
+):
+    original = signups.delete_for_event
+    attempts = []
+
+    def flaky(event_id):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise OSError("throttled")
+        original(event_id)
+
+    signups.delete_for_event = flaky
+    client.delete(f"/events/{event['event_id']}", headers=moderator)
+    assert len(attempts) == 2
+    assert signups.list_for_event(event["event_id"]) == []
+
+
+def test_emails_go_out_in_parallel_but_never_more_than_eight_at_once(
+    client, event, signups, notifier, organiser
+):
+    import threading
+    import time
+
+    for i in range(20):
+        signups.add(make_signup(event["event_id"], f"P{i}", f"p{i}@example.org", f"t{i}"))
+    lock = threading.Lock()
+    state = {"now": 0, "peak": 0}
+    original = notifier.send
+
+    def slow(email):
+        with lock:
+            state["now"] += 1
+            state["peak"] = max(state["peak"], state["now"])
+        time.sleep(0.02)
+        original(email)
+        with lock:
+            state["now"] -= 1
+
+    notifier.send = slow
+    client.patch(f"/events/{event['event_id']}", json={"title": "New"}, headers=organiser)
+
+    assert len(notifier.sent) == 20
+    assert 1 < state["peak"] <= 8

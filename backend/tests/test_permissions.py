@@ -140,3 +140,23 @@ def test_me_describes_the_caller(client, organiser, moderator):
         "is_moderator": False,
     }
     assert client.get("/me", headers=moderator).json()["is_moderator"] is True
+
+
+@pytest.mark.parametrize("status", ["cancelled", "completed"])
+def test_organisers_cannot_touch_an_event_that_is_no_longer_upcoming(
+    client, posted, organiser, moderator, status
+):
+    client.patch("/events/event-1", json={"status": status}, headers=moderator)
+
+    assert client.get("/events/event-1", headers=organiser).json()["can_edit"] is False
+    assert (
+        client.patch("/events/event-1", json={"title": "x"}, headers=organiser).status_code == 403
+    )
+    assert (
+        client.patch("/events/event-1", json={"status": "cancelled"}, headers=organiser).status_code
+        == 403
+    )
+    assert (
+        client.patch("/events/event-1", json={"title": "x"}, headers=moderator).status_code == 200
+    )
+    assert client.get("/events/event-1", headers=moderator).json()["can_edit"] is True

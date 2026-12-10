@@ -58,7 +58,9 @@ def test_only_todays_upcoming_events_count(job, repository, signups, notifier):
     # The fake clock says Monday 4 January 2027, 09:00 in Birmingham.
     for event in (
         make_event("yesterday", "2027-01-03T23:59"),
-        make_event("today-early", "2027-01-04T00:00"),
+        make_event("today-early", "2027-01-04T09:01"),
+        make_event("already-started", "2027-01-04T08:59"),
+        make_event("starting-now", "2027-01-04T09:00"),
         make_event("today-late", "2027-01-04T23:59"),
         make_event("tomorrow", "2027-01-05T00:00"),
         make_event("cancelled", "2027-01-04T10:00", EventStatus.CANCELLED),
@@ -100,7 +102,7 @@ def test_someone_who_signs_up_after_the_first_run_is_reminded_on_the_next(
     signups.add(make_signup("today", "Late", "late@example.org", "t2"))
 
     assert job.execute() == 1
-    assert [e.to for e in notifier.sent] == ["gail@example.org", "late@example.org"]
+    assert sorted(e.to for e in notifier.sent) == ["gail@example.org", "late@example.org"]
 
 
 def test_a_failed_send_is_retried_and_does_not_stop_the_others(job, repository, signups, notifier):
@@ -114,6 +116,8 @@ def test_a_failed_send_is_retried_and_does_not_stop_the_others(job, repository, 
 
     assert job.execute() == 1
     assert [e.to for e in notifier.sent] == ["gus@example.org"]
+    # The failed claim was released, so Gail isn't stuck as "already reminded".
+    assert signups.find("today", "gail@example.org").reminded_on is None
 
     notifier.send = original
     assert job.execute() == 1
@@ -155,3 +159,71 @@ def test_the_seven_oclock_run_is_the_same_date_all_year(repository, signups, not
         SendTodayReminders(repository, signups, notifications, clock).execute()
 
     assert sorted(e.subject for e in notifier.sent) == ["Today: Pick summer", "Today: Pick winter"]
+
+
+def test_unconfirmed_signups_are_never_reminded(job, repository, signups, notifier):
+    repository.add(make_event("today", "2027-01-04T14:00"))
+    signups.add(make_signup("today", "Gail", "gail@example.org", "t1", confirmed=False))
+    signups.add(make_signup("today", "Gus", "gus@example.org", "t2"))
+    assert job.execute() == 1
+    assert [e.to for e in notifier.sent] == ["gus@example.org"]
+
+
+def test_events_that_have_already_started_are_skipped(job, repository, signups, notifier):
+    repository.add(make_event("today", "2027-01-04T08:30"))  # the clock says 09:00
+    signups.add(make_signup("today"))
+    assert job.execute() == 0
+    assert notifier.sent == []
+
+
+def test_overlapping_runs_cannot_both_send(repository, signups, notifier, clock):
+    """Two Lambda invocations at once: the claim is atomic, so each person gets one email."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    repository.add(make_event("today", "2027-01-04T14:00"))
+    for i in range(20):
+        signups.add(make_signup("today", f"P{i}", f"p{i}@example.org", f"t{i}"))
+    notifications = AttendeeNotifications(signups, notifier, "https://clean.example")
+    jobs = [SendTodayReminders(repository, signups, notifications, clock) for _ in range(4)]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        totals = list(pool.map(lambda job: job.execute(), jobs))
+
+    assert sum(totals) == 20
+    assert sorted(e.to for e in notifier.sent) == sorted(f"p{i}@example.org" for i in range(20))
+
+
+def test_a_failure_recording_the_claim_does_not_abort_the_run(
+    job, repository, signups, notifier, caplog
+):
+    repository.add(make_event("today", "2027-01-04T14:00"))
+    signups.add(make_signup("today", "Gail", "gail@example.org", "t1"))
+    signups.add(make_signup("today", "Gus", "gus@example.org", "t2"))
+    original = signups.claim_reminder
+
+    def flaky(event_id, signup_id, day):
+        if signup_id == signups.find("today", "gail@example.org").signup_id:
+            raise OSError("throttled")
+        return original(event_id, signup_id, day)
+
+    signups.claim_reminder = flaky
+
+    assert job.execute() == 1
+    assert [e.to for e in notifier.sent] == ["gus@example.org"]
+    assert "gail@example.org" in caplog.text
+    # Gus is not emailed again on the next run; Gail, whose claim failed, finally is.
+    signups.claim_reminder = original
+    assert job.execute() == 1
+    assert sorted(e.to for e in notifier.sent) == ["gail@example.org", "gus@example.org"]
+
+
+def test_a_failure_releasing_the_claim_does_not_abort_the_run(job, repository, signups, notifier):
+    repository.add(make_event("today", "2027-01-04T14:00"))
+    signups.add(make_signup("today", "Gail", "gail@example.org", "t1"))
+    signups.add(make_signup("today", "Gus", "gus@example.org", "t2"))
+    original = notifier.send
+    notifier.send = lambda email: (
+        (_ for _ in ()).throw(OSError("down")) if "gail" in email.to else original(email)
+    )
+    signups.release_reminder = lambda *args: (_ for _ in ()).throw(OSError("throttled"))
+    assert job.execute() == 1

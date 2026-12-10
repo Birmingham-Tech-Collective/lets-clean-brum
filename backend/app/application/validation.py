@@ -1,14 +1,17 @@
 """Input rules for new events."""
 
 import re
+import unicodedata
 from datetime import datetime
 
 from app.domain import BIRMINGHAM, FieldError
 
 MAX_LENGTHS = {"title": 120, "description": 2000, "location": 200, "name": 100, "email": 254}
 
-# Deliberately loose: one @, something either side, a dot in the domain, no spaces.
-EMAIL_SHAPE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# Strict on purpose: the address goes straight into an email header, so no commas, semicolons,
+# angle brackets, quotes, brackets, whitespace or control characters. ASCII only.
+_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+EMAIL_SHAPE = re.compile(rf"[a-z0-9!#$%&'*+/=?^_`{{|}}~.-]+@{_LABEL}(?:\.{_LABEL})+")
 
 # A calendar date and a time of day at least, e.g. 2027-01-09T10:00, optionally with seconds
 # and an offset. Date-only, week-date and compact forms are rejected.
@@ -51,7 +54,15 @@ def check_email(value: str, errors: list[FieldError]) -> str:
     """Trim and lower-case an email address, so the same person always matches."""
     found: list[FieldError] = []
     cleaned = check_text("email", value, found).lower()
-    if not found and not EMAIL_SHAPE.match(cleaned):
+    if not found and not EMAIL_SHAPE.fullmatch(cleaned):
         found.append(FieldError("email", "Must be a valid email address"))
     errors.extend(found)
     return cleaned
+
+
+def check_name(value: str, errors: list[FieldError]) -> str:
+    """Like any text, but control and invisible characters are dropped first: the name is
+    written into emails, where a newline could fake extra lines."""
+    visible = "".join(c if c.isprintable() or c == " " else " " for c in value)
+    visible = "".join(c for c in visible if unicodedata.category(c)[0] != "C")
+    return check_text("name", " ".join(visible.split()), errors)

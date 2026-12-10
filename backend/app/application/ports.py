@@ -35,7 +35,14 @@ class EventRepository(Protocol):
 
 
 class SignupRepository(Protocol):
-    def add(self, signup: Signup) -> None: ...
+    def add(self, signup: Signup) -> None:
+        """Write the sign-up, replacing any with the same id."""
+        ...
+
+    def create(self, signup: Signup) -> bool:
+        """Write the sign-up only if none with that id exists. Returns False if one did, so two
+        simultaneous requests can't both create it."""
+        ...
 
     def list_for_event(self, event_id: str) -> list[Signup]: ...
 
@@ -49,8 +56,23 @@ class SignupRepository(Protocol):
         """Every sign-up made with this (lower-cased) email, for any event."""
         ...
 
-    def mark_reminded(self, event_id: str, signup_id: str, day: str) -> None:
-        """Record that the "happening today" email went out on `day` (YYYY-MM-DD)."""
+    def confirm(self, event_id: str, signup_id: str) -> Signup | None:
+        """Mark confirmed and clear the expiry. None if the sign-up no longer exists."""
+        ...
+
+    def mark_confirmation_sent(self, event_id: str, signup_id: str, at: str) -> None: ...
+
+    def claim_reminder(self, event_id: str, signup_id: str, day: str) -> bool:
+        """Atomically record that today's reminder is being sent. Returns False if it was already
+        claimed for `day` (or the sign-up has gone), so only one caller ever sends it."""
+        ...
+
+    def release_reminder(self, event_id: str, signup_id: str, day: str) -> None:
+        """Undo claim_reminder after a failed send, so a later run can try again."""
+        ...
+
+    def delete_for_event(self, event_id: str) -> None:
+        """Remove every sign-up for the event."""
         ...
 
     def delete(self, event_id: str, signup_id: str) -> bool:

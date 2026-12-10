@@ -48,9 +48,9 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 
 ### Flow D: Sign up to a clean-up
 1. On an event page, a "Sign up" panel shows how many people are going
-2. A guest enters their name and email; someone signed in just presses a button (their name and email come from their account)
-3. They see "You're signed up — we'll email you if anything changes and on the morning of the clean-up"
-4. Signing up again with the same email changes nothing: there is one sign-up per person per event
+2. A guest enters their name and email; someone signed in just presses a button (their name and email come from their account, whose email Cognito has verified)
+3. A signed-in user sees "You're signed up". A guest sees "Check your email": they're sent **one** email asking them to confirm, and are only signed up, counted and emailed once they click the link (`/confirm?token=...`). Then it's "you're going: we'll email you if anything changes and on the morning of the clean-up". This stops anyone using the form to make the app email a stranger.
+4. The answer to a guest never depends on whether that email had already signed up (so nobody can discover who is going). Signing up again with the same email never makes a second sign-up; while unconfirmed it re-sends the confirmation at most once every 10 minutes, and unconfirmed sign-ups expire after 7 days.
 5. Every email has an unsubscribe link, which cancels that sign-up without needing an account
 6. `/my` lists the clean-ups you've organised and signed up to
 
@@ -60,7 +60,7 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 |---|---|
 | **Guest** (not signed in) | Browse events, see attendee counts, sign up with a name and email, unsubscribe from an email link |
 | **Signed-in user** | Everything a guest can, plus post clean-ups, sign up in one click, and see their own sign-ups |
-| **Organiser** (the account that posted an event) | Edit that event's details and cancel it (but not mark it completed or reopen it) |
+| **Organiser** (the account that posted an event) | Edit that event's details and cancel it, while it is still upcoming (not mark it completed or reopen it) |
 | **Moderator** (member of the `moderators` group in Cognito) | Edit any event's details, set any status, delete any event, and use `/admin` |
 
 Events created before accounts existed have no organiser, so only moderators can edit them.
@@ -69,13 +69,14 @@ The API answers **401** when you need to sign in (no token, or an invalid or exp
 
 ### Notifications
 
-People who've signed up get emails (plain text plus simple HTML, with the event title, when, meeting point, a link to the event and an unsubscribe link):
+People who've signed up (and confirmed) get emails (plain text plus simple HTML, with the event title, when, meeting point, a link to the event and an unsubscribe link):
 
+0. **Confirm you're coming** — sent once to a guest when they sign up (see Flow D). Unconfirmed sign-ups get nothing else.
 1. **Event updated** — when an upcoming event's title, description, location or date & time change, or when it's reopened. One email per attendee listing what changed, old → new.
 2. **Event cancelled** — when an upcoming event is cancelled, or deleted by a moderator (their sign-ups are then removed).
-3. **Happening today** — every morning at 07:00 (Europe/London), to everyone signed up to an upcoming event that is on that day. Each sign-up is only reminded once per day, so a retry never sends it twice.
+3. **Happening today** — every morning at 07:00 (Europe/London), to everyone confirmed on an upcoming event that is on that day and hasn't started yet. Each reminder is claimed with a conditional write before it is sent, so a retry or overlapping run never sends it twice; if the send fails the claim is released so the next run can try again.
 
-Marking an event completed doesn't send anything. A failure to deliver one email never blocks the change that triggered it. In mock and local development the emails are logged or caught by Mailpit instead of being sent.
+Marking an event completed doesn't send anything. A failure to deliver one email never blocks the change that triggered it, and emails to a crowd go out a few at a time (at most 8 in parallel). Deleting an event removes it and its sign-ups first, then emails the attendees. In mock and local development the emails are logged or caught by Mailpit instead of being sent.
 
 ## 4. Data model (DynamoDB)
 
@@ -98,13 +99,16 @@ DynamoDB is NoSQL, so there's no schema to enforce — but the app should always
 | Attribute | Type | Notes |
 |---|---|---|
 | `event_id` | String (UUID) | **Partition key** — one query lists an event's sign-ups |
-| `signup_id` | String (UUID) | **Sort key** |
+| `signup_id` | String | **Sort key**: a hash of `event_id` + the lower-cased email, so there is exactly one possible sign-up per person per event and a conditional write stops duplicates |
 | `name` | String | |
 | `email` | String | lower-cased; one sign-up per (`event_id`, `email`) |
 | `user_id` | String | the Cognito user id, if they were signed in; missing for guests |
 | `created_at` | String (ISO 8601) | |
 | `unsubscribe_token` | String | random and secret; the key to the unsubscribe link in each email. Never returned by the API |
-| `reminded_on` | String (date) | the day the "happening today" email last went out, so it isn't sent twice |
+| `reminded_on` | String (date) | the day the "happening today" email was claimed, so it isn't sent twice |
+| `confirmed` | Boolean | guests start `false` and become `true` when they click the link in the confirmation email; signed-in users are `true` straight away |
+| `expires_at` | Number (Unix time) | set on unconfirmed sign-ups, 7 days ahead, and removed on confirmation. It is the table's **TTL** attribute, so DynamoDB deletes lapsed ones (lazily, so the API also ignores them) |
+| `confirmation_sent_at` | String (ISO 8601) | when the confirmation email last went out, to limit re-sends |
 
 Two global secondary indexes (GSIs), both on-demand: `by_email` (partition key `email`) finds one person's sign-ups and spots duplicates, and `by_token` (partition key `unsubscribe_token`) looks up an unsubscribe link. Both are good small lessons in modelling for the questions you ask, not just the data you store.
 
@@ -120,18 +124,19 @@ All bodies are JSON. Send `Authorization: Bearer <Cognito ID token>` where an ac
 | `POST /events` | signed in | Post a clean-up; you become the organiser |
 | `PATCH /events/{id}` | organiser or moderator | Send **either** `{status}` **or** any of `title`, `description`, `location`, `date_time` (not both). Organisers can only set status to `cancelled` |
 | `DELETE /events/{id}` | moderator | Delete |
-| `POST /events/{id}/signups` | anyone | Sign up. Guests send `{name, email}`; signed-in users can send nothing |
-| `GET /events/{id}/signups/count` | anyone | `{count}` |
+| `POST /events/{id}/signups` | anyone | Sign up. Guests send `{name, email}` and always get `{"status": "check_your_email"}`; signed-in users can send nothing and get their own sign-up back |
+| `POST /signups/confirm` | anyone with the token | `{token}` from the confirmation email confirms a guest sign-up |
+| `GET /events/{id}/signups/count` | anyone | `{count}` of confirmed sign-ups |
 | `POST /unsubscribe` | anyone with the token | `{token}` cancels that sign-up |
 | `GET /me` | signed in | Who you are, and whether you're a moderator |
 | `GET /me/events` | signed in | The clean-ups you organised, soonest first |
-| `GET /me/signups` | signed in | The clean-ups you've signed up to |
+| `GET /me/signups` | signed in | The clean-ups you've confirmed you're going to |
 
 Errors keep one shape: `404 {"detail": "Event not found"}`, `422` with a list of field errors, `401` (with `WWW-Authenticate: Bearer`) and `403`.
 
 ### Accounts
 
-Accounts are [Amazon Cognito](https://aws.amazon.com/cognito/): a user pool with email + password sign-up and Google as a federated identity provider, using Cognito's managed login page and the OAuth2 authorization code flow with PKCE. The backend verifies the ID token (signature against the pool's public keys, issuer, audience, expiry) on each request; there are no sessions to store. Local development swaps in fake `dev:` tokens (see the backend README), which the backend refuses to accept when running against real AWS.
+Accounts are [Amazon Cognito](https://aws.amazon.com/cognito/): a user pool with email + password sign-up and Google as a federated identity provider, using Cognito's managed login page and the OAuth2 authorization code flow with PKCE. The backend verifies the ID token (signature against the pool's public keys, issuer, audience, expiry, and that the email is verified) on each request; there are no sessions to store. Local development swaps in fake `dev:` tokens (see the backend README), which the backend refuses to accept when running against real AWS.
 
 **Access pattern to keep in mind:** since this is NoSQL, "list all events" means scanning the whole table — fine at this scale (a few hundred/thousand rows), but worth explicitly noting as a NoSQL modelling lesson: in a bigger system you'd add a secondary index (e.g. on `status` or `date_time`) rather than scanning. Not needed for v1.
 

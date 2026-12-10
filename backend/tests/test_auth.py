@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt import PyJWKClient
 from jwt.algorithms import RSAAlgorithm
 
-from app.domain import NotAuthenticated, Principal
+from app.domain import AuthUnavailable, NotAuthenticated, Principal
 from app.infrastructure.auth import CognitoTokenVerifier, DevTokenVerifier
 
 REGION = "eu-west-2"
@@ -37,8 +37,8 @@ def jwks_for(*keys_by_kid: tuple[str, rsa.RSAPrivateKey]) -> dict:
 class LocalJwks(PyJWKClient):
     """Serves a JWKS from memory instead of fetching it over HTTP."""
 
-    def __init__(self, jwks: dict) -> None:
-        super().__init__("https://not-fetched.invalid/jwks.json")
+    def __init__(self, jwks: dict, **kwargs) -> None:
+        super().__init__("https://not-fetched.invalid/jwks.json", **kwargs)
         self.jwks = jwks
         self.fetches = 0
 
@@ -55,6 +55,7 @@ def claims(**overrides) -> dict:
         "aud": CLIENT_ID,
         "token_use": "id",
         "email": "Olivia@example.org",
+        "email_verified": True,
         "name": "Olivia Organiser",
         "iat": now,
         "exp": now + 3600,
@@ -104,7 +105,7 @@ def test_the_name_falls_back_to_the_start_of_the_email(verifier):
 @pytest.mark.parametrize(
     "payload",
     [
-        claims(exp=int(time.time()) - 10),
+        claims(exp=int(time.time()) - 300),
         claims(iss="https://cognito-idp.eu-west-2.amazonaws.com/eu-west-2_Other"),
         claims(aud="someone-elses-client"),
         claims(aud=None),
@@ -161,13 +162,51 @@ def test_keys_are_cached_between_requests(verifier, jwks_client):
     assert jwks_client.fetches == 1
 
 
-def test_an_unreachable_jwks_is_a_401_not_a_crash():
+def test_an_unverified_email_is_rejected(verifier):
+    for value in (False, None, "false"):
+        with pytest.raises(NotAuthenticated):
+            verifier.verify(token(claims(email_verified=value)))
+    assert verifier.verify(token(claims(email_verified="true"))).email == "Olivia@example.org"
+
+
+def test_a_string_in_place_of_the_groups_list_is_not_a_moderator(verifier):
+    # "moderators" in "not-moderators" is True for a string, which must not count.
+    payload = claims(**{"cognito:groups": "not-moderators"})
+    assert verifier.verify(token(payload)).is_moderator is False
+
+
+def test_small_clock_differences_are_tolerated_but_not_large_ones(verifier):
+    now = int(time.time())
+    assert verifier.verify(token(claims(exp=now - 30))).user_id == "abc-123"
+    with pytest.raises(NotAuthenticated):
+        verifier.verify(token(claims(exp=now - 300)))
+    assert verifier.verify(token(claims(iat=now + 30, nbf=now + 30))).user_id == "abc-123"
+
+
+def test_a_rotated_key_is_picked_up_without_waiting_for_the_cache_to_expire():
+    client = LocalJwks(jwks_for(("old", KEY)), cooldown_duration=0)
+    verifier = CognitoTokenVerifier(REGION, POOL, CLIENT_ID, jwk_client=client)
+    assert verifier.verify(token(kid="old"))
+    client.jwks = jwks_for(("new", OTHER_KEY))
+    assert verifier.verify(token(key=OTHER_KEY, kid="new")).user_id == "abc-123"
+    with pytest.raises(NotAuthenticated):  # the withdrawn key is no longer trusted
+        verifier.verify(token(kid="old"))
+
+
+def test_the_default_key_cache_expires_and_does_not_pin_keys_forever():
+    client = CognitoTokenVerifier(REGION, POOL, CLIENT_ID)._jwk_client
+    assert client.jwk_set_cache.lifespan == 3600
+    # Per-key caching has no expiry, so it stays off (the attribute would be an lru_cache).
+    assert not hasattr(client.get_signing_key, "cache_info")
+
+
+def test_an_unreachable_jwks_is_a_503_not_a_sign_out():
     class Broken(LocalJwks):
         def fetch_data(self):
             raise jwt.PyJWKClientConnectionError("no network")
 
     verifier = CognitoTokenVerifier(REGION, POOL, CLIENT_ID, jwk_client=Broken({}))
-    with pytest.raises(NotAuthenticated):
+    with pytest.raises(AuthUnavailable):
         verifier.verify(token())
 
 
@@ -204,6 +243,28 @@ def test_the_api_accepts_a_cognito_token_end_to_end(
     assert (
         client.get("/me", headers={"Authorization": "Bearer dev:u:a@b.co:Name"}).status_code == 401
     )
+
+
+def test_the_api_answers_503_when_the_keys_cant_be_fetched(container):
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings
+    from app.main import create_app
+
+    class Broken(LocalJwks):
+        def fetch_data(self):
+            raise jwt.PyJWKClientConnectionError("no network")
+
+    verifier = CognitoTokenVerifier(REGION, POOL, CLIENT_ID, jwk_client=Broken({}))
+    client = TestClient(
+        create_app(
+            Settings(repository_backend="memory"), replace(container, token_verifier=verifier)
+        )
+    )
+    response = client.get("/me", headers={"Authorization": f"Bearer {token()}"})
+    assert response.status_code == 503
 
 
 @pytest.mark.parametrize(

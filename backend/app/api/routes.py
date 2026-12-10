@@ -15,8 +15,9 @@ from app.api.schemas import (
     SignupCount,
     SignupCreate,
     SignupOut,
+    SignupPending,
+    TokenRequest,
     UnsubscribeOut,
-    UnsubscribeRequest,
 )
 from app.application.use_cases import EventChanges, NewEvent, NewSignup
 
@@ -80,17 +81,23 @@ def delete_event(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/events/{event_id}/signups", response_model=SignupOut, tags=["sign-ups"])
+@router.post(
+    "/events/{event_id}/signups", response_model=SignupOut | SignupPending, tags=["sign-ups"]
+)
 def sign_up(
     event_id: EventId,
     container: ContainerDep,
     principal: OptionalPrincipal,
     body: SignupCreate | None = None,
-) -> SignupOut:
-    """Say you're coming. Guests send a name and email; signed-in users can send nothing.
-    Signing up again with the same email returns the existing sign-up."""
+) -> SignupOut | SignupPending:
+    """Say you're coming.
+
+    Guests send a name and email and always get `{"status": "check_your_email"}`: they're sent a
+    link to confirm, and the response never says whether that address had already signed up.
+    Signed-in users can send nothing and get their own sign-up back, already confirmed."""
     new = NewSignup(**body.model_dump()) if body else NewSignup()
-    return SignupOut.from_domain(container.sign_up.execute(event_id, new, principal))
+    signup = container.sign_up.execute(event_id, new, principal)
+    return SignupOut.from_domain(signup) if principal else SignupPending()
 
 
 @router.get("/events/{event_id}/signups/count", response_model=SignupCount, tags=["sign-ups"])
@@ -98,8 +105,15 @@ def count_signups(event_id: EventId, container: ContainerDep) -> SignupCount:
     return SignupCount(count=container.count_signups.execute(event_id))
 
 
+@router.post("/signups/confirm", response_model=UnsubscribeOut, tags=["sign-ups"])
+def confirm_signup(body: TokenRequest, container: ContainerDep) -> UnsubscribeOut:
+    """Confirm a guest sign-up using the token from the link in the confirmation email."""
+    signup, event = container.confirm_signup.execute(body.token)
+    return UnsubscribeOut(event_id=signup.event_id, event_title=event.title if event else None)
+
+
 @router.post("/unsubscribe", response_model=UnsubscribeOut, tags=["sign-ups"])
-def unsubscribe(body: UnsubscribeRequest, container: ContainerDep) -> UnsubscribeOut:
+def unsubscribe(body: TokenRequest, container: ContainerDep) -> UnsubscribeOut:
     """Cancel one sign-up using the token from the link in an email."""
     signup, event = container.unsubscribe.execute(body.token)
     return UnsubscribeOut(event_id=signup.event_id, event_title=event.title if event else None)

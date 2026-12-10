@@ -1,5 +1,7 @@
 """Request and response bodies. The JSON contract stays snake_case."""
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.application.permissions import can_edit_details
@@ -89,6 +91,13 @@ class SignupOut(BaseModel):
         )
 
 
+class SignupPending(BaseModel):
+    """What every guest gets back, whether the sign-up is new, repeated or already confirmed,
+    so the API never reveals who has signed up. The details go to their inbox."""
+
+    status: Literal["check_your_email"] = "check_your_email"
+
+
 class MySignupOut(SignupOut):
     event: EventOut
 
@@ -104,7 +113,7 @@ class MeOut(BaseModel):
     is_moderator: bool
 
 
-class UnsubscribeRequest(BaseModel):
+class TokenRequest(BaseModel):
     token: str = Field(max_length=200)
 
 

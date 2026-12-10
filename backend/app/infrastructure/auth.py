@@ -5,11 +5,13 @@ import logging
 import jwt
 from jwt import PyJWKClient
 
-from app.domain import NotAuthenticated, Principal
+from app.domain import AuthUnavailable, NotAuthenticated, Principal
 
 logger = logging.getLogger(__name__)
 
 MODERATORS_GROUP = "moderators"
+JWKS_CACHE_SECONDS = 3600
+CLOCK_SKEW_SECONDS = 60
 
 
 class CognitoTokenVerifier:
@@ -25,9 +27,13 @@ class CognitoTokenVerifier:
     ) -> None:
         self._issuer = f"https://cognito-idp.{region}.amazonaws.com/{user_pool_id}"
         self._app_client_id = app_client_id
-        # PyJWKClient caches the downloaded keys, so most requests make no network call.
+        # The downloaded key set is cached for an hour, so most requests make no network call;
+        # an unknown key id (after a key rotation) triggers a refresh, rate-limited by PyJWT.
+        # The per-key cache stays off: it has no expiry, so a withdrawn key would stay trusted.
         self._jwk_client = jwk_client or PyJWKClient(
-            f"{self._issuer}/.well-known/jwks.json", cache_keys=True
+            f"{self._issuer}/.well-known/jwks.json",
+            cache_keys=False,
+            lifespan=JWKS_CACHE_SECONDS,
         )
 
     def verify(self, token: str) -> Principal:
@@ -39,16 +45,26 @@ class CognitoTokenVerifier:
                 algorithms=["RS256"],
                 audience=self._app_client_id,
                 issuer=self._issuer,
+                leeway=CLOCK_SKEW_SECONDS,
                 options={"require": ["exp", "iss", "aud", "sub"]},
             )
+        except jwt.PyJWKClientConnectionError:
+            # Our problem, not the user's: don't tell the client to sign in again.
+            logger.error("Couldn't fetch Cognito's signing keys", exc_info=True)
+            raise AuthUnavailable("Couldn't fetch signing keys") from None
         except jwt.PyJWTError as error:
             logger.info("Rejected token: %s", error)
             raise NotAuthenticated("Invalid token") from None
         if claims.get("token_use") != "id":
             raise NotAuthenticated("Not an ID token")
+        # /me/signups and sign-ups match on email, so only a verified address may be used.
+        if claims.get("email_verified") not in (True, "true"):
+            raise NotAuthenticated("Email address isn't verified")
         email = str(claims.get("email", ""))
         name = str(claims.get("name") or email.split("@")[0] or "Someone")
-        groups = claims.get("cognito:groups") or []
+        groups = claims.get("cognito:groups")
+        if not isinstance(groups, list):  # a bare string would substring-match
+            groups = []
         return Principal(
             user_id=str(claims["sub"]),
             email=email,

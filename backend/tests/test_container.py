@@ -110,3 +110,27 @@ def test_notifier_choice_follows_settings():
     assert isinstance(smtp, SmtpNotifier)
     with pytest.raises(ValueError, match="SMTP_HOST"):
         build_notifier(settings(notifier="smtp"))
+
+
+@pytest.mark.parametrize("variable", ["AWS_LAMBDA_FUNCTION_NAME", "AWS_EXECUTION_ENV"])
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"repository_backend": "memory"},
+        {"repository_backend": "dynamodb", "dynamodb_endpoint": "http://localhost:8001"},
+    ],
+)
+def test_dev_auth_refuses_to_start_on_lambda_whatever_the_other_settings(
+    monkeypatch, variable, overrides
+):
+    monkeypatch.setenv(variable, "something")
+    with pytest.raises(UnsafeConfiguration, match="Lambda"):
+        build_token_verifier(settings(auth_mode="dev", **overrides))
+    with pytest.raises(UnsafeConfiguration):
+        create_app(settings(auth_mode="dev", **overrides))
+
+
+def test_cognito_mode_is_unaffected_by_running_on_lambda(monkeypatch):
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "lets-clean-brum-dev-api")
+    configured = settings(cognito_user_pool_id="eu-west-2_abc", cognito_app_client_id="client")
+    assert isinstance(build_token_verifier(configured), CognitoTokenVerifier)

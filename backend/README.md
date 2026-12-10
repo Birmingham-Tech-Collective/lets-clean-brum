@@ -38,6 +38,7 @@ app/
 
 - **Auth:** `Authorization: Bearer <ID token>`. `CognitoTokenVerifier` checks the RS256 signature against the pool's JWKS (cached), plus issuer, audience (the app client), `token_use=id` and expiry; membership of the `moderators` group makes a moderator. `AUTH_MODE=dev` accepts `dev:<user_id>:<email>:<name>[:moderator]` instead, and the app refuses to start with it when `REPOSITORY_BACKEND=dynamodb` and no `DYNAMODB_ENDPOINT` is set (i.e. in AWS).
 - **Permissions** live in `app/application/permissions.py` and the use cases: 401 means "sign in", 403 means "not allowed".
+- **Guest sign-ups** are double opt-in: `POST /events/{id}/signups` always answers `{"status": "check_your_email"}` for a guest and emails a `/confirm?token=` link; only confirmed sign-ups are counted and emailed. Unconfirmed ones carry an `expires_at` (7 days), which is the Signups table's DynamoDB TTL attribute.
 - **Emails** are composed in `app/application/notifications.py` and sent through the `Notifier` port.
 - **Reminders:** `lambda_handler.reminders_handler` runs `SendTodayReminders`. It is a second Lambda function with the same code, started each morning at 07:00 (Europe/London) by a schedule.
 
