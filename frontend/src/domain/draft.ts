@@ -13,11 +13,16 @@ const storage = (): DraftStorage | null => {
   }
 }
 
-export function loadDraft(): OrganiseValues | null {
+/**
+ * The saved form, if there is one. A draft started from a report only comes back for that same
+ * report (and one started from scratch only for the plain form), so they don't get mixed up.
+ */
+export function loadDraft(reportId: string | null = null): OrganiseValues | null {
   try {
     const parsed: unknown = JSON.parse(storage()?.getItem(DRAFT_KEY) ?? 'null')
     if (typeof parsed !== 'object' || parsed === null) return null
     const record = parsed as Record<string, unknown>
+    if ((typeof record.report_id === 'string' ? record.report_id : null) !== reportId) return null
     const values = { ...EMPTY_VALUES }
     for (const field of Object.keys(EMPTY_VALUES) as (keyof OrganiseValues)[]) {
       if (typeof record[field] === 'string') values[field] = record[field]
@@ -28,10 +33,11 @@ export function loadDraft(): OrganiseValues | null {
   }
 }
 
-export function saveDraft(values: OrganiseValues) {
+export function saveDraft(values: OrganiseValues, reportId: string | null = null) {
   try {
-    if (Object.values(values).some(Boolean)) storage()?.setItem(DRAFT_KEY, JSON.stringify(values))
-    else storage()?.removeItem(DRAFT_KEY)
+    if (Object.values(values).some(Boolean)) {
+      storage()?.setItem(DRAFT_KEY, JSON.stringify(reportId ? { ...values, report_id: reportId } : values))
+    } else storage()?.removeItem(DRAFT_KEY)
   } catch {
     // Storage full or blocked: the draft just won't survive leaving the page.
   }

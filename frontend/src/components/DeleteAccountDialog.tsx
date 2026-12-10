@@ -4,6 +4,8 @@ import { ApiError, isUnauthorised } from '../api'
 import { useAuthClient } from '../hooks/useAuth'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { ACCOUNT_DELETED_PATH, flagAccountDeleted } from '../domain/accountNotice'
+import { clearDraft } from '../domain/draft'
+import { clearReportDraft } from '../domain/reportDraft'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Field } from './Field'
 
@@ -53,6 +55,8 @@ export function DeleteAccountDialog({ returnFocusTo, onCancel }: Props) {
       )
       return
     }
+    clearDraft()
+    clearReportDraft()
     // The account is gone. Forget the session here; Cognito's own session ends too.
     if (auth.kind === 'cognito') {
       // signOut leaves the site for Cognito's logout page, which can only return to the plain

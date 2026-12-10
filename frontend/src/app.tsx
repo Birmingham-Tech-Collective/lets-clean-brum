@@ -19,6 +19,11 @@ import { AdminPage } from './pages/AdminPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { OrganisePage } from './pages/OrganisePage'
 import { PrivacyPage } from './pages/PrivacyPage'
+import { NewReportPage } from './pages/NewReportPage'
+import { ReportDetailPage } from './pages/ReportDetailPage'
+import { ReportsPage } from './pages/ReportsPage'
+import { ResizerContext } from './hooks/useResizer'
+import { type ImageResizer, resizeImage } from './images/resizeImage'
 
 /** Last line of defence: a broken page shows a message instead of a blank screen. */
 class ErrorBoundary extends Component<{ children: ComponentChildren }, { failed: boolean }> {
@@ -74,6 +79,9 @@ function Routes() {
       <Route path="/events/:id" component={EventDetailPage} />
       <Route path="/events/:id/edit" component={EditEventPage} />
       <Route path="/organise" component={OrganisePage} />
+      <Route path="/reports" component={ReportsPage} />
+      <Route path="/reports/new" component={NewReportPage} />
+      <Route path="/reports/:id" component={ReportDetailPage} />
       <Route path="/admin" component={AdminPage} />
       <Route path="/my" component={MyPage} />
       <Route path="/privacy" component={PrivacyPage} />
@@ -90,19 +98,23 @@ interface AppProps {
   api: EventsApi
   auth: AuthClient
   clock?: () => Date
+  /** How photos are shrunk before upload: the browser's, unless a test supplies a stand-in. */
+  resizer?: ImageResizer
 }
 
-export function App({ api, auth, clock = () => new Date() }: AppProps) {
+export function App({ api, auth, clock = () => new Date(), resizer }: AppProps) {
   return (
     <ErrorBoundary>
     <AuthContext.Provider value={auth}>
     <ApiContext.Provider value={api}>
       <ClockContext.Provider value={clock}>
+      <ResizerContext.Provider value={resizer ?? resizeImage}>
         <LocationProvider>
           <Layout>
             <Routes />
           </Layout>
         </LocationProvider>
+      </ResizerContext.Provider>
       </ClockContext.Provider>
     </ApiContext.Provider>
     </AuthContext.Provider>

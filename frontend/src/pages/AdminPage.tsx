@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { ApiError } from '../api/EventsApi'
 import { hasOutbox } from '../api/InMemoryEventsApi'
+import { AdminReports } from '../components/AdminReports'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { MockOutbox } from '../components/MockOutbox'
 import { StatusPill } from '../components/StatusPill'
@@ -369,6 +370,8 @@ function Moderation() {
           )}
         </>
       )}
+
+      <AdminReports />
 
       {hasOutbox(api) && <MockOutbox api={api} />}
 

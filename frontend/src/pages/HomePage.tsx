@@ -37,7 +37,7 @@ export function HomePage() {
         <h1 class="hero__title">An hour, a bin bag, and your neighbours.</h1>
         <p class="hero__lead">
           Find a clean-up near you and just turn up on the day. Running one yourself? Post it in under a minute with a
-          free account.
+          free account. Spotted litter that needs clearing? Report it with a photo so someone can organise a clean-up.
         </p>
         <div class="hero__actions">
           <a class="button button--primary hero__organise" href="/organise">
@@ -45,6 +45,9 @@ export function HomePage() {
           </a>
           <a class="button button--secondary hero__browse" href="/events">
             Browse all clean-ups
+          </a>
+          <a class="button button--secondary hero__report" href="/reports/new">
+            Report litter
           </a>
         </div>
       </section>

@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { needsAccount } from '../auth/AuthClient'
 import { useAuthClient, useUser } from '../hooks/useAuth'
+import { clearDraft } from '../domain/draft'
+import { clearReportDraft } from '../domain/reportDraft'
 import { signInPath } from '../hooks/useRequireSignIn'
 
 /** "Sign in" for guests; for people signed in, their name with a small menu. */
@@ -44,6 +46,9 @@ export function AccountMenu() {
 
   async function signOut() {
     setOpen(false)
+    // Whatever was half-typed must not greet the next person on a shared computer.
+    clearDraft()
+    clearReportDraft()
     // Leave a page that needs an account first, or it would bounce the person to the sign-in page.
     if (needsAccount(url)) route('/', true)
     await auth.signOut()

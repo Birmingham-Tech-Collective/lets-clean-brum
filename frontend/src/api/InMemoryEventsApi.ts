@@ -17,8 +17,30 @@ import type {
 } from '../domain/account'
 import { isBefore, localNow, parseLocal, toIso, whenShort } from '../domain/dates'
 import { type CleanUpEvent, type EventStatus, MAX_LENGTHS, type NewEvent, STATUSES } from '../domain/event'
+import {
+  MAX_PHOTO_BYTES,
+  MAX_REPORT_PHOTOS,
+  REPORT_MAX_LENGTHS,
+  type NewReport,
+  type Report,
+  type ReportChanges,
+  type ReportPhoto,
+  type ReportStatus,
+  type UploadedPhoto,
+} from '../domain/report'
 import type { EventsApi } from './EventsApi'
 import { ApiError, ValidationError } from './EventsApi'
+
+/** A report as stored: the backend keeps who posted it, and works out the `can_*` flags per request. */
+export type StoredReport = Omit<Report, 'can_edit' | 'can_delete' | 'can_moderate' | 'event' | 'reporter_name'> & {
+  reporter_id: string | null
+  reporter_name: string | null
+}
+
+/** The same daily limits as the backend (per account, per UTC day). */
+export const PHOTO_UPLOADS_PER_DAY = 20
+export const REPORTS_PER_DAY = 10
+const PICTURE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 /** An event as stored: the backend keeps who organised it, and works out `can_edit` per request. */
 export type StoredEvent = Omit<CleanUpEvent, 'can_edit' | 'can_view_attendees' | 'organiser_name'> & {
@@ -45,6 +67,8 @@ export interface InMemoryOptions {
   currentUser?: () => AuthUser | null
   /** Sign-ups to start with (ignored if saved ones are found in `storage`). */
   signups?: StoredSignup[]
+  /** Reports to start with (ignored if saved ones are found in `storage`). */
+  reports?: StoredReport[]
   /** Where links in mock emails point, e.g. https://site.example. Defaults to this page's origin. */
   siteUrl?: string
   /** Where to keep things between page loads (mock mode uses sessionStorage). Omit for memory only. */
@@ -74,6 +98,17 @@ function isSignup(value: unknown): value is StoredSignup {
   return ['signup_id', 'event_id', 'name', 'email', 'created_at', 'unsubscribe_token'].every((f) => typeof r[f] === 'string') && typeof r.confirmed === 'boolean'
 }
 
+function isReport(value: unknown): value is StoredReport {
+  if (typeof value !== 'object' || value === null) return false
+  const r = value as Record<string, unknown>
+  return (
+    ['report_id', 'title', 'description', 'location', 'created_at'].every((f) => typeof r[f] === 'string') &&
+    ['open', 'planned', 'cleaned'].includes(r.status as string) &&
+    typeof r.hidden === 'boolean' &&
+    Array.isArray(r.photos)
+  )
+}
+
 function isEmail(value: unknown): value is MockEmail {
   if (typeof value !== 'object' || value === null) return false
   const r = value as Record<string, unknown>
@@ -85,6 +120,10 @@ const unauthorised = () => new ApiError('Sign in to do this', 401)
 export class InMemoryEventsApi implements EventsApi {
   protected events = new Map<string, StoredEvent>()
   private signups = new Map<string, StoredSignup>()
+  private reports = new Map<string, StoredReport>()
+  /** Uploaded but not yet used in a report: photo id to who uploaded it and where it can be seen. */
+  private staged = new Map<string, { owner: string; url: string }>()
+  private quotas = new Map<string, number>()
   private sent: MockEmail[] = []
   protected readonly now: () => Date
   private readonly delayMs: number
@@ -102,6 +141,9 @@ export class InMemoryEventsApi implements EventsApi {
     for (const event of this.restore(this.storageKey, isEvent) ?? seed) this.events.set(event.event_id, { ...event })
     for (const signup of this.restore(`${this.storageKey}:signups`, isSignup) ?? options.signups ?? []) {
       this.signups.set(signup.signup_id, { ...signup })
+    }
+    for (const report of this.restore(`${this.storageKey}:reports`, isReport) ?? options.reports ?? []) {
+      this.reports.set(report.report_id, { ...report })
     }
     this.sent = this.restore(`${this.storageKey}:outbox`, isEmail) ?? []
     this.now = options.now ?? (() => new Date())
@@ -130,6 +172,10 @@ export class InMemoryEventsApi implements EventsApi {
     const user = this.currentUser()
     if (!user) throw unauthorised()
     const fields = this.checkDetails(input, null)
+    const report = input.report_id ? this.reports.get(input.report_id) : undefined
+    if (input.report_id && (!report || report.hidden || report.status !== 'open')) {
+      fields.report_id = 'That report is not open for a clean-up'
+    }
     if (Object.keys(fields).length > 0) throw new ValidationError(fields)
 
     const event: StoredEvent = {
@@ -142,8 +188,10 @@ export class InMemoryEventsApi implements EventsApi {
       created_at: this.stamp(),
       organiser_id: user.user_id,
       organiser_name: user.name,
+      ...(report ? { report_id: report.report_id } : {}),
     }
     this.events.set(event.event_id, event)
+    if (report) this.reports.set(report.report_id, { ...report, status: 'planned', event_id: event.event_id })
     this.persist()
     return this.view(event)
   }
@@ -194,6 +242,7 @@ export class InMemoryEventsApi implements EventsApi {
 
     const updated = { ...event, status }
     this.events.set(eventId, updated)
+    this.followEvent(updated)
     if (status === 'cancelled') this.emailAttendees(updated, 'cancelled')
     else if (status === 'upcoming') this.emailAttendees(updated, 'updated', [['Status', event.status, status]])
     this.persist()
@@ -209,6 +258,7 @@ export class InMemoryEventsApi implements EventsApi {
     if (!event) throw new ApiError('Event not found', 404)
     const attendees = this.confirmedFor(eventId)
     this.events.delete(eventId)
+    this.followEvent({ ...event, status: 'cancelled' })
     for (const signup of this.signupsFor(eventId)) this.signups.delete(signup.signup_id)
     // Deleting an event is news too, but only to people who were going to turn up.
     if (event.status === 'upcoming') this.emailAttendees(event, 'cancelled', undefined, attendees)
@@ -358,11 +408,171 @@ export class InMemoryEventsApi implements EventsApi {
       if (event.status === 'upcoming') {
         current = { ...event, status: 'cancelled' }
         this.events.set(event.event_id, current)
+        this.followEvent(current)
         this.emailAttendees(current, 'cancelled', [], undefined, 'the organiser closed their account')
       }
       this.events.set(event.event_id, { ...current, organiser_id: null, organiser_name: null })
     }
+    // Their reports (and photos) stay, but lose their name.
+    for (const report of [...this.reports.values()]) {
+      if (report.reporter_id === user.user_id) {
+        this.reports.set(report.report_id, { ...report, reporter_id: null, reporter_name: null })
+      }
+    }
     this.persist()
+  }
+
+  // ---- reports ----
+
+  async listReports(options: { includeHidden?: boolean } = {}): Promise<Report[]> {
+    await this.pause()
+    const user = this.currentUser()
+    if (options.includeHidden) {
+      if (!user) throw unauthorised()
+      if (!user.is_moderator) throw new ApiError('Only moderators can see hidden reports', 403)
+    }
+    return this.newestFirst([...this.reports.values()])
+      .filter((r) => options.includeHidden || !r.hidden)
+      .map((r) => this.reportView(r))
+  }
+
+  async getReport(reportId: string): Promise<Report | null> {
+    await this.pause()
+    const report = this.reports.get(reportId)
+    return report && this.canSeeReport(report, this.currentUser()) ? this.reportView(report) : null
+  }
+
+  async uploadPhoto(photo: Blob, signal?: AbortSignal): Promise<UploadedPhoto> {
+    await this.pause()
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
+    const user = this.currentUser()
+    if (!user) throw unauthorised()
+    if (photo.size > MAX_PHOTO_BYTES) throw new ApiError('Pictures can be at most 4 MB', 413)
+    if (photo.size === 0) throw new ValidationError({ file: 'This field is required' })
+    // Counted before the picture is checked, like the backend: an unusable upload costs the same.
+    if (!this.consume(user, 'photos', PHOTO_UPLOADS_PER_DAY)) {
+      throw new ApiError(`You can upload ${PHOTO_UPLOADS_PER_DAY} pictures a day. Try again tomorrow.`, 429)
+    }
+    if (!PICTURE_TYPES.includes(photo.type)) {
+      throw new ValidationError({ file: 'That file is not a picture we can use: send a JPEG, PNG or WebP' })
+    }
+    const photoId = `photo-${this.newId()}`
+    this.staged.set(photoId, { owner: user.user_id, url: await blobToUrl(photo) })
+    return { photo_id: photoId }
+  }
+
+  async createReport(input: NewReport): Promise<Report> {
+    await this.pause()
+    const user = this.currentUser()
+    if (!user) throw unauthorised()
+    const fields = this.checkReport(input, ['title', 'description', 'location'])
+    const photoIds = [...new Set(input.photo_ids)]
+    if (photoIds.length > MAX_REPORT_PHOTOS) {
+      fields.photo_ids = `At most ${MAX_REPORT_PHOTOS} pictures per report`
+    } else if (photoIds.some((id) => this.staged.get(id)?.owner !== user.user_id)) {
+      fields.photo_ids = "A picture wasn't found: upload it again"
+    }
+    if (Object.keys(fields).length > 0) throw new ValidationError(fields)
+    if (!this.consume(user, 'reports', REPORTS_PER_DAY)) {
+      throw new ApiError(`You can post ${REPORTS_PER_DAY} reports a day. Try again tomorrow.`, 429)
+    }
+    const photos: ReportPhoto[] = photoIds.map((id) => ({ photo_id: id, url: this.staged.get(id)!.url }))
+    for (const id of photoIds) this.staged.delete(id)
+    const report: StoredReport = {
+      report_id: this.newId(),
+      title: input.title.trim(),
+      description: input.description.trim(),
+      location: input.location.trim(),
+      status: 'open',
+      hidden: false,
+      created_at: this.stamp(),
+      reporter_id: user.user_id,
+      reporter_name: user.name,
+      photos,
+      event_id: null,
+    }
+    this.reports.set(report.report_id, report)
+    this.persist()
+    return this.reportView(report)
+  }
+
+  async updateReport(reportId: string, changes: ReportChanges): Promise<Report> {
+    await this.pause()
+    const user = this.currentUser()
+    if (!user) throw unauthorised()
+    const report = this.reports.get(reportId)
+    if (!report || !this.canSeeReport(report, user)) throw new ApiError('Report not found', 404)
+    const touched = Object.keys(definedOnly(changes)) as (keyof ReportChanges)[]
+    if (touched.length === 0) throw new ValidationError({ report: 'Send at least one thing to change' })
+    const details = touched.filter((f) => f === 'title' || f === 'description' || f === 'location')
+    if (details.length > 0 && !this.canEditReport(report, user)) throw new ApiError("You can't edit this report", 403)
+    if (touched.some((f) => f === 'hidden' || f === 'status') && !user.is_moderator) {
+      throw new ApiError('Only moderators can hide a report or change its status', 403)
+    }
+    const fields = this.checkReport({ ...report, ...definedOnly(changes) }, details as ('title' | 'description' | 'location')[])
+    if ((changes.status as ReportStatus | undefined) === 'planned') {
+      fields.status = 'Must be open or cleaned: planned is set by organising'
+    }
+    if (Object.keys(fields).length > 0) throw new ValidationError(fields)
+
+    const next: StoredReport = { ...report }
+    for (const field of details) next[field as 'title' | 'description' | 'location'] = (changes[field as 'title'] as string).trim()
+    if (changes.hidden !== undefined) next.hidden = changes.hidden
+    if (changes.status !== undefined) {
+      next.status = changes.status
+      if (changes.status === 'open') {
+        // Forcing a report open lets go of its clean-up, which forgets the report.
+        const linked = report.event_id ? this.events.get(report.event_id) : undefined
+        if (linked) {
+          const { report_id: _dropped, ...rest } = linked
+          void _dropped
+          this.events.set(linked.event_id, rest)
+        }
+        next.event_id = null
+      }
+    }
+    this.reports.set(reportId, next)
+    this.persist()
+    return this.reportView(next)
+  }
+
+  async deleteReport(reportId: string): Promise<void> {
+    await this.pause()
+    const user = this.currentUser()
+    if (!user) throw unauthorised()
+    const report = this.reports.get(reportId)
+    if (!report || !this.canSeeReport(report, user)) throw new ApiError('Report not found', 404)
+    if (!this.canDeleteReport(report, user)) throw new ApiError("You can't delete this report", 403)
+    this.reports.delete(reportId)
+    for (const event of this.events.values()) {
+      if (event.report_id === reportId) {
+        const { report_id: _dropped, ...rest } = event
+        void _dropped
+        this.events.set(event.event_id, rest)
+      }
+    }
+    this.persist()
+  }
+
+  async deleteReportPhoto(reportId: string, photoId: string): Promise<void> {
+    await this.pause()
+    const user = this.currentUser()
+    if (!user) throw unauthorised()
+    const report = this.reports.get(reportId)
+    if (!report || !this.canSeeReport(report, user)) throw new ApiError('Report not found', 404)
+    if (!this.canDeleteReport(report, user)) throw new ApiError("You can't remove this picture", 403)
+    if (!report.photos.some((p) => p.photo_id === photoId)) throw new ApiError('Photo not found', 404)
+    this.reports.set(reportId, { ...report, photos: report.photos.filter((p) => p.photo_id !== photoId) })
+    this.persist()
+  }
+
+  async myReports(): Promise<Report[]> {
+    await this.pause()
+    const user = this.currentUser()
+    if (!user) throw unauthorised()
+    return this.newestFirst([...this.reports.values()])
+      .filter((r) => r.reporter_id === user.user_id)
+      .map((r) => this.reportView(r))
   }
 
   // ---- the demo outbox ----
@@ -384,8 +594,82 @@ export class InMemoryEventsApi implements EventsApi {
     void _organiserId
     return {
       ...rest,
-      organiser_name: event.organiser_name ?? null, can_edit: this.canEdit(event, this.currentUser()),
+      organiser_name: event.organiser_name ?? null,
+      ...(event.report_id ? { report_id: event.report_id } : {}),
+      can_edit: this.canEdit(event, this.currentUser()),
       can_view_attendees: this.canViewAttendees(event, this.currentUser()),
+    }
+  }
+
+  /** Newest first; reports made in the same second keep the order they were added in, latest first. */
+  private newestFirst(reports: StoredReport[]): StoredReport[] {
+    return reports.reverse().sort((a, b) => b.created_at.localeCompare(a.created_at))
+  }
+
+  private reportView(report: StoredReport): Report {
+    const user = this.currentUser()
+    const { reporter_id: _reporterId, ...rest } = report
+    void _reporterId
+    const event = report.event_id ? this.events.get(report.event_id) : undefined
+    return {
+      ...rest,
+      reporter_name: report.reporter_name ?? null,
+      event: event
+        ? { event_id: event.event_id, title: event.title, date_time: event.date_time, status: event.status }
+        : null,
+      can_edit: this.canEditReport(report, user),
+      can_delete: this.canDeleteReport(report, user),
+      can_moderate: user?.is_moderator ?? false,
+    }
+  }
+
+  private isReporter(report: StoredReport, user: AuthUser | null): boolean {
+    return user !== null && report.reporter_id != null && report.reporter_id === user.user_id
+  }
+
+  /** A hidden report is for moderators and the person who posted it. */
+  private canSeeReport(report: StoredReport, user: AuthUser | null): boolean {
+    return !report.hidden || (user !== null && (user.is_moderator || this.isReporter(report, user)))
+  }
+
+  private canEditReport(report: StoredReport, user: AuthUser | null): boolean {
+    return user !== null && (user.is_moderator || (this.isReporter(report, user) && report.status === 'open'))
+  }
+
+  private canDeleteReport(report: StoredReport, user: AuthUser | null): boolean {
+    return user !== null && (user.is_moderator || this.isReporter(report, user))
+  }
+
+  private checkReport(input: { title: string; description: string; location: string }, fieldsToCheck: ('title' | 'description' | 'location')[]) {
+    const fields: Record<string, string> = {}
+    for (const field of fieldsToCheck) {
+      const value = input[field].trim()
+      if (!value) fields[field] = 'This field is required'
+      else if (value.length > REPORT_MAX_LENGTHS[field]) fields[field] = `Must be ${REPORT_MAX_LENGTHS[field]} characters or fewer`
+    }
+    return fields
+  }
+
+  /** Uses one of today's allowance (UTC day) for `what`; false if it has run out. */
+  private consume(user: AuthUser, what: 'photos' | 'reports', limit: number): boolean {
+    const key = `${user.user_id}|${what}|${this.now().toISOString().slice(0, 10)}`
+    const used = this.quotas.get(key) ?? 0
+    if (used >= limit) return false
+    this.quotas.set(key, used + 1)
+    return true
+  }
+
+  /** Keeps the report a clean-up was organised for in step with what happens to the clean-up. */
+  private followEvent(event: StoredEvent) {
+    const report = event.report_id ? this.reports.get(event.report_id) : undefined
+    if (!report) return
+    if (event.status === 'completed') {
+      this.reports.set(report.report_id, { ...report, status: 'cleaned', event_id: event.event_id })
+    } else if (event.status === 'cancelled') {
+      if (report.event_id === event.event_id) this.reports.set(report.report_id, { ...report, status: 'open', event_id: null })
+    } else if (report.status === 'open' && !report.hidden && report.event_id == null) {
+      // A cancelled clean-up that is back on takes its report again, if nobody else has.
+      this.reports.set(report.report_id, { ...report, status: 'planned', event_id: event.event_id })
     }
   }
 
@@ -410,7 +694,7 @@ export class InMemoryEventsApi implements EventsApi {
    */
   private checkDetails(input: NewEvent, existing: StoredEvent | null, touched?: (keyof EventChanges)[]) {
     const fields: Record<string, string> = {}
-    const check = (f: keyof NewEvent) => !touched || touched.includes(f)
+    const check = (f: keyof EventChanges) => !touched || touched.includes(f)
     for (const field of ['title', 'description', 'location'] as const) {
       if (!check(field)) continue
       const value = input[field].trim()
@@ -531,18 +815,39 @@ export class InMemoryEventsApi implements EventsApi {
   }
 
   private persist() {
-    try {
-      this.storage?.setItem(this.storageKey, JSON.stringify([...this.events.values()]))
-      this.storage?.setItem(`${this.storageKey}:signups`, JSON.stringify([...this.signups.values()]))
-      this.storage?.setItem(`${this.storageKey}:outbox`, JSON.stringify(this.sent))
-    } catch {
-      // Storage full or blocked: carry on in memory.
+    // One key at a time: a full store must not stop the others from being saved.
+    const save = (key: string, value: unknown): boolean => {
+      try {
+        this.storage?.setItem(key, JSON.stringify(value))
+        return true
+      } catch {
+        return false // Storage full or blocked: carry on in memory.
+      }
+    }
+    save(this.storageKey, [...this.events.values()])
+    save(`${this.storageKey}:signups`, [...this.signups.values()])
+    save(`${this.storageKey}:outbox`, this.sent)
+    const reports = [...this.reports.values()]
+    // Pictures are what fills storage. If they don't fit, keep the reports without them (a
+    // reload shows the report with no photos) rather than losing everything.
+    if (!save(`${this.storageKey}:reports`, reports)) {
+      save(`${this.storageKey}:reports`, reports.map((r) => ({ ...r, photos: [] })))
     }
   }
 
   protected pause(): Promise<void> {
     return this.delayMs > 0 ? new Promise((r) => setTimeout(r, this.delayMs)) : Promise.resolve()
   }
+}
+
+/** A data: address, so a picture shown in mock mode survives a page reload (object URLs don't). */
+function blobToUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => resolve(URL.createObjectURL(blob))
+    reader.readAsDataURL(blob)
+  })
 }
 
 const MAX_LENGTHS_PERSON = { name: 100, email: 254 } as const
@@ -554,8 +859,8 @@ const whenLabel = (dateTime: string) => {
   return when ? whenShort(when) : dateTime
 }
 
-function definedOnly(changes: EventChanges): EventChanges {
-  return Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)) as EventChanges
+function definedOnly<T extends object>(changes: T): T {
+  return Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)) as T
 }
 
 /** The sign-up as the API returns it: never with the secret token. */
