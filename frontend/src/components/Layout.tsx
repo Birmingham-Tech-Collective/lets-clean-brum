@@ -41,7 +41,16 @@ export function Header() {
 export function Footer() {
   return (
     <footer class="site-footer">
-      <div class="site-footer__inner">Let's Clean Brum · a Birmingham Tech Collective project</div>
+      <div class="site-footer__inner">
+        <span>Let's Clean Brum</span>
+        <span aria-hidden="true">·</span>
+        <span>
+          Powered by the{' '}
+          <a class="site-footer__link" href="https://github.com/Birmingham-Tech-Collective" rel="noopener">
+            Birmingham Tech Collective
+          </a>
+        </span>
+      </div>
     </footer>
   )
 }
