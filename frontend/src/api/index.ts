@@ -1,20 +1,28 @@
+import type { AuthClient } from '../auth/AuthClient'
 import type { EventsApi } from './EventsApi'
 import { HttpEventsApi } from './HttpEventsApi'
 
 export type { EventsApi } from './EventsApi'
-export { ApiError, ValidationError } from './EventsApi'
+export { ApiError, isUnauthorised, ValidationError } from './EventsApi'
 
 /**
  * Picks the adapter from build-time settings: the mock for VITE_API_MODE=mock, else HTTP.
  * The mock is a dynamic import, so it's a separate file that a normal build never loads.
+ * Either way it learns who is signed in from `auth`.
  */
-export async function createEventsApi(): Promise<EventsApi> {
+export async function createEventsApi(auth: AuthClient): Promise<EventsApi> {
   if (import.meta.env.VITE_API_MODE === 'mock') {
-    const [{ InMemoryEventsApi }, { sampleEvents }] = await Promise.all([
+    const [{ InMemoryEventsApi }, { sampleEvents, sampleSignups }] = await Promise.all([
       import('./InMemoryEventsApi'),
       import('./sampleEvents'),
     ])
-    return new InMemoryEventsApi(sampleEvents(), { delayMs: 300, storage: window.sessionStorage })
+    const events = sampleEvents()
+    return new InMemoryEventsApi(events, {
+      delayMs: 300,
+      storage: window.sessionStorage,
+      currentUser: () => auth.currentUser(),
+      signups: sampleSignups(events),
+    })
   }
-  return new HttpEventsApi(import.meta.env.VITE_API_BASE_URL || '/api')
+  return new HttpEventsApi(import.meta.env.VITE_API_BASE_URL || '/api', undefined, auth)
 }

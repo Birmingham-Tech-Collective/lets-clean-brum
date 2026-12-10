@@ -136,9 +136,15 @@ Paths are relative to the `frontend` URL shown in the Aspire dashboard.
 |---|---|
 | `/` | Home: what this is, and the next three clean-ups |
 | `/events` | All clean-ups: search, upcoming grouped by weekend, then finished or cancelled |
-| `/events/<id>` | One clean-up: when, where, what to bring |
-| `/organise` | Post a clean-up, then a confirmation with a link to share |
-| `/admin` | For moderators: change a clean-up's status or delete it |
+| `/events/<id>` | One clean-up: when, where, what to bring, who's going, and a sign-up form. Organisers see Edit and Cancel |
+| `/events/<id>/edit` | Organisers and moderators: change a clean-up's details (people signed up are emailed) |
+| `/organise` | Post a clean-up (needs an account; asks you to sign in first and keeps what you typed), then a confirmation with a link to share |
+| `/signin` | Sign in with Google or email, or carry on as a guest. In mock and local mode, pick a demo user instead |
+| `/auth/callback` | Where Cognito sends you back after signing in |
+| `/my` | Your clean-ups: ones you organise and ones you're going to |
+| `/confirm?token=…` | The link in a guest's confirmation email |
+| `/unsubscribe?token=…` | The link at the bottom of every email |
+| `/admin` | For moderators only: change a clean-up's status or delete it. In mock mode it also shows the demo outbox |
 
 To work on the frontend without any backend, run `npm run dev:mock` in `frontend/`. It uses an in-memory API with sample clean-ups. See [frontend/README.md](frontend/README.md).
 

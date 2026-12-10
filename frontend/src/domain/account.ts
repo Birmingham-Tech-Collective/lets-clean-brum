@@ -1,0 +1,59 @@
+/** People, sign-ups and emails, as the API describes them. Field names match the JSON (snake_case). */
+import type { CleanUpEvent } from './event'
+
+/** Someone signed in. `user_id` is the Cognito `sub` (or a made-up id in dev mode). */
+export interface AuthUser {
+  user_id: string
+  name: string
+  email: string
+  is_moderator: boolean
+}
+
+export interface Signup {
+  signup_id: string
+  event_id: string
+  name: string
+  email: string
+  created_at: string
+}
+
+export interface MySignup extends Signup {
+  event: CleanUpEvent
+}
+
+/** What a guest types into the sign-up form. */
+export interface GuestDetails {
+  name: string
+  email: string
+}
+
+/**
+ * Guests always get `check_your_email` (whether or not that address had signed up before, so
+ * nobody can find out who is going). Signed-in people are confirmed straight away.
+ */
+export type SignUpResult = { kind: 'check_your_email' } | { kind: 'signed_up'; signup: Signup }
+
+/** The answer to confirming or unsubscribing. `event_title` is null if the clean-up has gone. */
+export interface SignupNotice {
+  event_id: string
+  event_title: string | null
+}
+
+/** A link in a mock email: where it goes, and what it does. */
+export interface MockEmailLink {
+  label: string
+  href: string
+}
+
+/** An email the mock API "sent": the demo outbox on /admin shows these. */
+export interface MockEmail {
+  id: string
+  to: string
+  subject: string
+  text: string
+  links: MockEmailLink[]
+  sent_at: string
+}
+
+/** Fields an organiser can change on an existing clean-up. */
+export type EventChanges = Partial<{ title: string; description: string; location: string; date_time: string }>

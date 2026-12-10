@@ -1,4 +1,6 @@
+import type { EventChanges, GuestDetails, MySignup, SignUpResult, Signup, SignupNotice } from '../domain/account'
 import type { CleanUpEvent, EventStatus, NewEvent } from '../domain/event'
+import type { TokenSource } from '../auth/AuthClient'
 import { ApiError, type EventsApi, ValidationError } from './EventsApi'
 
 interface FastApiError {
@@ -8,10 +10,13 @@ interface FastApiError {
 export class HttpEventsApi implements EventsApi {
   private readonly baseUrl: string
   private readonly fetchFn: typeof fetch
+  private readonly tokens?: TokenSource
 
-  constructor(baseUrl: string, fetchFn: typeof fetch = (...args) => fetch(...args)) {
+  /** `tokens`, when given, supplies the ID token sent as `Authorization: Bearer` while signed in. */
+  constructor(baseUrl: string, fetchFn: typeof fetch = (...args) => fetch(...args), tokens?: TokenSource) {
     this.baseUrl = baseUrl.replace(/\/+$/, '')
     this.fetchFn = fetchFn
+    this.tokens = tokens
   }
 
   list(): Promise<CleanUpEvent[]> {
@@ -32,6 +37,13 @@ export class HttpEventsApi implements EventsApi {
     return this.request<CleanUpEvent>('/events', { method: 'POST', body: JSON.stringify(event) })
   }
 
+  update(eventId: string, changes: EventChanges): Promise<CleanUpEvent> {
+    return this.request<CleanUpEvent>(`/events/${encodeURIComponent(eventId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
+    })
+  }
+
   updateStatus(eventId: string, status: EventStatus): Promise<CleanUpEvent> {
     return this.request<CleanUpEvent>(`/events/${encodeURIComponent(eventId)}`, {
       method: 'PATCH',
@@ -43,16 +55,42 @@ export class HttpEventsApi implements EventsApi {
     return this.request<void>(`/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' })
   }
 
+  async signUp(eventId: string, guest?: GuestDetails): Promise<SignUpResult> {
+    const body = await this.request<Signup | { status: 'check_your_email' }>(
+      `/events/${encodeURIComponent(eventId)}/signups`,
+      { method: 'POST', ...(guest ? { body: JSON.stringify(guest) } : {}) },
+    )
+    return 'status' in body ? { kind: 'check_your_email' } : { kind: 'signed_up', signup: body }
+  }
+
+  async signupCount(eventId: string): Promise<number> {
+    const body = await this.request<{ count: number }>(`/events/${encodeURIComponent(eventId)}/signups/count`)
+    return body.count
+  }
+
+  confirmSignup(token: string): Promise<SignupNotice> {
+    return this.request<SignupNotice>('/signups/confirm', { method: 'POST', body: JSON.stringify({ token }) })
+  }
+
+  unsubscribe(token: string): Promise<SignupNotice> {
+    return this.request<SignupNotice>('/unsubscribe', { method: 'POST', body: JSON.stringify({ token }) })
+  }
+
+  myEvents(): Promise<CleanUpEvent[]> {
+    return this.request<CleanUpEvent[]>('/me/events')
+  }
+
+  mySignups(): Promise<MySignup[]> {
+    return this.request<MySignup[]>('/me/signups')
+  }
+
   protected async request<T>(path: string, init: RequestInit = {}): Promise<T> {
-    let response: Response
-    try {
-      // Content-Type only when there's a body: on a cross-origin GET it would force an extra
-      // CORS preflight request (and an extra Lambda call) for nothing.
-      const headers: Record<string, string> = { Accept: 'application/json' }
-      if (init.body !== undefined) headers['Content-Type'] = 'application/json'
-      response = await this.fetchFn(`${this.baseUrl}${path}`, { ...init, headers })
-    } catch {
-      throw new ApiError("Couldn't reach the server. Check your connection and try again.")
+    const token = (await this.tokens?.getIdToken()) ?? null
+    let response = await this.send(path, init, token)
+    if (response.status === 401 && token && this.tokens) {
+      // The API turned our token down, even on a public page. Try a fresh one; if there isn't
+      // one the person is now signed out, so carry on as a guest.
+      response = await this.send(path, init, await this.tokens.refreshIdToken())
     }
     if (response.status === 204) return undefined as T
     const body: unknown = await response.json().catch(() => undefined)
@@ -73,5 +111,19 @@ export class HttpEventsApi implements EventsApi {
     }
     const message = typeof detail === 'string' ? detail : 'Something went wrong on our side. Please try again.'
     throw new ApiError(message, response.status)
+  }
+
+  private async send(path: string, init: RequestInit, token: string | null): Promise<Response> {
+    try {
+      // Content-Type only when there's a body: on a cross-origin GET it would force an extra
+      // CORS preflight request (and an extra Lambda call) for nothing. A token adds an
+      // Authorization header, which needs the preflight anyway.
+      const headers: Record<string, string> = { Accept: 'application/json' }
+      if (init.body !== undefined) headers['Content-Type'] = 'application/json'
+      if (token) headers.Authorization = `Bearer ${token}`
+      return await this.fetchFn(`${this.baseUrl}${path}`, { ...init, headers })
+    } catch {
+      throw new ApiError("Couldn't reach the server. Check your connection and try again.")
+    }
   }
 }

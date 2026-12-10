@@ -1074,3 +1074,265 @@ a:hover {
     flex: 1 1 100%;
   }
 }
+
+/* Account menu */
+.site-nav {
+  align-items: center;
+}
+
+.account {
+  position: relative;
+}
+
+.account__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--tap);
+  max-width: 14rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--input-border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.account__button:hover {
+  background: var(--accent-tint);
+}
+
+.account__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account__chevron {
+  flex: 0 0 auto;
+}
+
+.account__button[aria-expanded='true'] .account__chevron {
+  transform: rotate(180deg);
+}
+
+.account__menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.25rem);
+  z-index: 15;
+  min-width: 13rem;
+  max-width: min(18rem, calc(100vw - 2rem));
+  margin: 0;
+  padding: 0.5rem;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 0.5rem 1.5rem rgb(28 35 33 / 0.15);
+}
+
+.account__menu[hidden] {
+  display: none;
+}
+
+.account__who {
+  padding: 0.5rem 0.75rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.account__menu a,
+.account__menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.account__menu a:hover,
+.account__menu button:hover {
+  background: var(--accent-tint);
+}
+
+/* Sign-in */
+.auth {
+  gap: 1.5rem;
+}
+
+.auth__choices {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.auth__button {
+  width: 100%;
+}
+
+.auth__people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.auth__people .auth__button {
+  flex-direction: column;
+  gap: 0.125rem;
+  padding-block: 0.75rem;
+}
+
+.auth__role {
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.auth__custom {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.auth__custom h2 {
+  font-size: 1.25rem;
+}
+
+.auth__guest {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.auth__guest a {
+  font-weight: 600;
+}
+
+/* Clean-up page: sign-up panel and organiser buttons */
+.detail__manage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.signup {
+  gap: 1rem;
+  padding: 1.5rem;
+  background: var(--ground);
+}
+
+.signup h2 {
+  font-size: 1.25rem;
+}
+
+.signup__count {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.signup__count:empty {
+  display: none;
+}
+
+.signup__form,
+.signup__done {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.signup__done h3 {
+  font-size: 1.25rem;
+}
+
+/* Demo outbox (mock mode, on /admin) */
+.outbox__list,
+.outbox__links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.outbox__email {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.outbox__email h3 {
+  font-size: 1.125rem;
+}
+
+.outbox__meta {
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.outbox__links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 35rem) {
+  .signup {
+    padding: var(--inset);
+  }
+
+  .detail__manage .button {
+    flex: 1 1 100%;
+  }
+
+  .account__button {
+    max-width: 11rem;
+  }
+}
+
+.outbox__email summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  cursor: pointer;
+  min-height: var(--tap);
+  justify-content: center;
+}
+
+.outbox__text {
+  margin: 0.75rem 0;
+}
+
+@media (max-width: 35rem) {
+  /* The button sits at the left on phones, so open the menu rightwards. */
+  .account__menu {
+    left: 0;
+    right: auto;
+  }
+}

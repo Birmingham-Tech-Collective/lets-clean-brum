@@ -2,18 +2,18 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiError, ValidationError } from '../src/api/EventsApi'
 import { HttpEventsApi } from '../src/api/HttpEventsApi'
 import { InMemoryEventsApi } from '../src/api/InMemoryEventsApi'
-import { makeApi, NOW } from './helpers'
+import { makeApi, NOW, MO, OLIVIA } from './helpers'
 
 describe('InMemoryEventsApi (the mock)', () => {
   it('creates, lists and gets events like the backend', async () => {
-    const api = makeApi([])
+    const api = makeApi([], OLIVIA)
     const created = await api.create({
       title: ' Pick ',
       description: 'Gloves',
       location: 'Park',
       date_time: '2027-01-09T10:00',
     })
-    expect(created).toMatchObject({ event_id: 'new-1', title: 'Pick', status: 'upcoming' })
+    expect(created).toMatchObject({ event_id: 'new-1', title: 'Pick', status: 'upcoming', organiser_name: 'Olivia Organiser', can_edit: true })
     expect(created.created_at).toBe(NOW.toISOString().replace('.000Z', '+00:00'))
     expect(await api.list()).toEqual([created])
     expect(await api.get('new-1')).toEqual(created)
@@ -21,7 +21,7 @@ describe('InMemoryEventsApi (the mock)', () => {
   })
 
   it('rejects invalid input with field errors', async () => {
-    const api = makeApi([])
+    const api = makeApi([], OLIVIA)
     await expect(
       api.create({ title: '', description: 'x', location: 'y', date_time: '2026-01-01T10:00' }),
     ).rejects.toMatchObject({ fields: { title: 'This field is required', date_time: 'Must be in the future' } })
@@ -73,7 +73,7 @@ describe('HttpEventsApi', () => {
 
 describe('updateStatus', () => {
   it('changes only the status in the mock', async () => {
-    const api = makeApi()
+    const api = makeApi(undefined, MO)
     const before = (await api.get('sample-1'))!
     const after = await api.updateStatus('sample-1', 'cancelled')
     expect(after).toEqual({ ...before, status: 'cancelled' })
@@ -92,7 +92,7 @@ describe('updateStatus', () => {
 
 describe('remove', () => {
   it('deletes from the mock, and 404s the second time', async () => {
-    const api = makeApi()
+    const api = makeApi(undefined, MO)
     await api.remove('sample-1')
     expect(await api.get('sample-1')).toBeNull()
     await expect(api.remove('sample-1')).rejects.toMatchObject({ status: 404 })
@@ -114,13 +114,14 @@ describe('InMemoryEventsApi persistence', () => {
 
   it('keeps created, edited and deleted events for the next page load in the same store', async () => {
     const storage = store()
-    const first = new InMemoryEventsApi([], { now: () => new Date('2027-01-04T09:00:00Z'), storage })
+    const as = { currentUser: () => MO }
+    const first = new InMemoryEventsApi([], { now: () => new Date('2027-01-04T09:00:00Z'), storage, ...as })
     const made = await first.create(input)
     await first.updateStatus(made.event_id, 'cancelled')
-    const second = new InMemoryEventsApi([], { storage })
+    const second = new InMemoryEventsApi([], { storage, ...as })
     expect((await second.get(made.event_id))?.status).toBe('cancelled')
     await second.remove(made.event_id)
-    expect(await new InMemoryEventsApi([], { storage }).list()).toEqual([])
+    expect(await new InMemoryEventsApi([], { storage, ...as }).list()).toEqual([])
   })
 
   it('falls back to the seed when the stored data is unreadable', async () => {
@@ -136,7 +137,7 @@ describe('InMemoryEventsApi persistence', () => {
       const storage = store()
       storage.setItem('lets-clean-brum:mock-events', bad)
       const seed = { ...input, event_id: 's1', status: 'upcoming' as const, created_at: '2027-01-01T00:00:00+00:00' }
-      expect(await new InMemoryEventsApi([seed], { storage }).list()).toEqual([seed])
+      expect(await new InMemoryEventsApi([seed], { storage }).list()).toEqual([{ ...seed, organiser_name: null, can_edit: false }])
     },
   )
 
@@ -149,7 +150,7 @@ describe('InMemoryEventsApi persistence', () => {
         throw new Error('full')
       },
     }
-    const api = new InMemoryEventsApi([], { now: () => new Date('2027-01-04T09:00:00Z'), storage })
+    const api = new InMemoryEventsApi([], { now: () => new Date('2027-01-04T09:00:00Z'), storage, currentUser: () => OLIVIA })
     await api.create(input)
     expect(await api.list()).toHaveLength(1)
   })

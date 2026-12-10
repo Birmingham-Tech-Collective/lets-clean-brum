@@ -2,7 +2,12 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/preact'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../src/api/EventsApi'
-import { event, makeApi, renderAt } from './helpers'
+import type { StoredEvent } from '../src/api/InMemoryEventsApi'
+import { event, makeApi as makeApiAs, MO, NOW, renderAt } from './helpers'
+import { sampleEvents } from '../src/api/sampleEvents'
+
+/** Everything on /admin is for moderators, so these tests sign one in. */
+const makeApi = (seed: StoredEvent[] = sampleEvents(NOW)) => makeApiAs(seed, MO)
 
 function card(title: string) {
   return screen.getByRole('link', { name: new RegExp(title) }).closest('li')!
@@ -10,7 +15,7 @@ function card(title: string) {
 
 describe('admin', () => {
   it('lists every event by date with the details moderators need', async () => {
-    renderAt('/admin')
+    renderAt('/admin', makeApi())
     await screen.findByRole('list')
     const titles = (await screen.findAllByRole('heading', { level: 2 })).map((h) => h.textContent)
     expect(titles[0]).toMatch(/Selly Oak/) // oldest first
@@ -76,7 +81,7 @@ describe('admin', () => {
   })
 
   it('keeps a just-saved row on screen when it no longer matches the filter', async () => {
-    renderAt('/admin')
+    renderAt('/admin', makeApi())
     await screen.findByRole('list')
     fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'upcoming' } })
     const row = card('Digbeth canal towpath clean-up')
@@ -93,7 +98,7 @@ describe('admin', () => {
   })
 
   it('does not add the "no longer matches" note to a saved row that still matches', async () => {
-    renderAt('/admin')
+    renderAt('/admin', makeApi())
     await screen.findByRole('list')
     const row = card('Digbeth canal towpath clean-up')
     fireEvent.change(within(row).getByLabelText(/Status/), { target: { value: 'completed' } })
@@ -103,7 +108,7 @@ describe('admin', () => {
   })
 
   it('announces the result when the Show filter changes', async () => {
-    renderAt('/admin')
+    renderAt('/admin', makeApi())
     await screen.findByRole('list')
     const status = () => screen.getAllByRole('status').find((el) => el.classList.contains('visually-hidden'))!
     fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'upcoming' } })
@@ -145,7 +150,7 @@ describe('admin', () => {
   })
 
   it('warns before leaving with unsaved changes', async () => {
-    renderAt('/admin')
+    renderAt('/admin', makeApi())
     await screen.findByRole('list')
     const unload = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(unload)
@@ -160,7 +165,7 @@ describe('admin', () => {
   })
 
   it('asks before following an in-app link with unsaved changes', async () => {
-    renderAt('/admin')
+    renderAt('/admin', makeApi())
     await screen.findByRole('list')
     fireEvent.change(within(card('Digbeth canal towpath clean-up')).getByLabelText(/Status/), {
       target: { value: 'cancelled' },
@@ -209,7 +214,7 @@ describe('admin delete', () => {
   }
 
   it('asks first, naming the event, with "Keep it" focused', async () => {
-    renderAt('/admin')
+    renderAt('/admin', makeApi())
     const dialog = await openDialog()
     expect(dialog).toHaveAccessibleName('Delete this clean-up?')
     expect(within(dialog).getByText('Digbeth canal towpath clean-up')).toBeInTheDocument()
@@ -235,7 +240,7 @@ describe('admin delete', () => {
   })
 
   it('keeps focus inside the dialog', async () => {
-    renderAt('/admin')
+    renderAt('/admin', makeApi())
     const dialog = await openDialog()
     await userEvent.tab()
     expect(within(dialog).getByRole('button', { name: 'Yes, delete' })).toHaveFocus()
@@ -318,7 +323,7 @@ describe('admin delete', () => {
     const app = document.createElement('div')
     app.id = 'app'
     document.body.append(app)
-    renderAt('/admin')
+    renderAt('/admin', makeApi())
     await openDialog()
     expect(app).toHaveAttribute('inert')
     await userEvent.keyboard('{Escape}')
