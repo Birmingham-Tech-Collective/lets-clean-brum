@@ -97,7 +97,7 @@ resource "aws_iam_role" "github_actions_plan" {
   max_session_duration = 3600
 }
 
-# The most any role that CI creates may do (the Lambda's role, today). CI can only create or
+# The most any role that CI creates may do (the Lambda functions' roles and the scheduler's). CI can only create or
 # change roles that carry this boundary, so it can't make itself a more powerful role.
 data "aws_iam_policy_document" "app_role_boundary" {
   statement {
@@ -108,8 +108,26 @@ data "aws_iam_policy_document" "app_role_boundary" {
       "dynamodb:Scan",
       "dynamodb:UpdateItem",
       "dynamodb:DeleteItem",
+      "dynamodb:Query",
+      "dynamodb:BatchWriteItem",
     ]
+    # The trailing * in the name also covers the tables' indexes (table/<name>/index/<index>).
     resources = [for name in local.env_names : "arn:aws:dynamodb:${var.aws_region}:${local.account_id}:table/${name}"]
+  }
+
+  # Notification emails. SES identities are named after the address, so they can't be matched
+  # by project prefix; the role policies in envs/dev narrow this to the one sender address.
+  statement {
+    sid       = "SendEmail"
+    actions   = ["ses:SendEmail"]
+    resources = ["arn:aws:ses:${var.aws_region}:${local.account_id}:identity/*"]
+  }
+
+  # The scheduler's role may start the app's functions (the daily reminders), nothing else.
+  statement {
+    sid       = "InvokeAppFunctions"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [for name in local.env_names : "arn:aws:lambda:${var.aws_region}:${local.account_id}:function:${name}"]
   }
 
   statement {
@@ -180,6 +198,50 @@ data "aws_iam_policy_document" "github_actions" {
     resources = ["arn:aws:apigateway:${var.aws_region}::/*"]
   }
 
+  # Accounts. User pool ARNs use generated IDs, so they can't be narrowed by name, and
+  # CreateUserPool can't be limited to a resource at all.
+  statement {
+    sid       = "CreateUserPools"
+    actions   = ["cognito-idp:CreateUserPool"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "UserPools"
+    actions   = ["cognito-idp:*"]
+    resources = ["arn:aws:cognito-idp:${var.aws_region}:${local.account_id}:userpool/*"]
+  }
+
+  # The daily reminder schedule.
+  statement {
+    sid = "AppSchedules"
+    actions = [
+      "scheduler:CreateSchedule",
+      "scheduler:UpdateSchedule",
+      "scheduler:DeleteSchedule",
+      "scheduler:GetSchedule",
+      "scheduler:ListTagsForResource",
+      "scheduler:TagResource",
+      "scheduler:UntagResource",
+    ]
+    resources = [for name in local.env_names : "arn:aws:scheduler:${var.aws_region}:${local.account_id}:schedule/default/${name}"]
+  }
+
+  # The sender's email identity. Identities are named after the address, so no prefix applies.
+  statement {
+    sid = "EmailIdentities"
+    actions = [
+      "ses:CreateEmailIdentity",
+      "ses:GetEmailIdentity",
+      "ses:DeleteEmailIdentity",
+      "ses:PutEmailIdentity*",
+      "ses:ListTagsForResource",
+      "ses:TagResource",
+      "ses:UntagResource",
+    ]
+    resources = ["arn:aws:ses:${var.aws_region}:${local.account_id}:identity/*"]
+  }
+
   statement {
     sid     = "AppBuckets"
     actions = ["s3:*"]
@@ -228,15 +290,16 @@ data "aws_iam_policy_document" "github_actions" {
     }
   }
 
+  # Lambda runs the functions as their roles; the scheduler starts the reminders as its role.
   statement {
-    sid       = "PassAppRolesToLambda"
+    sid       = "PassAppRoles"
     actions   = ["iam:PassRole"]
     resources = [for name in local.env_names : "arn:aws:iam::${local.account_id}:role/${name}"]
 
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
-      values   = ["lambda.amazonaws.com"]
+      values   = ["lambda.amazonaws.com", "scheduler.amazonaws.com"]
     }
   }
 
@@ -325,6 +388,24 @@ data "aws_iam_policy_document" "github_actions_plan" {
     sid       = "HttpApisRead"
     actions   = ["apigateway:GET"]
     resources = ["arn:aws:apigateway:${var.aws_region}::/*"]
+  }
+
+  statement {
+    sid       = "UserPoolsRead"
+    actions   = ["cognito-idp:Describe*", "cognito-idp:Get*", "cognito-idp:List*"]
+    resources = ["arn:aws:cognito-idp:${var.aws_region}:${local.account_id}:userpool/*"]
+  }
+
+  statement {
+    sid       = "AppSchedulesRead"
+    actions   = ["scheduler:GetSchedule", "scheduler:ListTagsForResource"]
+    resources = [for name in local.env_names : "arn:aws:scheduler:${var.aws_region}:${local.account_id}:schedule/default/${name}"]
+  }
+
+  statement {
+    sid       = "EmailIdentitiesRead"
+    actions   = ["ses:GetEmailIdentity", "ses:ListTagsForResource"]
+    resources = ["arn:aws:ses:${var.aws_region}:${local.account_id}:identity/*"]
   }
 
   statement {

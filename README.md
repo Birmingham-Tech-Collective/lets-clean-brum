@@ -152,6 +152,8 @@ To work on the frontend without any backend, run `npm run dev:mock` in `frontend
 
 This architecture is chosen to run at effectively **$0/month** under the AWS Free Tier at this project's scale.
 
+Accounts add little: Cognito's Lite tier is free for the first 10,000 monthly active users, SES costs about $0.10 per 1,000 emails and the daily reminder schedule is within EventBridge Scheduler's free tier. See [infra/README.md](infra/README.md#accounts-sign-ups-and-emails) for setting them up.
+
 An AWS Budgets alert will be configured during the cloud deployment phase.
 
 Full reasoning is available in [Docs/spec.md § 6](Docs/spec.md#6-aws-architecture-cost-optimised).

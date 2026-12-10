@@ -25,3 +25,63 @@ resource "aws_dynamodb_table" "events" {
 
   deletion_protection_enabled = var.events_deletion_protection
 }
+
+# The Signups table: one item per person signed up to a clean-up. Partition key event_id and sort
+# key signup_id, so one query lists an event's sign-ups. Two indexes answer the other questions
+# the backend asks (backend/app/infrastructure/dynamodb_signup_repository.py): a person's
+# sign-ups by email (by_email), and unsubscribe links (by_token). Both project every attribute,
+# because the backend turns what it reads straight back into a sign-up. On-demand, so the
+# indexes cost nothing when idle either.
+resource "aws_dynamodb_table" "signups" {
+  name         = "${local.name_prefix}-signups"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "event_id"
+  range_key    = "signup_id"
+
+  attribute {
+    name = "event_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "signup_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "email"
+    type = "S"
+  }
+
+  attribute {
+    name = "unsubscribe_token"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "by_email"
+    hash_key        = "email"
+    projection_type = "ALL"
+  }
+
+  global_secondary_index {
+    name            = "by_token"
+    hash_key        = "unsubscribe_token"
+    projection_type = "ALL"
+  }
+
+  # Sign-ups that were never confirmed carry an expires_at (epoch seconds); DynamoDB deletes them
+  # for free some time after it passes.
+  ttl {
+    attribute_name = "expires_at"
+    enabled        = true
+  }
+
+  # As for the Events table: no server_side_encryption block, so the free AWS-owned key is used.
+
+  point_in_time_recovery {
+    enabled = var.signups_point_in_time_recovery
+  }
+
+  deletion_protection_enabled = var.signups_deletion_protection
+}

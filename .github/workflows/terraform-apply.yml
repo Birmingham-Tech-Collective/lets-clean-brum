@@ -3,6 +3,9 @@
 #
 # Uses the same repository variables as terraform-plan.yml (AWS_ROLE_ARN, TF_STATE_BUCKET) and is
 # skipped until they're set.
+#
+# Also needs NOTIFY_FROM_EMAIL (repository variable: the address notification emails come from) and,
+# for "Continue with Google", GOOGLE_CLIENT_ID (variable) and GOOGLE_CLIENT_SECRET (secret).
 name: Terraform apply
 
 on:
@@ -31,6 +34,12 @@ jobs:
     defaults:
       run:
         working-directory: infra/envs/dev
+    # Terraform reads TF_VAR_<name> as the variable <name>. The secret is a sensitive variable, so
+    # plans and logs hide it.
+    env:
+      TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}
+      TF_VAR_google_client_secret: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      TF_VAR_notify_from_email: ${{ vars.NOTIFY_FROM_EMAIL }}
     steps:
       - uses: actions/checkout@v4
 

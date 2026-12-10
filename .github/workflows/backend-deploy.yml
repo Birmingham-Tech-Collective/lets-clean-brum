@@ -5,6 +5,7 @@
 # Repository variables (Settings → Secrets and variables → Actions → Variables):
 #   AWS_ROLE_ARN          required; until it's set only the tests run
 #   LAMBDA_FUNCTION_NAME  optional, default lets-clean-brum-dev-api (terraform output lambda_function_name)
+#   REMINDERS_FUNCTION_NAME  optional, default lets-clean-brum-dev-reminders (terraform output reminders_function_name)
 #   API_URL               optional, terraform output api_url; if set, /health is checked after the deploy
 name: Backend deploy
 
@@ -54,6 +55,7 @@ jobs:
       id-token: write # for the OIDC token AWS exchanges for temporary credentials
     env:
       FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION_NAME || 'lets-clean-brum-dev-api' }}
+      REMINDERS_FUNCTION_NAME: ${{ vars.REMINDERS_FUNCTION_NAME || 'lets-clean-brum-dev-reminders' }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -72,21 +74,29 @@ jobs:
       # A merge that also changes infra/ runs terraform-apply at the same time, which may be
       # updating the function's settings: wait for any update in progress, and retry if Lambda
       # still reports a conflict.
+      # The API and the daily reminders run the same package, with different handlers.
       - name: Update the function code
         run: |
-          for attempt in 1 2 3 4 5; do
-            aws lambda wait function-updated --function-name "$FUNCTION_NAME"
-            if aws lambda update-function-code \
-                --function-name "$FUNCTION_NAME" \
-                --zip-file fileb://backend/dist/lambda.zip \
-                --query '{version: Version, sha256: CodeSha256}' --output table; then
-              aws lambda wait function-updated --function-name "$FUNCTION_NAME"
-              exit 0
+          for function in "$FUNCTION_NAME" "$REMINDERS_FUNCTION_NAME"; do
+            updated=0
+            for attempt in 1 2 3 4 5; do
+              aws lambda wait function-updated --function-name "$function"
+              if aws lambda update-function-code \
+                  --function-name "$function" \
+                  --zip-file fileb://backend/dist/lambda.zip \
+                  --query '{function: FunctionName, version: Version, sha256: CodeSha256}' --output table; then
+                aws lambda wait function-updated --function-name "$function"
+                updated=1
+                break
+              fi
+              echo "Update of $function failed (attempt $attempt), retrying in 20s"
+              sleep 20
+            done
+            if [ "$updated" != 1 ]; then
+              echo "::error::Couldn't update $function"
+              exit 1
             fi
-            echo "Update failed (attempt $attempt), retrying in 20s"
-            sleep 20
           done
-          exit 1
 
       - name: Check the deployed API answers
         if: vars.API_URL != ''

@@ -3,6 +3,25 @@
 
 locals {
   function_name = "${local.name_prefix}-api"
+
+  # Settings both functions (the API and the daily reminders) read; see backend/app/config.py.
+  # No dependency cycle: CloudFront serves only the S3 bucket and doesn't reference the API, so
+  # the site's address (SITE_URL) is known before either function is created.
+  app_environment = {
+    REPOSITORY_BACKEND    = "dynamodb"
+    EVENTS_TABLE_NAME     = aws_dynamodb_table.events.name
+    SIGNUPS_TABLE_NAME    = aws_dynamodb_table.signups.name
+    AUTH_MODE             = "cognito"
+    COGNITO_USER_POOL_ID  = aws_cognito_user_pool.main.id
+    COGNITO_APP_CLIENT_ID = aws_cognito_user_pool_client.web.id
+    NOTIFIER              = "ses"
+    NOTIFY_FROM_EMAIL     = var.notify_from_email
+    SITE_URL              = local.site_url
+    # Explicit, though both default to false: in AWS the tables are Terraform's (no CreateTable
+    # or DescribeTable calls, which the roles can't make anyway) and real data isn't seeded.
+    AUTO_CREATE_TABLE = "false"
+    SEED_SAMPLE_DATA  = "false"
+  }
 }
 
 # Terraform creates the function with a stand-in; deploying the real code is a separate step
@@ -37,8 +56,9 @@ resource "aws_iam_role" "api" {
   permissions_boundary = "arn:aws:iam::${local.account_id}:policy/${var.project}-app-role-boundary"
 }
 
-# Least privilege: exactly the DynamoDB calls the app makes, on the Events table only, and
-# writing logs to its own log group. No dynamodb:* and no "*" resources.
+# Least privilege: exactly the DynamoDB calls the app makes, on the Events and Signups tables
+# only, sending email from the one verified address, and writing logs to its own log group. No
+# dynamodb:* and no "*" resources.
 data "aws_iam_policy_document" "api" {
   statement {
     sid = "EventsTable"
@@ -53,6 +73,31 @@ data "aws_iam_policy_document" "api" {
   }
 
   statement {
+    sid = "SignupsTable"
+    actions = [
+      "dynamodb:PutItem",
+      "dynamodb:GetItem",
+      "dynamodb:UpdateItem",
+      "dynamodb:DeleteItem",
+      "dynamodb:Query",
+      "dynamodb:BatchWriteItem",
+    ]
+    resources = [aws_dynamodb_table.signups.arn, "${aws_dynamodb_table.signups.arn}/index/*"]
+  }
+
+  statement {
+    sid       = "SendEmail"
+    actions   = ["ses:SendEmail"]
+    resources = [aws_sesv2_email_identity.notify.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ses:FromAddress"
+      values   = [var.notify_from_email]
+    }
+  }
+
+  statement {
     sid       = "Logs"
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.api.arn}:*"]
@@ -60,7 +105,7 @@ data "aws_iam_policy_document" "api" {
 }
 
 resource "aws_iam_role_policy" "api" {
-  name   = "events-table-and-logs"
+  name   = "tables-email-and-logs"
   role   = aws_iam_role.api.id
   policy = data.aws_iam_policy_document.api.json
 }
@@ -72,21 +117,15 @@ resource "aws_lambda_function" "api" {
   architectures = ["arm64"] # Graviton: about 20% cheaper than x86 for the same work
   handler       = "lambda_handler.handler"
   memory_size   = 512
-  timeout       = 10
+  timeout       = 29 # API Gateway's own limit is 30s
 
   filename         = data.archive_file.placeholder.output_path
   source_code_hash = data.archive_file.placeholder.output_base64sha256
 
   environment {
-    variables = {
-      REPOSITORY_BACKEND = "dynamodb"
-      EVENTS_TABLE_NAME  = aws_dynamodb_table.events.name
+    variables = merge(local.app_environment, {
       CORS_ALLOW_ORIGINS = join(",", local.cors_allow_origins)
-      # Explicit, though both default to false: in AWS the table is Terraform's (no CreateTable
-      # or DescribeTable calls, which the role can't make anyway) and real data isn't seeded.
-      AUTO_CREATE_TABLE = "false"
-      SEED_SAMPLE_DATA  = "false"
-    }
+    })
   }
 
   logging_config {
@@ -111,8 +150,9 @@ resource "aws_apigatewayv2_api" "http" {
     allow_origins = local.cors_allow_origins
     allow_methods = ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
     # API Gateway answers preflights and replaces the app's CORS headers, so this list is what
-    # browsers may send. Add a header here if the frontend starts sending one (e.g. authorization).
-    allow_headers = ["content-type", "accept"]
+    # browsers may send. Add a header here if the frontend starts sending one. (authorization
+    # carries the signed-in user's token.)
+    allow_headers = ["content-type", "accept", "authorization"]
     max_age       = 3600
   }
 }
@@ -136,7 +176,7 @@ resource "aws_apigatewayv2_stage" "default" {
   name        = "$default"
   auto_deploy = true
 
-  # There's no login in v1, so cap the request rate to limit abuse and surprise bills.
+  # Guests can sign up without an account, so cap the request rate to limit abuse and surprise bills.
   default_route_settings {
     throttling_burst_limit = var.api_throttle_burst
     throttling_rate_limit  = var.api_throttle_rate

@@ -87,7 +87,87 @@ and commit the changed lock file.
 |---|---|
 | `dynamodb.tf` | The `lets-clean-brum-dev-events` table: partition key `event_id`, on-demand billing, point-in-time recovery on. Deletion protection is on; set `events_deletion_protection = false` before destroying it. |
 | `frontend.tf` | A private S3 bucket for the built frontend, and a CloudFront distribution in front of it: HTTPS on the free `*.cloudfront.net` address, origin access control (only CloudFront can read the bucket), long caching for hashed files, security headers, and every app route (`/events/…`, `/admin`) answered with `index.html`. Cheapest price class (Europe and North America). |
-| `lambda.tf` | The `lets-clean-brum-dev-api` Lambda (Python 3.12, arm64) running FastAPI through Mangum; its log group (14 days); a role that can only Put/Get/Scan/Update/Delete items in the events table and write its own logs; and an API Gateway **HTTP API** with CORS and throttling (10 requests/second, bursts of 20) in front of it. |
+| `lambda.tf` | The `lets-clean-brum-dev-api` Lambda (Python 3.12, arm64) running FastAPI through Mangum; its log group (14 days); a role that can only use the events and signups tables, send email from the verified address and write its own logs; and an API Gateway **HTTP API** with CORS and throttling (10 requests/second, bursts of 20) in front of it. |
+| `dynamodb.tf` (continued) | The `lets-clean-brum-dev-signups` table: partition key `event_id`, sort key `signup_id`, indexes `by_email` and `by_token`, on-demand, point-in-time recovery and deletion protection on, and a time-to-live on `expires_at` so unconfirmed sign-ups clear themselves. |
+| `cognito.tf` | Accounts: a Cognito user pool (Lite tier) with email as the username, self sign-up and a `moderators` group; the hosted sign-in page at `<prefix>.auth.eu-west-2.amazoncognito.com`; a public app client for the frontend (authorization code flow with PKCE); and, once `google_client_id` is set, Google as an identity provider. |
+| `ses.tf` | The verified sender address for notification emails (`notify_from_email`). |
+| `reminders.tf` | The `lets-clean-brum-dev-reminders` Lambda (same code as the API, handler `reminders_handler`) with its own role and log group, and an EventBridge Scheduler schedule that runs it at 07:00 Europe/London every day. |
+
+### Accounts, sign-ups and emails
+
+Terraform builds all of this, but a few steps can't be automated.
+
+**1. Settings.** `notify_from_email` has no default: the address emails come from. Use one you can
+read. In GitHub Actions it's the `NOTIFY_FROM_EMAIL` repository variable (Terraform runs get it as
+`TF_VAR_notify_from_email`). Running Terraform by hand? Put it in an untracked
+`infra/envs/dev/terraform.tfvars` (or `export TF_VAR_notify_from_email=...`):
+
+```hcl
+notify_from_email = "hello@example.org"
+```
+
+**2. Verify the sender address in SES.** The first apply makes SES email a verification link to
+`notify_from_email`. Click it, or no email can be sent. (Check the spam folder, and
+**Amazon SES → Configuration → Identities** shows its status.)
+
+**3. Move SES out of the sandbox.** A new SES account is in the *sandbox*: it can only email
+addresses that are verified too (up to 200 a day), so sign-up confirmations and reminders to
+anyone else are rejected. To email the public, open **Amazon SES → Account dashboard → Request
+production access** in `eu-west-2` and explain the use (community clean-up notifications to people
+who signed up, with unsubscribe links). Until it's granted, add each tester's address as an SES
+identity.
+
+**4. (Optional) Google sign-in.** Without it people can still use email and password.
+1. In the [Google Cloud console](https://console.cloud.google.com/), open **APIs & Services →
+   OAuth consent screen** and set it up (external; the app name, support email and the
+   `openid`, `email` and `profile` scopes).
+2. **Credentials → Create credentials → OAuth client ID → Web application.** Under *Authorised
+   JavaScript origins* add `https://<cognito domain>`. Under *Authorised redirect URIs* add
+   `https://<cognito domain>/oauth2/idpresponse`. `<cognito domain>` is the `cognito_domain`
+   output (e.g. `lets-clean-brum-dev.auth.eu-west-2.amazoncognito.com`). On a first apply it isn't
+   known yet, but it's `<project>-<environment>` (or `cognito_domain_prefix`) followed by
+   `.auth.eu-west-2.amazoncognito.com`.
+3. Copy the client ID and secret into GitHub: the repository **variable** `GOOGLE_CLIENT_ID` and
+   the repository **secret** `GOOGLE_CLIENT_SECRET`. The secret is never written to a file or
+   the repository. By hand, use `export TF_VAR_google_client_id=...` and
+   `export TF_VAR_google_client_secret=...`. Terraform won't accept a client ID without a secret.
+
+**5. Add repository variables and secrets** (Settings → Secrets and variables → Actions), after
+the first apply:
+
+| Name | Kind | Value |
+|---|---|---|
+| `NOTIFY_FROM_EMAIL` | variable | the sender address (needed before the first plan or apply) |
+| `GOOGLE_CLIENT_ID` | variable | from the Google Cloud console (optional) |
+| `GOOGLE_CLIENT_SECRET` | **secret** | from the Google Cloud console (optional) |
+| `COGNITO_DOMAIN` | variable | `terraform -chdir=infra/envs/dev output -raw cognito_domain` |
+| `COGNITO_CLIENT_ID` | variable | `terraform -chdir=infra/envs/dev output -raw cognito_app_client_id` |
+| `REMINDERS_FUNCTION_NAME` | variable, optional | `terraform ... output -raw reminders_function_name` (default `lets-clean-brum-dev-reminders`) |
+
+The frontend build bakes `COGNITO_DOMAIN` and `COGNITO_CLIENT_ID` in, so re-run the
+**Frontend deploy** workflow after setting them. **Backend deploy** now updates both the API and
+reminders functions. Also run it once after the first apply: both functions start as a stand-in
+that answers 503.
+
+**6. Make someone a moderator.** Moderators can change the status of and delete any clean-up, and
+use `/admin`. They need an account first (sign in once). Then:
+
+```bash
+aws cognito-idp admin-add-user-to-group \
+  --user-pool-id "$(terraform -chdir=infra/envs/dev output -raw cognito_user_pool_id)" \
+  --username "someone@example.org" \
+  --group-name moderators
+```
+
+They sign out and in again to pick the group up. If they signed in with Google, their username is
+a generated one that starts with `google_`: find it with `aws cognito-idp list-users`.
+
+**Cost.** Cognito's Lite tier is free for the first 10,000 monthly active users signing in
+directly or with Google, and Cognito sends its own verification and password-reset emails for
+free (up to 50 a day). SES is about $0.10 per 1,000 emails. EventBridge Scheduler's free tier
+(14 million invocations a month) covers the one daily run. The user pool and the Signups table have
+deletion protection on; set `cognito_deletion_protection` or `signups_deletion_protection` to
+`false` first to tear them down.
 
 ### Recreating the Events table
 
@@ -132,7 +212,10 @@ is built with the API's address baked in, then uploaded:
 ```bash
 cd frontend
 npm ci
-VITE_API_BASE_URL="$(terraform -chdir=../infra/envs/dev output -raw api_url)" npm run build
+VITE_API_BASE_URL="$(terraform -chdir=../infra/envs/dev output -raw api_url)" \
+VITE_COGNITO_DOMAIN="$(terraform -chdir=../infra/envs/dev output -raw cognito_domain)" \
+VITE_COGNITO_CLIENT_ID="$(terraform -chdir=../infra/envs/dev output -raw cognito_app_client_id)" \
+npm run build
 scripts/deploy.sh \
   "$(terraform -chdir=../infra/envs/dev output -raw web_bucket_name)" \
   "$(terraform -chdir=../infra/envs/dev output -raw cloudfront_distribution_id)"
@@ -141,8 +224,8 @@ scripts/deploy.sh \
 `deploy.sh` caches the hashed files under `assets/` for a year and makes browsers re-check
 `index.html` every time, then invalidates CloudFront so the new version shows straight away. The
 **frontend-deploy** workflow (`.github/workflows/frontend-deploy.yml`) runs the checks, builds
-with the API address from the `API_URL` repository variable and runs `deploy.sh` whenever a change
-under `frontend/` reaches `main`. It needs the repository variables `AWS_ROLE_ARN`, `API_URL`,
+with the API address from the `API_URL` repository variable (and the sign-in settings from `COGNITO_DOMAIN` and `COGNITO_CLIENT_ID`) and runs `deploy.sh` whenever a change
+under `frontend/` reaches `main`. It needs the repository variables `AWS_ROLE_ARN`, `API_URL`, `COGNITO_DOMAIN`, `COGNITO_CLIENT_ID`,
 `WEB_BUCKET_NAME` and `CLOUDFRONT_DISTRIBUTION_ID`, from `terraform output` in `infra/envs/dev`. Backend-only
 changes don't trigger it.
 
@@ -182,7 +265,7 @@ To switch them on:
    has one) and the roles.
 2. If `envs/dev` was applied before the permissions boundary existed (the Lambda's role gains
    `permissions_boundary`), the CI role can attach it itself, so no manual apply is needed.
-3. In GitHub, go to **Settings → Secrets and variables → Actions → Variables** and add three
+3. In GitHub, go to **Settings → Secrets and variables → Actions → Variables** and add these
    repository *variables* (they aren't secret):
 
    | Variable | Value |
@@ -191,14 +274,17 @@ To switch them on:
    | `AWS_PLAN_ROLE_ARN` | `terraform -chdir=infra/bootstrap output -raw github_actions_plan_role_arn` |
    | `TF_STATE_BUCKET` | `terraform -chdir=infra/bootstrap output -raw state_bucket_name` |
 
+   Then the account variables and secrets in "Accounts, sign-ups and emails" above.
+
 Until `AWS_ROLE_ARN` and `AWS_PLAN_ROLE_ARN` are set, the AWS workflows are skipped, so the
 repository works without an AWS account.
 
 **What the apply role can do.** Only manage resources named `lets-clean-brum-dev-*`, read and write
-`envs/` state in the state bucket, and manage CloudFront and API Gateway (their IDs are generated,
-so they can't be narrowed by name). It can only create IAM roles that carry the
+`envs/` state in the state bucket, and manage CloudFront, API Gateway and Cognito user pools (their
+IDs are generated, so they can't be narrowed by name), plus SES email identities (named after the
+address). It can only create IAM roles that carry the
 `lets-clean-brum-app-role-boundary` permissions boundary, which allows nothing beyond the app's
-table and logs, so a workflow can't hand itself more power. It can attach that boundary to an
+tables, sending email, starting the app's functions and writing logs, so a workflow can't hand itself more power. It can attach that boundary to an
 existing app role, but never remove it or use a different one.
 
 **The plan role is read-only.** It can read `envs/` state and describe the dev resources, nothing
@@ -220,3 +306,6 @@ pull request. Neither needs AWS credentials. To do the same locally:
 terraform -chdir=infra/envs/dev init -backend=false
 terraform -chdir=infra/envs/dev validate
 ```
+
+The bootstrap's permissions boundary and CI policies changed for accounts and email, so re-run
+`terraform apply` in `infra/bootstrap` (by hand) before the first CI apply of the accounts changes.

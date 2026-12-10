@@ -2,6 +2,7 @@
 #   #8  DynamoDB Events table (dynamodb.tf)
 #   #9  Lambda (FastAPI via Mangum) + API Gateway HTTP API (lambda.tf)
 #   #10 S3 + CloudFront for the frontend (frontend.tf)
+#   accounts: Cognito (cognito.tf), Signups table, SES (ses.tf), reminder emails (reminders.tf)
 
 data "aws_caller_identity" "current" {}
 
