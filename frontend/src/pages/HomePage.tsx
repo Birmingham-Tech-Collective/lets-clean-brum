@@ -1,6 +1,9 @@
+import { useState } from 'preact/hooks'
+import { useLocation } from 'preact-iso'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { EventList } from '../components/EventRow'
 import { LoadError, Loading } from '../components/States'
+import { ACCOUNT_DELETED_MESSAGE, takeAccountDeletedFlag } from '../domain/accountNotice'
 import { splitEvents } from '../domain/listing'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useLoad } from '../hooks/useLoad'
@@ -10,10 +13,18 @@ export function HomePage() {
   const api = useEventsApi()
   const now = useLocalNow()
   const [state, reload] = useLoad(() => api.list())
+  const { query } = useLocation()
+  // Read once: the flag (set when sign-out went via Cognito) is cleared as it's taken.
+  const [accountDeleted] = useState(() => takeAccountDeletedFlag() || query.account === 'deleted')
   useDocumentTitle(null)
 
   return (
     <div class="container">
+      {accountDeleted && (
+        <div role="status">
+          <p class="notice notice--success">{ACCOUNT_DELETED_MESSAGE}</p>
+        </div>
+      )}
       <section class="hero">
         <p class="eyebrow">Birmingham litter picks</p>
         <h1 class="hero__title">An hour, a bin bag, and your neighbours.</h1>

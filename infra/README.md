@@ -87,7 +87,7 @@ and commit the changed lock file.
 |---|---|
 | `dynamodb.tf` | The `lets-clean-brum-dev-events` table: partition key `event_id`, on-demand billing, point-in-time recovery on. Deletion protection is on; set `events_deletion_protection = false` before destroying it. |
 | `frontend.tf` | A private S3 bucket for the built frontend, and a CloudFront distribution in front of it: HTTPS on the free `*.cloudfront.net` address, origin access control (only CloudFront can read the bucket), long caching for hashed files, security headers, and every app route (`/events/…`, `/admin`) answered with `index.html`. Cheapest price class (Europe and North America). |
-| `lambda.tf` | The `lets-clean-brum-dev-api` Lambda (Python 3.12, arm64) running FastAPI through Mangum; its log group (14 days); a role that can only use the events and signups tables, send email from the verified address and write its own logs; and an API Gateway **HTTP API** with CORS and throttling (10 requests/second, bursts of 20) in front of it. |
+| `lambda.tf` | The `lets-clean-brum-dev-api` Lambda (Python 3.12, arm64) running FastAPI through Mangum; its log group (14 days); a role that can only use the events and signups tables, delete users from the user pool (account deletion), send email from the verified address and write its own logs; and an API Gateway **HTTP API** with CORS and throttling (10 requests/second, bursts of 20) in front of it. |
 | `dynamodb.tf` (continued) | The `lets-clean-brum-dev-signups` table: partition key `event_id`, sort key `signup_id`, indexes `by_email` and `by_token`, on-demand, point-in-time recovery and deletion protection on, and a time-to-live on `expires_at` so unconfirmed sign-ups clear themselves. |
 | `cognito.tf` | Accounts: a Cognito user pool (Lite tier) with email as the username, self sign-up and a `moderators` group; the hosted sign-in page at `<prefix>.auth.eu-west-2.amazoncognito.com`; a public app client for the frontend (authorization code flow with PKCE); and, once `google_client_id` is set, Google as an identity provider. |
 | `ses.tf` | The verified sender address for notification emails (`notify_from_email`). |
@@ -152,9 +152,10 @@ variables → Actions). The first three rows should already be set from step 1:
 | `GOOGLE_CLIENT_SECRET` | **secret** | from the Google Cloud console (optional) |
 | `COGNITO_DOMAIN` | variable | `terraform -chdir=infra/envs/dev output -raw cognito_domain` |
 | `COGNITO_CLIENT_ID` | variable | `terraform -chdir=infra/envs/dev output -raw cognito_app_client_id` |
+| `CONTACT_EMAIL` | variable, optional | an address people can write to about their data. Shown on the privacy page; without it the page points to the collective's GitHub instead |
 | `REMINDERS_FUNCTION_NAME` | variable, optional | `terraform ... output -raw reminders_function_name` (default `lets-clean-brum-dev-reminders`) |
 
-The frontend build bakes `COGNITO_DOMAIN` and `COGNITO_CLIENT_ID` in, so re-run the
+The frontend build bakes `COGNITO_DOMAIN`, `COGNITO_CLIENT_ID` and `CONTACT_EMAIL` in, so re-run the
 **Frontend deploy** workflow after setting them. **Backend deploy** now updates both the API and
 reminders functions. Also run it once after the first apply: both functions start as a stand-in
 that answers 503. (A merge that changes `backend/` and `infra/` runs both workflows at once; on
@@ -188,6 +189,29 @@ deletion protection on (the Signups table's point-in-time recovery is billed per
 By default the user pool only lets the CloudFront site sign in. Local development uses fake dev
 sign-in, so you only need `cognito_extra_callback_origins = ["http://localhost:5173"]` to try real
 Cognito from a local frontend.
+
+### Privacy notice and account deletion
+
+The site has a privacy notice at `/privacy` (linked from the footer, the sign-up panel and the
+sign-in page) and a **Delete my account** button on `/my`. Three things for the owner:
+
+- **Review the wording.** The notice is plain-English text in `frontend/src/pages/PrivacyPage.tsx`,
+  written to describe what the app actually does (what's collected, who sees it, how long it's
+  kept). It isn't legal advice: someone responsible for the collective should read it, change
+  anything that isn't right, and update its "Last updated" date whenever it changes.
+- **Set `CONTACT_EMAIL`** (optional repository variable, see step 5) so people can write to a real
+  inbox about their data, then re-run **Frontend deploy**.
+- **Check the ICO data protection fee.** UK organisations that handle personal data usually have to
+  pay the ICO a fee unless an exemption applies; many not-for-profit organisations are exempt. The
+  ICO's [self-assessment](https://ico.org.uk/for-organisations/data-protection-fee/data-protection-fee-self-assessment/)
+  tells you which applies. (Not legal advice.)
+
+Deleting an account lets the API call `cognito-idp:AdminDeleteUser` on the user pool. That permission
+is in the Lambda role (`lambda.tf`) and in the permissions boundary in `infra/bootstrap`, so
+**re-apply `infra/bootstrap` by hand before the next apply of `envs/dev`**, or the role change is
+rejected. The CI roles' own deny on `cognito-idp:Admin*` stays: it limits what CI itself can call.
+The role also gets `dynamodb:Scan` on the Signups table, so sign-ups made under an older email
+address can be found by account id.
 
 ### Recreating the Events table
 

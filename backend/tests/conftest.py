@@ -32,7 +32,7 @@ from fastapi.testclient import TestClient
 
 from app.api.container import Container
 from app.config import Settings, get_settings
-from app.infrastructure.auth import DevTokenVerifier
+from app.infrastructure.auth import DevTokenVerifier, InMemoryAccountDirectory
 from app.infrastructure.memory_repository import InMemoryEventRepository, InMemorySignupRepository
 from app.infrastructure.notifiers import InMemoryNotifier
 from app.main import create_app
@@ -70,7 +70,12 @@ def notifier() -> InMemoryNotifier:
 
 
 @pytest.fixture
-def container(repository, signups, notifier, clock) -> Container:
+def accounts() -> InMemoryAccountDirectory:
+    return InMemoryAccountDirectory()
+
+
+@pytest.fixture
+def container(repository, signups, notifier, clock, accounts) -> Container:
     return Container.build(
         repository,
         signups,
@@ -79,6 +84,7 @@ def container(repository, signups, notifier, clock) -> Container:
         clock,
         SequentialIds(),
         site_url="https://clean.example",
+        accounts=accounts,
     )
 
 

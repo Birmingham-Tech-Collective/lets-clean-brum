@@ -115,6 +115,15 @@ data "aws_iam_policy_document" "app_role_boundary" {
     resources = [for name in local.env_names : "arn:aws:dynamodb:${var.aws_region}:${local.account_id}:table/${name}"]
   }
 
+  # "Delete my account": the API may remove a user from the app's user pools, nothing more. (The
+  # CI roles' own Deny on cognito-idp:Admin* is unaffected: it limits what CI itself can call, not
+  # what a role it creates may be given.)
+  statement {
+    sid       = "DeleteAccounts"
+    actions   = ["cognito-idp:AdminDeleteUser"]
+    resources = ["arn:aws:cognito-idp:${var.aws_region}:${local.account_id}:userpool/*"]
+  }
+
   # Notification emails. SES identities are named after the address, so they can't be matched
   # by project prefix. With notify_from_email set, only that From address is allowed; without
   # it any identity in the account is (the role policies in envs/dev still narrow it).

@@ -1,7 +1,9 @@
 """TokenVerifier adapters: Amazon Cognito in AWS, and a fake-user verifier for local development."""
 
 import logging
+from typing import Any
 
+import boto3
 import jwt
 from jwt import PyJWKClient
 
@@ -70,6 +72,7 @@ class CognitoTokenVerifier:
             email=email,
             name=name,
             is_moderator=MODERATORS_GROUP in groups,
+            username=str(claims.get("cognito:username") or claims["sub"]),
         )
 
 
@@ -98,3 +101,30 @@ class RejectingTokenVerifier:
 
     def verify(self, token: str) -> Principal:
         raise NotAuthenticated("Sign-in isn't configured")
+
+
+class CognitoAccountDirectory:
+    """Deletes accounts from the Cognito user pool. Needs `cognito-idp:AdminDeleteUser`."""
+
+    def __init__(self, region: str, user_pool_id: str, client: Any = None) -> None:
+        self._user_pool_id = user_pool_id
+        self._client = client or boto3.client("cognito-idp", region_name=region)
+
+    def delete_user(self, username: str) -> None:
+        try:
+            self._client.admin_delete_user(UserPoolId=self._user_pool_id, Username=username)
+        except self._client.exceptions.UserNotFoundException:
+            logger.info("Account %s was already deleted", username)
+
+
+class InMemoryAccountDirectory:
+    """Local development and tests: nothing to delete from, so it just remembers what was
+    deleted."""
+
+    def __init__(self) -> None:
+        self.deleted: list[str] = []
+
+    def delete_user(self, username: str) -> None:
+        if username not in self.deleted:
+            self.deleted.append(username)
+        logger.info("Account %s deleted (nothing to delete it from in this mode)", username)

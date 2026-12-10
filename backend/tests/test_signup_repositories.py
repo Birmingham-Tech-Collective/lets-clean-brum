@@ -248,3 +248,16 @@ def test_the_signups_table_has_a_ttl_on_expires_at(monkeypatch):
         ttl = resource.meta.client.describe_time_to_live(TableName="Signups")
         assert ttl["TimeToLiveDescription"]["AttributeName"] == "expires_at"
         assert ttl["TimeToLiveDescription"]["TimeToLiveStatus"] in ("ENABLED", "ENABLING")
+
+
+def test_list_for_user_finds_signups_whatever_email_they_used(repository):
+    repository.add(make_signup(1, user_id="u1"))
+    repository.add(make_signup(2, event_id="e2", email="new@example.org", user_id="u1"))
+    repository.add(make_signup(3, email="gus@example.org", user_id="u2"))
+    repository.add(make_signup(4, email="guest@example.org"))
+
+    assert sorted(s.unsubscribe_token for s in repository.list_for_user("u1")) == [
+        "token-1",
+        "token-2",
+    ]
+    assert repository.list_for_user("nobody") == []

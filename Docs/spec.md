@@ -56,12 +56,18 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 7. **Leaving:** a signed-in person can take themselves off an upcoming clean-up, from a "Leave" button on `/my` or in the "You're signed up" panel on the event page. A dialog asks "Leave this clean-up?" ("Keep my place" / "Yes, leave"); afterwards the clean-up disappears from `/my` (announced to screen readers) and the count drops. Guests leave with the unsubscribe link in any email. Leaving is only possible while the clean-up is upcoming.
 8. **Who's coming:** the organiser of a clean-up, and moderators, see a "Who's coming (N)" section on its page: the names of everyone confirmed, in the order they signed up, with guests marked "(guest)", or "No one has signed up yet". It shows names only, never email addresses, and nobody else sees it.
 
+### Flow E: Privacy and deleting your account
+1. **Privacy notice:** `/privacy` explains in plain English who is responsible (the Birmingham Tech Collective), what is collected, why, who can see what (organisers and moderators see attendee **names**, never emails), where it's kept (AWS London), how long (confirmed sign-ups are deleted 30 days after the clean-up, unconfirmed guest sign-ups after 7 days, accounts until deleted), the person's rights (including complaining to the ICO) and how to delete their details. It shows a "Last updated" date and is linked from the footer, the sign-up panel and the sign-in page. The contact address comes from the optional build setting `VITE_CONTACT_EMAIL` (repository variable `CONTACT_EMAIL`); without it the page points to the collective's GitHub. The wording needs the owner's review: it describes what the app does and isn't legal advice, and it must change whenever the app collects something new.
+2. **Delete my account:** a section at the bottom of `/my`. Its dialog says what will happen (sign-ups removed; upcoming clean-ups you organise are cancelled and everyone signed up is emailed; past ones stay without your name, shown as "a former organiser"; your sign-in is deleted) and only goes ahead once the person types `DELETE`. The field is labelled, a wrong entry gives an error message and returns focus to the field, and cancelling returns focus to the button that opened it.
+3. **What happens on the server** (`DELETE /me`, in this order so a failed attempt can simply be repeated): every sign-up the account made is deleted (found by email and by account id); each clean-up they organise is cancelled if upcoming, using the normal cancellation email with the reason "the organiser closed their account", and then loses its organiser id and name; finally the Cognito user is deleted. Deleting a user that's already gone counts as success.
+4. **Afterwards** the browser forgets the session. With Cognito it is sent through Cognito's logout page back to the home page (which only accepts the plain `/` address, so a one-time flag carries the message); elsewhere it goes to `/?account=deleted`. Either way the home page shows a notice in a status region: "Your account and the details we held about you have been deleted."
+
 ### Roles and permissions
 
 | Who | Can do |
 |---|---|
 | **Guest** (not signed in) | Browse events, see attendee counts, sign up with a name and email, unsubscribe from an email link |
-| **Signed-in user** | Everything a guest can, plus post clean-ups, sign up in one click, see their own sign-ups, and leave a clean-up |
+| **Signed-in user** | Everything a guest can, plus post clean-ups, sign up in one click, see their own sign-ups, leave a clean-up, and delete their own account and data |
 | **Organiser** (the account that posted an event) | Edit that event's details and cancel it, while it is still upcoming (not mark it completed or reopen it), and see the names of who's coming |
 | **Moderator** (member of the `moderators` group in Cognito) | Edit any event's details, set any status, delete any event, see who's coming to any event, and use `/admin` |
 
@@ -134,13 +140,14 @@ All bodies are JSON. Send `Authorization: Bearer <Cognito ID token>` where an ac
 | `POST /unsubscribe` | anyone with the token | `{token}` cancels that sign-up |
 | `GET /me` | signed in | Who you are, and whether you're a moderator |
 | `GET /me/events` | signed in | The clean-ups you organised, soonest first |
+| `DELETE /me` | signed in | Delete your account and data (Flow E): your sign-ups go, upcoming clean-ups you organise are cancelled (attendees emailed) and every clean-up you organised loses your name, then your Cognito user is deleted. `204`; safe to repeat |
 | `GET /me/signups` | signed in | The clean-ups you've confirmed you're going to (each has `event_id` and its `event`, including `status`, so the UI knows whether you can still leave) |
 
 Errors keep one shape: `404 {"detail": "Event not found"}`, `422` with a list of field errors, `401` (with `WWW-Authenticate: Bearer`), `403` and `409` (the action doesn't fit the event's state, e.g. leaving a clean-up that has finished).
 
 ### Accounts
 
-Accounts are [Amazon Cognito](https://aws.amazon.com/cognito/): a user pool with email + password sign-up and Google as a federated identity provider, using Cognito's managed login page and the OAuth2 authorization code flow with PKCE. The backend verifies the ID token (signature against the pool's public keys, issuer, audience, expiry, and that the email is verified) on each request; there are no sessions to store. Local development swaps in fake `dev:` tokens (see the backend README), which the backend refuses to accept when running against real AWS.
+Accounts are [Amazon Cognito](https://aws.amazon.com/cognito/): a user pool with email + password sign-up and Google as a federated identity provider, using Cognito's managed login page and the OAuth2 authorization code flow with PKCE. The backend verifies the ID token (signature against the pool's public keys, issuer, audience, expiry, and that the email is verified) on each request; there are no sessions to store. Deleting an account calls Cognito's `AdminDeleteUser` through an `AccountDirectory` port (the Cognito adapter uses the token's `cognito:username`; local development just records the deletion), and the API's IAM role is allowed that one call on the user pool. The ID token a person already holds keeps passing the signature check until it expires (up to an hour), but the account's data is gone, so it can no longer be used for anything. Local development swaps in fake `dev:` tokens (see the backend README), which the backend refuses to accept when running against real AWS.
 
 **Access pattern to keep in mind:** since this is NoSQL, "list all events" means scanning the whole table — fine at this scale (a few hundred/thousand rows), but worth explicitly noting as a NoSQL modelling lesson: in a bigger system you'd add a secondary index (e.g. on `status` or `date_time`) rather than scanning. Not needed for v1.
 

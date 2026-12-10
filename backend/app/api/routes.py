@@ -151,6 +151,14 @@ def me(principal: RequiredPrincipal) -> MeOut:
     )
 
 
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT, tags=["me"])
+def delete_me(container: ContainerDep, principal: RequiredPrincipal) -> Response:
+    """Delete your account and data: your sign-ups go, clean-ups you organise are cancelled (if
+    upcoming) and lose your name, and your sign-in is removed. Safe to repeat."""
+    container.delete_account.execute(principal)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/me/events", response_model=list[EventOut], tags=["me"])
 def my_events(container: ContainerDep, principal: RequiredPrincipal) -> list[EventOut]:
     """The clean-ups you organised, soonest first."""

@@ -171,6 +171,9 @@ export function SignInPage() {
               {NOT_CONFIGURED_MESSAGE} You can still browse every clean-up and sign up to one as a guest.
             </p>
           )}
+          <p class="muted">
+            <a href="/privacy">How we use your details</a>
+          </p>
           <p class="auth__guest">
             <a href={guestPath}>Continue as a guest</a>
             <span class="muted"> You can browse every clean-up and sign up to one without an account.</span>

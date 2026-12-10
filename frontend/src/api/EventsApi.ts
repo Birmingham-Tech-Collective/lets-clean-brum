@@ -47,6 +47,12 @@ export interface EventsApi {
   myEvents(): Promise<CleanUpEvent[]>
   /** Clean-ups the signed-in person is going to, soonest first. */
   mySignups(): Promise<MySignup[]>
+  /**
+   * Deletes the signed-in person's account and data: their sign-ups go, clean-ups they organise
+   * are cancelled (if upcoming; attendees are emailed) and lose their name, and their sign-in is
+   * removed. Safe to repeat. The caller then signs out locally.
+   */
+  deleteAccount(): Promise<void>
 }
 
 /** The server rejected the input. `fields` maps a field name (e.g. "date_time") to a message. */

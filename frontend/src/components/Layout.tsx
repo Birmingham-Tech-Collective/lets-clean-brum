@@ -47,6 +47,10 @@ export function Footer() {
           <a class="site-footer__link" href="https://github.com/Birmingham-Tech-Collective">
             Birmingham Tech Collective
           </a>
+          {' · '}
+          <a class="site-footer__link" href="/privacy">
+            Privacy
+          </a>
         </p>
       </div>
     </footer>

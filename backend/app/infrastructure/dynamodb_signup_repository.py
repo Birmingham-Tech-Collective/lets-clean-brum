@@ -7,7 +7,7 @@ and the duplicate check) and `by_token` (unsubscribe links).
 
 from typing import Any
 
-from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
 from app.domain import Signup, signup_id_for
@@ -89,6 +89,20 @@ class DynamoDbSignupRepository:
 
     def list_for_email(self, email: str) -> list[Signup]:
         items = self._query(IndexName=BY_EMAIL, KeyConditionExpression=Key("email").eq(email))
+        return [from_item(i) for i in items]
+
+    def list_for_user(self, user_id: str) -> list[Signup]:
+        # A filtered scan: there's no index on user_id because only account deletion asks, which
+        # is rare and fine at community scale (see Docs/spec.md § 4). It finds sign-ups made under
+        # an email address the account has since changed, which by_email can't.
+        items: list[dict[str, Any]] = []
+        kwargs: dict[str, Any] = {"FilterExpression": Attr("user_id").eq(user_id)}
+        while True:
+            page = self._table.scan(**kwargs)
+            items.extend(page.get("Items", []))
+            if "LastEvaluatedKey" not in page:
+                break
+            kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
         return [from_item(i) for i in items]
 
     def confirm(

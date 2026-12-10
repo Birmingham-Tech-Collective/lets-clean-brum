@@ -12,6 +12,7 @@ from app.application.permissions import (
     require_moderator,
 )
 from app.application.ports import (
+    AccountDirectory,
     Clock,
     EventRepository,
     IdGenerator,
@@ -598,3 +599,53 @@ class SendTodayReminders:
                     logger.exception("Couldn't release reminder for %s", signup.email)
             sent += len(claimed) - len(failed)
         return sent
+
+
+class DeleteAccount:
+    """The signed-in user closes their account and we remove what we hold about them.
+
+    In order: their sign-ups go; the clean-ups they organise are cancelled if still upcoming
+    (their attendees get the usual cancellation email, with the reason) and then lose the
+    organiser's name, so past ones stay on the site as "a former organiser"; last of all the
+    account itself. The account goes last and every step can be repeated, so if something fails
+    part-way the person can simply try again."""
+
+    CANCEL_REASON = "the organiser closed their account"
+
+    def __init__(
+        self,
+        repository: EventRepository,
+        signups: SignupRepository,
+        notifications: AttendeeNotifications,
+        accounts: AccountDirectory,
+    ) -> None:
+        self._repository = repository
+        self._signups = signups
+        self._notifications = notifications
+        self._accounts = accounts
+
+    def execute(self, principal: Principal) -> None:
+        self._delete_signups(principal)
+        for event in self._repository.list_for_organiser(principal.user_id):
+            if event.status is EventStatus.UPCOMING:
+                updated = self._repository.update_status(event.event_id, EventStatus.CANCELLED)
+                if updated is not None:
+                    self._notifications.event_cancelled(
+                        updated,
+                        self._notifications.attendees(event.event_id),
+                        self.CANCEL_REASON,
+                    )
+            self._repository.anonymise_organiser(event.event_id)
+        self._accounts.delete_user(principal.account_username)
+
+    def _delete_signups(self, principal: Principal) -> None:
+        # By email (an index lookup) and by account id (catches an address they've since changed).
+        found = {
+            (s.event_id, s.signup_id): s
+            for s in [
+                *self._signups.list_for_email(principal.email.lower()),
+                *self._signups.list_for_user(principal.user_id),
+            ]
+        }
+        for event_id, signup_id in found:
+            self._signups.delete(event_id, signup_id)

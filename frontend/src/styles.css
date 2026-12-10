@@ -1030,6 +1030,23 @@ a:hover {
   align-self: flex-start;
 }
 
+/* Long-form text such as the privacy notice */
+.prose section {
+  margin-top: 1.5rem;
+}
+
+.prose h2 {
+  font-size: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.prose ul {
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
 /* Confirm dialog */
 .dialog-backdrop {
   position: fixed;

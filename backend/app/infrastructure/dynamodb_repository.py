@@ -118,3 +118,17 @@ class DynamoDbEventRepository:
     def delete(self, event_id: str) -> bool:
         response = self._table.delete_item(Key={"event_id": event_id}, ReturnValues="ALL_OLD")
         return "Attributes" in response
+
+    def anonymise_organiser(self, event_id: str) -> Event | None:
+        try:
+            response = self._table.update_item(
+                Key={"event_id": event_id},
+                UpdateExpression="REMOVE organiser_id, organiser_name",
+                ConditionExpression="attribute_exists(event_id)",
+                ReturnValues="ALL_NEW",
+            )
+        except ClientError as error:
+            if error.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return None
+            raise
+        return from_item(response["Attributes"])

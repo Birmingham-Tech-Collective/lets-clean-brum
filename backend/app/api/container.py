@@ -8,6 +8,7 @@ from fastapi import Request
 
 from app.application.notifications import AttendeeNotifications
 from app.application.ports import (
+    AccountDirectory,
     Clock,
     EventRepository,
     IdGenerator,
@@ -19,6 +20,7 @@ from app.application.use_cases import (
     ConfirmSignup,
     CountSignups,
     CreateEvent,
+    DeleteAccount,
     DeleteEvent,
     GetEvent,
     LeaveSignup,
@@ -34,8 +36,10 @@ from app.application.use_cases import (
 )
 from app.config import Settings
 from app.infrastructure.auth import (
+    CognitoAccountDirectory,
     CognitoTokenVerifier,
     DevTokenVerifier,
+    InMemoryAccountDirectory,
     RejectingTokenVerifier,
 )
 from app.infrastructure.memory_repository import InMemoryEventRepository, InMemorySignupRepository
@@ -64,6 +68,7 @@ class Container:
     count_signups: CountSignups
     unsubscribe: Unsubscribe
     leave_signup: LeaveSignup
+    delete_account: DeleteAccount
     list_attendees: ListAttendees
     list_my_events: ListMyEvents
     list_my_signups: ListMySignups
@@ -79,6 +84,7 @@ class Container:
         clock: Clock,
         ids: IdGenerator,
         site_url: str = "http://localhost:5173",
+        accounts: AccountDirectory | None = None,
     ) -> "Container":
         notifications = AttendeeNotifications(signups, notifier, site_url)
         return cls(
@@ -94,6 +100,9 @@ class Container:
             count_signups=CountSignups(repository, signups),
             unsubscribe=Unsubscribe(repository, signups),
             leave_signup=LeaveSignup(repository, signups),
+            delete_account=DeleteAccount(
+                repository, signups, notifications, accounts or InMemoryAccountDirectory()
+            ),
             list_attendees=ListAttendees(repository, signups, clock),
             list_my_events=ListMyEvents(repository),
             list_my_signups=ListMySignups(repository, signups),
@@ -146,6 +155,12 @@ def build_token_verifier(settings: Settings) -> TokenVerifier:
     )
 
 
+def build_account_directory(settings: Settings) -> AccountDirectory:
+    if settings.auth_mode == "cognito" and settings.cognito_user_pool_id:
+        return CognitoAccountDirectory(settings.aws_region, settings.cognito_user_pool_id)
+    return InMemoryAccountDirectory()
+
+
 def build_notifier(settings: Settings) -> Notifier:
     if settings.notifier == "ses":
         return SesNotifier(settings.notify_from_email, settings.aws_region)
@@ -167,6 +182,7 @@ def build_container(settings: Settings) -> Container:
         clock,
         UuidGenerator(),
         settings.site_url,
+        build_account_directory(settings),
     )
 
 

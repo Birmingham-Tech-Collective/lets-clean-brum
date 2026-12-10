@@ -9,3 +9,10 @@ class Principal:
     email: str
     name: str
     is_moderator: bool = False
+    username: str | None = None
+    """What the sign-in provider calls this account (Cognito's `cognito:username`), which can differ
+    from `user_id`. Needed to delete the account; falls back to `user_id`."""
+
+    @property
+    def account_username(self) -> str:
+        return self.username or self.user_id

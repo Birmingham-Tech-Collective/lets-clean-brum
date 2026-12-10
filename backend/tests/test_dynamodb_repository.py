@@ -192,3 +192,20 @@ def test_list_for_organiser_returns_only_that_accounts_events(table):
     repository.add(make_event("legacy"))
     assert [e.event_id for e in repository.list_for_organiser("u1")] == ["a"]
     assert repository.list_for_organiser("nobody") == []
+
+
+def test_anonymise_organiser_removes_only_the_organiser(table):
+    repository = DynamoDbEventRepository(table)
+    repository.add(replace(make_event("a"), organiser_id="u1", organiser_name="Olivia"))
+
+    updated = repository.anonymise_organiser("a")
+
+    assert updated == make_event("a")
+    assert repository.get("a") == make_event("a")
+    assert repository.list_for_organiser("u1") == []
+
+
+def test_anonymise_organiser_does_not_create_missing_events(table):
+    repository = DynamoDbEventRepository(table)
+    assert repository.anonymise_organiser("missing") is None
+    assert repository.get("missing") is None
