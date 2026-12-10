@@ -56,3 +56,6 @@ crash.*.log
 # Aspire (the file-based AppHost builds outside the repo)
 ####################################
 .aspire/
+
+# Lambda packaging output
+backend/build/
