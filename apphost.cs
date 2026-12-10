@@ -4,16 +4,21 @@
 
 // Local development for Let's Clean Brum: `aspire run` from the repo root.
 //
-// Default: DynamoDB Local in Docker + the FastAPI backend + the Vite frontend.
+// Default: DynamoDB Local and Mailpit (a catch-all inbox for the emails the app sends) in Docker,
+// + the FastAPI backend + the Vite frontend.
 // Mock mode (no Docker needed): `LCB_USE_MOCKS=true aspire run`, or the "mocks" profile in
-// apphost.run.json. The backend then uses its in-memory repository with sample clean-ups.
+// apphost.run.json. The backend then uses its in-memory repository with sample clean-ups, and
+// writes emails to its log instead of sending them.
+//
+// Both modes use AUTH_MODE=dev: fake sign-in tokens, never real Cognito. The backend refuses
+// that setting when it's pointed at real AWS.
 
 var builder = DistributedApplication.CreateBuilder(args);
 
 var useMocks = IsTrue(builder.Configuration["UseMocks"]) || IsTrue(builder.Configuration["LCB_USE_MOCKS"]);
 Console.WriteLine(useMocks
     ? "Mock mode: in-memory backend with sample data, no Docker."
-    : "DynamoDB Local in Docker. No Docker? Run with LCB_USE_MOCKS=true.");
+    : "DynamoDB Local and Mailpit in Docker. No Docker? Run with LCB_USE_MOCKS=true.");
 
 var api = builder.AddUvicornApp("api", "./backend", "app.main:app")
     .WithUv()
@@ -27,7 +32,9 @@ var api = builder.AddUvicornApp("api", "./backend", "app.main:app")
 if (useMocks)
 {
     api.WithEnvironment("REPOSITORY_BACKEND", "memory")
-        .WithEnvironment("SEED_SAMPLE_DATA", "true");
+        .WithEnvironment("SEED_SAMPLE_DATA", "true")
+        .WithEnvironment("AUTH_MODE", "dev")
+        .WithEnvironment("NOTIFIER", "log");
 }
 else
 {
@@ -35,10 +42,21 @@ else
         .WithHttpEndpoint(targetPort: 8000, name: "http")
         .WithArgs("-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory");
 
+    // Mailpit accepts any email on SMTP (1025) and shows it in a web inbox (8025).
+    var mailpit = builder.AddContainer("mailpit", "axllent/mailpit", "v1.34.1")
+        .WithEndpoint(targetPort: 1025, name: "smtp", scheme: "tcp")
+        .WithHttpEndpoint(targetPort: 8025, name: "http")
+        .WithUrlForEndpoint("http", url => url.DisplayText = "Mailpit (emails)");
+
     api.WithEnvironment("REPOSITORY_BACKEND", "dynamodb")
         .WithEnvironment("DYNAMODB_ENDPOINT", dynamo.GetEndpoint("http"))
         .WithEnvironment("AUTO_CREATE_TABLE", "true")
-        .WaitFor(dynamo);
+        .WithEnvironment("AUTH_MODE", "dev")
+        .WithEnvironment("NOTIFIER", "smtp")
+        .WithEnvironment("SMTP_HOST", mailpit.GetEndpoint("smtp").Property(EndpointProperty.Host))
+        .WithEnvironment("SMTP_PORT", mailpit.GetEndpoint("smtp").Property(EndpointProperty.Port))
+        .WaitFor(dynamo)
+        .WaitFor(mailpit);
 }
 
 // The Vite dev server proxies /api to the backend (see frontend/vite.config), using the

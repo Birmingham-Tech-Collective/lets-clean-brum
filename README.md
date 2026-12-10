@@ -2,9 +2,9 @@
 
 A community litter clean-up event organiser for Birmingham Tech Collective — and a guided, end-to-end learning project for a developer building their first full-stack app.
 
-Local litter-pickers post clean-up events (where, when, what to bring) via a simple form; anyone can browse upcoming events; an admin can update status or remove an event.
+Local litter-pickers post clean-up events (where, when, what to bring) via a simple form; anyone can browse upcoming events and sign up to one; organisers can edit or cancel their events; moderators can update a status or remove an event.
 
-The project is deliberately kept to plain CRUD — no RSVPs, photos, maps, email or logins — so the focus stays on the fundamentals: building a working local app, then deploying it to AWS with infrastructure as code and CI/CD.
+The project is deliberately kept small — CRUD, accounts, a simple sign-up list and a few emails; no photos or maps — so the focus stays on the fundamentals: building a working local app, then deploying it to AWS with infrastructure as code and CI/CD.
 
 Full spec: [Docs/spec.md](Docs/spec.md)
 
@@ -13,6 +13,7 @@ Full spec: [Docs/spec.md](Docs/spec.md)
 - **Frontend:** Preact + TypeScript on Vite
 - **Backend:** Python + FastAPI
 - **Database:** DynamoDB
+- **Accounts and email:** Amazon Cognito (Google or email + password) and Amazon SES
 - **Hosting:** AWS Lambda (via [Mangum](https://mangum.io/)) + API Gateway for the backend, and S3 + CloudFront for the frontend
 - **Infrastructure as code:** Terraform
 - **CI/CD:** GitHub Actions
@@ -73,7 +74,8 @@ That starts:
 | Resource | What it is |
 |---|---|
 | `dynamodb` | DynamoDB Local in Docker (in-memory, so data resets on restart) |
-| `api` | The FastAPI backend (`backend/`). Aspire runs `uv sync` for you and creates the `Events` table on start-up |
+| `mailpit` | [Mailpit](https://mailpit.axllent.org/) in Docker: a fake mail server that catches every email the app sends. Its `http` link opens the inbox |
+| `api` | The FastAPI backend (`backend/`). Aspire runs `uv sync` for you and creates the `Events` and `Signups` tables on start-up |
 | `frontend` | The Vite dev server (`frontend/`). It proxies `/api` to the backend, so there's no CORS setup |
 
 Open the dashboard link printed in the terminal, then click the `frontend` URL. The `api` resource links to the Swagger docs at `/docs`.
@@ -90,7 +92,13 @@ LCB_USE_MOCKS=true aspire run
 
 (PowerShell: `$env:LCB_USE_MOCKS="true"; aspire run`.)
 
-This skips the DynamoDB container and runs the backend against its in-memory repository with a few sample clean-ups. Nothing is saved between runs.
+This skips the DynamoDB and Mailpit containers and runs the backend against its in-memory repository with a few sample clean-ups. Emails are written to the `api` resource's console log instead of being sent. Nothing is saved between runs.
+
+### Signing in locally
+
+Local runs never talk to Cognito. The backend runs with `AUTH_MODE=dev`, which accepts fake tokens of the form `dev:<user_id>:<email>:<name>` (add `:moderator` for a moderator), for example `dev:olivia:olivia@example.org:Olivia Organiser:moderator`. They aren't signed, so the backend refuses `AUTH_MODE=dev` when it is pointed at real AWS DynamoDB.
+
+To try the API with Swagger at `/docs`, click **Authorize** and paste one of those tokens. In Docker mode, sign-up and update emails show up in the Mailpit inbox; in mock mode they appear in the `api` log. The sample clean-ups belong to `dev:dev-organiser:organiser@example.org:Olivia Organiser`.
 
 ### Running the parts by hand
 
@@ -99,7 +107,7 @@ You can still run each part without Aspire. Backend, in memory mode (or copy `ba
 ```bash
 cd backend
 uv sync
-REPOSITORY_BACKEND=memory SEED_SAMPLE_DATA=true uv run uvicorn app.main:app --reload
+REPOSITORY_BACKEND=memory SEED_SAMPLE_DATA=true AUTH_MODE=dev uv run uvicorn app.main:app --reload
 ```
 
 Frontend, in a second terminal (the dev server proxies `/api` to `http://127.0.0.1:8000`):
@@ -130,7 +138,7 @@ Paths are relative to the `frontend` URL shown in the Aspire dashboard.
 | `/events` | All clean-ups: search, upcoming grouped by weekend, then finished or cancelled |
 | `/events/<id>` | One clean-up: when, where, what to bring |
 | `/organise` | Post a clean-up, then a confirmation with a link to share |
-| `/admin` | For moderators: change a clean-up's status or delete it. Not linked from the public pages, so bookmark it |
+| `/admin` | For moderators: change a clean-up's status or delete it |
 
 To work on the frontend without any backend, run `npm run dev:mock` in `frontend/`. It uses an in-memory API with sample clean-ups. See [frontend/README.md](frontend/README.md).
 
