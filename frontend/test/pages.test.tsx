@@ -16,6 +16,18 @@ describe('home', () => {
   })
 })
 
+describe('footer', () => {
+  it('credits the Birmingham Tech Collective with a link', () => {
+    renderAt('/')
+    const footer = screen.getByRole('contentinfo')
+    expect(footer).toHaveTextContent('Powered by the Birmingham Tech Collective')
+    expect(within(footer).getByRole('link', { name: 'Birmingham Tech Collective' })).toHaveAttribute(
+      'href',
+      'https://github.com/Birmingham-Tech-Collective',
+    )
+  })
+})
+
 describe('events list', () => {
   it('groups upcoming events and lists finished or cancelled ones separately', async () => {
     renderAt('/events')
