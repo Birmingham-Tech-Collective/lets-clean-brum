@@ -122,8 +122,8 @@ export function OrganisePage() {
     return (
       <Confirmation
         event={created}
-        onPostAnother={(likeThis) => {
-          setValues(likeThis ? { ...values, date: '' } : EMPTY_VALUES)
+        onPostAnother={() => {
+          setValues(EMPTY_VALUES)
           setErrors({})
           setCreated(null)
           window.scrollTo?.(0, 0)

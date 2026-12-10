@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/preact'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EventsApi } from '../src/api'
 import { ApiError } from '../src/api/EventsApi'
 import { event, makeApi, renderAt } from './helpers'
@@ -72,6 +72,47 @@ describe('event detail', () => {
   })
 })
 
+describe('sharing from the event page', () => {
+  const setShare = (share: unknown) => Object.defineProperty(navigator, 'share', { value: share, configurable: true })
+  afterEach(() => {
+    delete (navigator as { share?: unknown }).share
+    vi.restoreAllMocks()
+  })
+
+  it('offers the full link, Copy link and Share… for an upcoming clean-up', async () => {
+    const share = vi.fn().mockResolvedValue(undefined)
+    setShare(share)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    renderAt('/events/sample-2')
+    const url = `${window.location.origin}/events/sample-2`
+    expect(await screen.findByLabelText('Link to share')).toHaveValue(url)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy link' }))
+    expect(writeText).toHaveBeenCalledWith(url)
+    expect(await screen.findByText('Link copied')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Share…' }))
+    expect(share).toHaveBeenCalledWith({ title: 'Digbeth canal towpath clean-up', url })
+  })
+
+  it('says so when copying fails, and hides Share… where unsupported', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    renderAt('/events/sample-2')
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy link' }))
+    expect(await screen.findByText(/Couldn’t copy/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Share…' })).toBeNull()
+  })
+
+  it('is not shown for a clean-up that has finished', async () => {
+    renderAt('/events/e1', makeApi([event({ status: 'completed' })]))
+    await screen.findByRole('heading', { level: 1, name: 'Cannon Hill Park litter pick' })
+    expect(screen.queryByLabelText('Link to share')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull()
+  })
+})
+
 describe('organise', () => {
   async function fill(values: Partial<Record<string, string>> = {}) {
     const v = {
@@ -109,7 +150,7 @@ describe('organise', () => {
     expect(screen.getByText('Saturday 16 January 2027 at 10:00')).toBeInTheDocument()
   })
 
-  it('posts once, shows the confirmation and can prefill another like it', async () => {
+  it('posts once, shows the confirmation and can start another', async () => {
     const api = makeApi([])
     const create = vi.spyOn(api, 'create')
     renderAt('/organise', api)
@@ -123,11 +164,10 @@ describe('organise', () => {
     expect(create).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText('Link to share')).toHaveValue(`${window.location.origin}/events/new-1`)
     expect(screen.getByRole('link', { name: 'View your clean-up' })).toHaveAttribute('href', '/events/new-1')
-    expect(screen.getByText('Reference: new-1')).toBeInTheDocument()
+    expect(screen.queryByText(/Reference:/)).toBeNull()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Post another like this' }))
-    expect(screen.getByLabelText('Name of your clean-up')).toHaveValue('Canal pick')
-    expect(screen.getByLabelText('Meeting point')).toHaveValue('Typhoo Wharf steps')
+    await userEvent.click(screen.getByRole('button', { name: 'Post another clean-up' }))
+    expect(screen.getByLabelText('Name of your clean-up')).toHaveValue('')
     expect(screen.getByLabelText('Date')).toHaveValue('')
   })
 

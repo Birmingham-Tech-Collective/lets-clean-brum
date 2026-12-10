@@ -770,14 +770,15 @@ a:hover {
   gap: 0.75rem;
 }
 
-.share__status {
-  font-weight: 600;
+.share__url {
+  min-height: 0;
+  resize: none;
+  overflow-wrap: anywhere;
+  field-sizing: content;
 }
 
-.reference {
-  color: var(--muted);
-  font-size: 1rem;
-  overflow-wrap: anywhere;
+.share__status {
+  font-weight: 600;
 }
 
 /* Phones */
