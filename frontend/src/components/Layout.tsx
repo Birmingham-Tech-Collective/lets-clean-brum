@@ -42,14 +42,12 @@ export function Footer() {
   return (
     <footer class="site-footer">
       <div class="site-footer__inner">
-        <span>Let's Clean Brum</span>
-        <span aria-hidden="true">·</span>
-        <span>
-          Powered by the{' '}
-          <a class="site-footer__link" href="https://github.com/Birmingham-Tech-Collective" rel="noopener">
+        <p class="site-footer__text">
+          Let's Clean Brum · Powered by the{' '}
+          <a class="site-footer__link" href="https://github.com/Birmingham-Tech-Collective">
             Birmingham Tech Collective
           </a>
-        </span>
+        </p>
       </div>
     </footer>
   )
