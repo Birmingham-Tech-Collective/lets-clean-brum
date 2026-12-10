@@ -43,6 +43,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - name: Warn if the API address isn't set
+        if: vars.API_URL == ''
+        run: echo "::warning::API_URL isn't set, so this build calls /api (fine for checks; the deploy job refuses to ship it)"
       - run: npm run build
         env:
           VITE_API_BASE_URL: ${{ vars.API_URL }}
@@ -50,6 +53,7 @@ jobs:
         with:
           name: frontend-dist
           path: frontend/dist
+          if-no-files-found: error
           retention-days: 7
 
   deploy:
@@ -89,4 +93,15 @@ jobs:
           aws-region: eu-west-2
 
       - name: Upload and invalidate
-        run: frontend/scripts/deploy.sh "${{ vars.WEB_BUCKET_NAME }}" "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}"
+        env:
+          WEB_BUCKET_NAME: ${{ vars.WEB_BUCKET_NAME }}
+          CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+        run: frontend/scripts/deploy.sh "$WEB_BUCKET_NAME" "$CLOUDFRONT_DISTRIBUTION_ID"
+
+      - name: Check the site answers
+        env:
+          WEB_BUCKET_NAME: ${{ vars.WEB_BUCKET_NAME }}
+          CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+        run: |
+          domain=$(aws cloudfront get-distribution --id "$CLOUDFRONT_DISTRIBUTION_ID" --query 'Distribution.DomainName' --output text)
+          curl -fsS --max-time 10 -o /dev/null "https://$domain/" && echo "https://$domain/ is up"
