@@ -91,7 +91,7 @@ and commit the changed lock file.
 | `dynamodb.tf` (continued) | The `lets-clean-brum-dev-signups` table: partition key `event_id`, sort key `signup_id`, indexes `by_email` and `by_token`, on-demand, point-in-time recovery and deletion protection on, and a time-to-live on `expires_at` so unconfirmed sign-ups clear themselves. |
 | `cognito.tf` | Accounts: a Cognito user pool (Lite tier) with email as the username, self sign-up and a `moderators` group; the hosted sign-in page at `<prefix>.auth.eu-west-2.amazoncognito.com`; a public app client for the frontend (authorization code flow with PKCE); and, once `google_client_id` is set, Google as an identity provider. |
 | `dynamodb.tf` (continued) | The `lets-clean-brum-dev-reports` table: partition key `report_id`, index `by_reporter` (`reporter_id`, `created_at`), on-demand, point-in-time recovery and deletion protection on, and a time-to-live on `expires_at` (the daily upload counters). |
-| `photos.tf` | The private `lets-clean-brum-dev-photos-<account id>` bucket for report photos: all public access blocked, owner-enforced, SSE-S3, **no versioning**, uploads under `staged/` expire after a day, incomplete multipart uploads are aborted, and a bucket policy that lets only the CloudFront distribution read `photos/*`. Its own origin access control. `frontend.tf` adds the bucket as a second origin and a `photos/*` behaviour (GET/HEAD, compressed, the managed caching policy; the SPA rewrite is not attached). |
+| `photos.tf` | The private `lets-clean-brum-dev-photos-<account id>` bucket for report photos: all public access blocked, owner-enforced, SSE-S3, **no versioning**, uploads under `staged/` expire after a day (24 to 48 hours in practice: S3 lifecycle rules run once a day at midnight UTC), incomplete multipart uploads are aborted, and a bucket policy that lets only the CloudFront distribution read `photos/*`. Its own origin access control. `frontend.tf` adds the bucket as a second origin and a `photos/*` behaviour (GET/HEAD, the managed caching policy; the SPA rewrite is not attached). |
 | `ses.tf` | The verified sender address for notification emails (`notify_from_email`). |
 | `reminders.tf` | The `lets-clean-brum-dev-reminders` Lambda (same code as the API, handler `reminders_handler`) with its own role and log group, and an EventBridge Scheduler schedule that runs it at 07:00 Europe/London every day. |
 
@@ -202,17 +202,39 @@ ships the code, frontend-deploy ships the pages). The new API code without the t
 report calls, and the new pages without the API show errors.
 
 **Order of operations.**
-1. **Re-apply `infra/bootstrap` by hand, first.** The permissions boundary gained an S3 statement
-   (`s3:GetObject/PutObject/DeleteObject` on `lets-clean-brum-<env>-photos-*` objects only); until
-   you apply it, the API role's new photo permission is rejected and the apply fails with
-   AccessDenied. The CI roles' own policies already cover the new table, bucket and CloudFront
-   changes (they match the `lets-clean-brum-dev-*` names, and CloudFront is allowed), and the plan
-   role already reads all of them.
+1. **Re-apply `infra/bootstrap` by hand, first.** The permissions boundary gained two S3
+   statements for the photos bucket: `s3:GetObject/PutObject/DeleteObject` on its objects and
+   `s3:ListBucket` on the bucket (without ListBucket, S3 answers a missing photo with 403 instead of
+   404, which the API would turn into a 500). The CI roles' own policies already cover the new
+   table, bucket and CloudFront changes (they match the `lets-clean-brum-dev-*` names, and
+   CloudFront is allowed), and the plan role already reads all of them. **If you skip this step the
+   apply still succeeds** (IAM accepts a role policy that goes beyond its boundary), but the
+   boundary silently cuts the API's photo permissions and photo calls fail at runtime with
+   AccessDenied. So check after the apply (below).
 2. Merge. `terraform-apply` creates the table, bucket, origin access control and behaviour, and
    updates the Lambda (memory and settings). CloudFront takes a few minutes to deploy.
 3. `backend-deploy` and `frontend-deploy` run for their own changes. The zip is about 33 MB (Pillow
    is the big new dependency), under Lambda's 50 MB limit for a direct upload, which is what the
    workflow and the commands above use. If it ever nears 50 MB, upload it through S3 instead.
+
+**Check after the apply.** Confirm the boundary is the new one, and that the role may use the bucket
+(or simply post a test report with a photo from the app):
+
+```bash
+ROLE=lets-clean-brum-dev-api-role
+BUCKET=$(terraform -chdir=infra/envs/dev output -raw photos_bucket_name)
+aws iam get-role --role-name "$ROLE" --query Role.PermissionsBoundary
+aws iam simulate-principal-policy \
+  --policy-source-arn "$(aws iam get-role --role-name "$ROLE" --query Role.Arn --output text)" \
+  --action-names s3:PutObject s3:GetObject s3:DeleteObject --resource-arns "arn:aws:s3:::$BUCKET/staged/x.jpg" \
+  --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output text
+aws iam simulate-principal-policy \
+  --policy-source-arn "$(aws iam get-role --role-name "$ROLE" --query Role.Arn --output text)" \
+  --action-names s3:ListBucket --resource-arns "arn:aws:s3:::$BUCKET" \
+  --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output text
+```
+
+Every decision should be `allowed` (`implicitDeny` means the bootstrap re-apply is missing).
 
 **How photos flow.** The browser resizes a photo and sends it to the API (`POST /photos`), which
 checks it, re-encodes it without location data and saves it as `staged/<id>.jpg`. Saving a

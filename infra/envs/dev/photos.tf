@@ -45,7 +45,9 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "photos" {
 resource "aws_s3_bucket_lifecycle_configuration" "photos" {
   bucket = aws_s3_bucket.photos.id
 
-  # An upload that was never attached to a report (the person left the form) is cleared after a day.
+  # An upload that was never attached to a report (the person left the form) is cleared after a
+  # day. S3 runs lifecycle rules once a day at midnight UTC, so it can live 24 to 48 hours; nothing
+  # may rely on exactly 24.
   rule {
     id     = "expire-staged-uploads"
     status = "Enabled"

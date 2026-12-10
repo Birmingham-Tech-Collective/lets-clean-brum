@@ -104,7 +104,7 @@ data "aws_iam_policy_document" "api" {
   # Photos (backend/app/infrastructure/photo_storage.py): an upload is staged/<id>.jpg, and
   # saving a report copies it to photos/<report>/<id>.jpg (CopyObject needs read on the source and
   # write on the destination) and deletes the staged copy. HeadObject (a staged photo's owner)
-  # needs GetObject. No ListBucket, and no access to anything else in the bucket.
+  # needs GetObject. No access to anything else in the bucket.
   statement {
     sid     = "ReportPhotos"
     actions = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
@@ -112,6 +112,17 @@ data "aws_iam_policy_document" "api" {
       "${aws_s3_bucket.photos.arn}/staged/*",
       "${aws_s3_bucket.photos.arn}/photos/*",
     ]
+  }
+
+  # Without s3:ListBucket, S3 answers a request for a key that doesn't exist with 403 AccessDenied
+  # instead of 404, and the adapter only treats 404 as "missing" (an expired, used or deleted
+  # staged photo would become a 500). No s3:prefix condition: HeadObject and CopyObject carry no
+  # prefix, so a condition would fail and S3 would still say 403. This lets the role list keys,
+  # but it can only read, write and delete under staged/ and photos/ (above).
+  statement {
+    sid       = "ReportPhotosBucket"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.photos.arn]
   }
 
   # Account deletion finds sign-ups by account id with a filtered scan (rare, small table). Scan

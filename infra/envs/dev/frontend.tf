@@ -79,7 +79,7 @@ resource "aws_cloudfront_distribution" "web" {
 
   # Report photos come from their own bucket. Requests for /photos/<report>/<photo>.jpg go to it
   # as they are (the keys are photos/...), and the SPA rewrite below is not attached here, so a
-  # missing photo is a plain error rather than index.html.
+  # missing photo is a plain error rather than index.html. (No compression: they're JPEGs.)
   origin {
     origin_id                = "photos-bucket"
     domain_name              = aws_s3_bucket.photos.bucket_regional_domain_name
@@ -96,7 +96,6 @@ resource "aws_cloudfront_distribution" "web" {
     viewer_protocol_policy     = "redirect-to-https"
     allowed_methods            = ["GET", "HEAD"]
     cached_methods             = ["GET", "HEAD"]
-    compress                   = true
     cache_policy_id            = data.aws_cloudfront_cache_policy.caching_optimized.id
     response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security_headers.id
   }
