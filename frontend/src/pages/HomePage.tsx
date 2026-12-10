@@ -18,8 +18,8 @@ export function HomePage() {
         <p class="eyebrow">Birmingham litter picks</p>
         <h1 class="hero__title">An hour, a bin bag, and your neighbours.</h1>
         <p class="hero__lead">
-          Find a clean-up near you and just turn up on the day. Running one yourself? Post it in under a minute, no
-          account needed.
+          Find a clean-up near you and just turn up on the day. Running one yourself? Post it in under a minute with a
+          free account.
         </p>
         <div class="hero__actions">
           <a class="button button--primary hero__organise" href="/organise">

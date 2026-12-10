@@ -1,20 +1,25 @@
 /**
- * /admin: for moderators (Birmingham Tech Collective volunteers). Not linked from public pages;
- * moderators bookmark it. Lists every event by date so spam and duplicates can be spotted, and
- * lets a moderator change an event's status or delete it.
+ * /admin: for moderators (members of the Cognito `moderators` group). Linked only from a
+ * moderator's account menu. Lists every event by date so spam and duplicates can be spotted, and
+ * lets a moderator change an event's status or delete it. Everyone else gets a friendly message.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useLocation } from 'preact-iso'
 import { ApiError } from '../api/EventsApi'
+import { hasOutbox } from '../api/InMemoryEventsApi'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { MockOutbox } from '../components/MockOutbox'
 import { StatusPill } from '../components/StatusPill'
 import { LoadError, Loading } from '../components/States'
 import { parseLocal, postedDateTime, shortDate, whenShort } from '../domain/dates'
 import { type CleanUpEvent, type EventStatus, STATUS_LABELS, STATUSES } from '../domain/event'
 import { isOverdue } from '../domain/listing'
+import { useUser } from '../hooks/useAuth'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { useLoad } from '../hooks/useLoad'
 import { useLocalNow } from '../hooks/useNow'
+import { signInPath } from '../hooks/useRequireSignIn'
 
 type Filter = 'all' | 'overdue' | EventStatus
 
@@ -35,6 +40,42 @@ function failure(action: string, error: unknown): string {
 }
 
 export function AdminPage() {
+  const user = useUser()
+  const { url } = useLocation()
+  if (user?.is_moderator) return <Moderation />
+  return <ModeratorsOnly signedInAs={user?.name ?? null} next={url} />
+}
+
+function ModeratorsOnly({ signedInAs, next }: { signedInAs: string | null; next: string }) {
+  useDocumentTitle('Moderators only')
+  return (
+    <div class="container container--form">
+      <div class="card">
+        <h1 class="page-title">Moderators only</h1>
+        {signedInAs ? (
+          <p>
+            You're signed in as {signedInAs}, which isn't a moderator account. If you think it should be, ask a Birmingham
+            Tech Collective volunteer.
+          </p>
+        ) : (
+          <p>This page is for the volunteers who look after the clean-ups. If that's you, sign in to carry on.</p>
+        )}
+        <div class="confirmation__actions">
+          {!signedInAs && (
+            <a class="button button--primary" href={signInPath(next)}>
+              Sign in
+            </a>
+          )}
+          <a class="button button--secondary" href="/events">
+            Browse clean-ups
+          </a>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Moderation() {
   const api = useEventsApi()
   const now = useLocalNow()
   const [state, reload] = useLoad(() => api.list())
@@ -184,7 +225,8 @@ export function AdminPage() {
       <div class="admin-head">
         <h1 class="page-title">Manage clean-ups</h1>
         <p class="muted">
-          Change a clean-up's status, or spot spam and duplicates. Titles open in a new tab.
+          Change a clean-up's status, or spot spam and duplicates. Titles open in a new tab. Anyone signed up is emailed
+          when a clean-up is cancelled or deleted.
         </p>
       </div>
 
@@ -327,6 +369,8 @@ export function AdminPage() {
           )}
         </>
       )}
+
+      {hasOutbox(api) && <MockOutbox api={api} />}
 
       {confirming &&
         (() => {

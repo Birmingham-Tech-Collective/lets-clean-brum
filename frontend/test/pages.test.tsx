@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EventsApi } from '../src/api'
 import { ApiError } from '../src/api/EventsApi'
-import { event, makeApi, renderAt } from './helpers'
+import { event, makeApi, OLIVIA, renderAt } from './helpers'
 
 describe('home', () => {
   it('shows the hero and the next three upcoming clean-ups', async () => {
@@ -73,7 +73,7 @@ describe('event detail', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Digbeth canal towpath clean-up' })).toBeInTheDocument()
     expect(screen.getByText('Sunday 10 January 2027')).toBeInTheDocument()
     expect(screen.getByText('Starts 11:00')).toBeInTheDocument()
-    expect(screen.getByText('No sign-up, just turn up')).toBeInTheDocument()
+    expect(screen.getByText("Signing up is optional, just turn up if you'd rather")).toBeInTheDocument()
     expect(screen.getByText('Typhoo Wharf steps, Digbeth B9')).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: '← All clean-ups' })).toHaveLength(2)
     await waitFor(() => expect(document.title).toBe('Digbeth canal towpath clean-up · Sun 10 Jan'))
@@ -162,7 +162,7 @@ describe('organise', () => {
   }
 
   it('shows an error summary, focuses it and keeps what was typed', async () => {
-    renderAt('/organise')
+    renderAt('/organise', makeApi([], OLIVIA))
     await fill({ title: '', date: '2027-01-01' })
     await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
 
@@ -175,13 +175,13 @@ describe('organise', () => {
   })
 
   it('echoes the date in words', async () => {
-    renderAt('/organise')
+    renderAt('/organise', makeApi([], OLIVIA))
     await fill()
     expect(screen.getByText('Saturday 16 January 2027 at 10:00')).toBeInTheDocument()
   })
 
   it('shows a format example and says the weekday of the chosen date', async () => {
-    renderAt('/organise')
+    renderAt('/organise', makeApi([], OLIVIA))
     expect(screen.getByText('For example, 19/12/2026')).toBeInTheDocument()
     expect(screen.getByLabelText('Date')).toHaveAccessibleDescription(/For example, 19\/12\/2026/)
     fireEvent.input(screen.getByLabelText('Date'), { target: { value: '2026-12-19' } })
@@ -192,7 +192,7 @@ describe('organise', () => {
   })
 
   it('does not announce a weekday for a partly typed year', async () => {
-    renderAt('/organise')
+    renderAt('/organise', makeApi([], OLIVIA))
     fireEvent.input(screen.getByLabelText('Date'), { target: { value: '0020-12-19' } })
     expect(document.getElementById('date-day')?.textContent).toBe('')
     fireEvent.input(screen.getByLabelText('Date'), { target: { value: '1902-12-19' } })
@@ -201,7 +201,7 @@ describe('organise', () => {
   })
 
   it('posts once, shows the confirmation and can start another', async () => {
-    const api = makeApi([])
+    const api = makeApi([], OLIVIA)
     const create = vi.spyOn(api, 'create')
     renderAt('/organise', api)
     await fill()
@@ -222,7 +222,7 @@ describe('organise', () => {
   })
 
   it('opens the posted clean-up from the confirmation and lists it', async () => {
-    renderAt('/organise', makeApi([]))
+    renderAt('/organise', makeApi([], OLIVIA))
     await fill()
     await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
     await userEvent.click(await screen.findByRole('link', { name: 'View your clean-up' }))
@@ -233,7 +233,7 @@ describe('organise', () => {
 
   it('shows "Posting…" and disables the button while waiting', async () => {
     let resolve!: (value: Awaited<ReturnType<EventsApi['create']>>) => void
-    const api = makeApi([])
+    const api = makeApi([], OLIVIA)
     vi.spyOn(api, 'create').mockImplementation(() => new Promise((r) => (resolve = r)))
     renderAt('/organise', api)
     await fill()
@@ -245,7 +245,7 @@ describe('organise', () => {
   })
 
   it('shows server-side validation errors against the right field', async () => {
-    const api = makeApi([])
+    const api = makeApi([], OLIVIA)
     const { ValidationError } = await import('../src/api/EventsApi')
     vi.spyOn(api, 'create').mockRejectedValue(new ValidationError({ location: 'Must be 200 characters or fewer' }))
     renderAt('/organise', api)
@@ -256,7 +256,7 @@ describe('organise', () => {
   })
 
   it('shows a server error that is not about one field at the top of the form', async () => {
-    const api = makeApi([])
+    const api = makeApi([], OLIVIA)
     const { ValidationError } = await import('../src/api/EventsApi')
     vi.spyOn(api, 'create').mockRejectedValue(new ValidationError({ body: 'Field required' }))
     renderAt('/organise', api)
@@ -346,7 +346,7 @@ describe('loading, error and empty states', () => {
   })
 
   it('organise: a failed post keeps the form and posting again works', async () => {
-    const api = makeApi([])
+    const api = makeApi([], OLIVIA)
     vi.spyOn(api, 'create').mockRejectedValueOnce(down())
     renderAt('/organise', api)
     fireEvent.input(screen.getByLabelText('Name of your clean-up'), { target: { value: 'Canal pick' } })

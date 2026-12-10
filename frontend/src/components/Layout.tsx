@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useLocation } from 'preact-iso'
+import { AccountMenu } from './AccountMenu'
 
 function Logo() {
   return (
@@ -30,6 +31,7 @@ export function Header() {
           <a class="button button--primary" href="/organise" aria-current={current(path === '/organise')}>
             Organise a clean-up
           </a>
+          <AccountMenu />
         </nav>
       </div>
     </header>

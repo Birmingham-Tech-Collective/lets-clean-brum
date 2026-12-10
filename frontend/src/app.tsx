@@ -2,10 +2,17 @@ import { useEffect } from 'preact/hooks'
 import { Component, type ComponentChildren } from 'preact'
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso'
 import type { EventsApi } from './api'
+import type { AuthClient } from './auth/AuthClient'
 import { Layout } from './components/Layout'
+import { AuthContext } from './hooks/useAuth'
 import { ApiContext } from './hooks/useEventsApi'
 import { ClockContext } from './hooks/useNow'
+import { AuthCallbackPage } from './pages/AuthCallbackPage'
+import { EditEventPage } from './pages/EditEventPage'
+import { ConfirmPage, UnsubscribePage } from './pages/EmailLinkPages'
 import { EventDetailPage } from './pages/EventDetailPage'
+import { MyPage } from './pages/MyPage'
+import { SignInPage } from './pages/SignInPage'
 import { EventsPage } from './pages/EventsPage'
 import { HomePage } from './pages/HomePage'
 import { AdminPage } from './pages/AdminPage'
@@ -64,8 +71,14 @@ function Routes() {
       <Route path="/" component={HomePage} />
       <Route path="/events" component={EventsPage} />
       <Route path="/events/:id" component={EventDetailPage} />
+      <Route path="/events/:id/edit" component={EditEventPage} />
       <Route path="/organise" component={OrganisePage} />
       <Route path="/admin" component={AdminPage} />
+      <Route path="/my" component={MyPage} />
+      <Route path="/signin" component={SignInPage} />
+      <Route path="/auth/callback" component={AuthCallbackPage} />
+      <Route path="/confirm" component={ConfirmPage} />
+      <Route path="/unsubscribe" component={UnsubscribePage} />
       <Route default component={NotFoundPage} />
     </Router>
   )
@@ -73,12 +86,14 @@ function Routes() {
 
 interface AppProps {
   api: EventsApi
+  auth: AuthClient
   clock?: () => Date
 }
 
-export function App({ api, clock = () => new Date() }: AppProps) {
+export function App({ api, auth, clock = () => new Date() }: AppProps) {
   return (
     <ErrorBoundary>
+    <AuthContext.Provider value={auth}>
     <ApiContext.Provider value={api}>
       <ClockContext.Provider value={clock}>
         <LocationProvider>
@@ -88,6 +103,7 @@ export function App({ api, clock = () => new Date() }: AppProps) {
         </LocationProvider>
       </ClockContext.Provider>
     </ApiContext.Provider>
+    </AuthContext.Provider>
     </ErrorBoundary>
   )
 }
