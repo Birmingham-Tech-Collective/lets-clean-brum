@@ -3,7 +3,7 @@ import { useRef, useState } from 'preact/hooks'
 import { ValidationError } from '../api'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { ErrorIcon, ErrorSummary } from '../components/ErrorSummary'
-import { longDateTime, parseLocal, toIso } from '../domain/dates'
+import { longDate, longDateTime, parseLocal, toIso } from '../domain/dates'
 import { type CleanUpEvent, MAX_LENGTHS } from '../domain/event'
 import {
   combineDateTime,
@@ -133,6 +133,8 @@ export function OrganisePage() {
   }
 
   const when = values.date && values.time ? parseLocal(combineDateTime(values)) : null
+  // Date inputs don't show the weekday, so say it back (and it catches a wrong month or year).
+  const day = values.date ? parseLocal(`${values.date}T00:00`) : null
   const summary = FIELD_ORDER.filter((f) => errors[f]).map((f) => ({ fieldId: f, message: errors[f]! }))
   const minDate = toIso(now).slice(0, 10)
 
@@ -209,7 +211,17 @@ export function OrganisePage() {
         </Field>
 
         <div class="form__row">
-          <Field id="date" label="Date" error={errors.date}>
+          <Field
+            id="date"
+            label="Date"
+            hint="For example, 19/12/2026"
+            error={errors.date}
+            after={
+              <p id="date-day" class="field__hint date-day" aria-live="polite">
+                {day ? longDate(day) : ''}
+              </p>
+            }
+          >
             {(describedBy, invalid) => (
               <input
                 id="date"
@@ -218,7 +230,7 @@ export function OrganisePage() {
                 min={minDate}
                 value={values.date}
                 onInput={set('date')}
-                aria-describedby={[describedBy, when ? 'when-echo' : ''].filter(Boolean).join(' ') || undefined}
+                aria-describedby={[describedBy, day ? 'date-day' : '', when ? 'when-echo' : ''].filter(Boolean).join(' ') || undefined}
                 aria-invalid={invalid || undefined}
               />
             )}

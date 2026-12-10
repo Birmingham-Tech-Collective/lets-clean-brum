@@ -163,6 +163,17 @@ describe('organise', () => {
     expect(screen.getByText('Saturday 16 January 2027 at 10:00')).toBeInTheDocument()
   })
 
+  it('shows a format example and says the weekday of the chosen date', async () => {
+    renderAt('/organise')
+    expect(screen.getByText('For example, 19/12/2026')).toBeInTheDocument()
+    expect(screen.getByLabelText('Date')).toHaveAccessibleDescription(/For example, 19\/12\/2026/)
+    fireEvent.input(screen.getByLabelText('Date'), { target: { value: '2026-12-19' } })
+    expect(screen.getByText('Saturday 19 December 2026')).toBeInTheDocument()
+    expect(screen.getByLabelText('Date')).toHaveAccessibleDescription(/Saturday 19 December 2026/)
+    fireEvent.input(screen.getByLabelText('Date'), { target: { value: '' } })
+    expect(screen.queryByText(/Saturday 19 December/)).toBeNull()
+  })
+
   it('posts once, shows the confirmation and can start another', async () => {
     const api = makeApi([])
     const create = vi.spyOn(api, 'create')
