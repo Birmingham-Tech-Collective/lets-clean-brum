@@ -87,6 +87,17 @@ class ListEvents:
         return sorted(self._repository.list_all(), key=lambda e: (e.date_time, e.created_at))
 
 
+class ListMyEvents:
+    """The events the signed-in user organised, soonest first."""
+
+    def __init__(self, repository: EventRepository) -> None:
+        self._repository = repository
+
+    def execute(self, principal: Principal) -> list[Event]:
+        events = self._repository.list_for_organiser(principal.user_id)
+        return sorted(events, key=lambda e: (e.date_time, e.created_at))
+
+
 class UpdateEventDetails:
     """The organiser or a moderator can fix the title, description, location or date and time.
     Anyone signed up is emailed what changed."""

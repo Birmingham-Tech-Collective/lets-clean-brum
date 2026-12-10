@@ -124,6 +124,7 @@ All bodies are JSON. Send `Authorization: Bearer <Cognito ID token>` where an ac
 | `GET /events/{id}/signups/count` | anyone | `{count}` |
 | `POST /unsubscribe` | anyone with the token | `{token}` cancels that sign-up |
 | `GET /me` | signed in | Who you are, and whether you're a moderator |
+| `GET /me/events` | signed in | The clean-ups you organised, soonest first |
 | `GET /me/signups` | signed in | The clean-ups you've signed up to |
 
 Errors keep one shape: `404 {"detail": "Event not found"}`, `422` with a list of field errors, `401` (with `WWW-Authenticate: Bearer`) and `403`.

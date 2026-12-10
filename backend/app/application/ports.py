@@ -14,6 +14,10 @@ class EventRepository(Protocol):
 
     def list_all(self) -> list[Event]: ...
 
+    def list_for_organiser(self, organiser_id: str) -> list[Event]:
+        """Every event posted by this account."""
+        ...
+
     def update_status(self, event_id: str, status: EventStatus) -> Event | None:
         """Change only the status. Returns the updated event, or None if it doesn't exist."""
         ...

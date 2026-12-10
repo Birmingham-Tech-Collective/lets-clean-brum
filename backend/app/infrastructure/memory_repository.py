@@ -21,6 +21,9 @@ class InMemoryEventRepository:
     def list_all(self) -> list[Event]:
         return list(self._events.values())
 
+    def list_for_organiser(self, organiser_id: str) -> list[Event]:
+        return [e for e in list(self._events.values()) if e.organiser_id == organiser_id]
+
     def update_status(self, event_id: str, status: EventStatus) -> Event | None:
         with self._lock:
             event = self._events.get(event_id)

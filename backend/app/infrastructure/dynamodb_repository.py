@@ -63,6 +63,10 @@ class DynamoDbEventRepository:
             kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
         return [from_item(item) for item in items]
 
+    def list_for_organiser(self, organiser_id: str) -> list[Event]:
+        # A filtered scan, like list_all: fine at this scale (see Docs/spec.md § 4).
+        return [e for e in self.list_all() if e.organiser_id == organiser_id]
+
     def update_status(self, event_id: str, status: EventStatus) -> Event | None:
         # The condition stops an update from re-creating an event that was just deleted.
         try:

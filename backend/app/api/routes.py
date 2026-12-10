@@ -115,6 +115,12 @@ def me(principal: RequiredPrincipal) -> MeOut:
     )
 
 
+@router.get("/me/events", response_model=list[EventOut], tags=["me"])
+def my_events(container: ContainerDep, principal: RequiredPrincipal) -> list[EventOut]:
+    """The clean-ups you organised, soonest first."""
+    return [EventOut.from_domain(e, principal) for e in container.list_my_events.execute(principal)]
+
+
 @router.get("/me/signups", response_model=list[MySignupOut], tags=["me"])
 def my_signups(container: ContainerDep, principal: RequiredPrincipal) -> list[MySignupOut]:
     return [

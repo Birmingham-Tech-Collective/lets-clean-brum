@@ -166,3 +166,28 @@ def test_after_unsubscribing_the_person_can_sign_up_again(client, posted, signup
     again = sign_up(client, body=GUEST)
     assert again.status_code == 200
     assert signups.find("event-1", "gail@example.org").unsubscribe_token != token
+
+
+def test_my_events_lists_only_what_i_organised_soonest_first(
+    client, valid_body, organiser, other_user
+):
+    client.post(
+        "/events",
+        json={**valid_body, "title": "Later", "date_time": "2027-03-01T10:00"},
+        headers=organiser,
+    )
+    client.post("/events", json={**valid_body, "title": "Sooner"}, headers=organiser)
+    client.post("/events", json={**valid_body, "title": "Not mine"}, headers=other_user)
+
+    mine = client.get("/me/events", headers=organiser).json()
+
+    assert [e["title"] for e in mine] == ["Sooner", "Later"]
+    assert all(e["can_edit"] for e in mine)
+    assert [e["title"] for e in client.get("/me/events", headers=other_user).json()] == ["Not mine"]
+
+
+def test_my_events_is_empty_for_a_new_user_and_needs_sign_in(client, posted, moderator):
+    assert client.get("/me/events", headers=moderator).json() == []
+    response = client.get("/me/events")
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"

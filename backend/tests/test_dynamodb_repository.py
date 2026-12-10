@@ -183,3 +183,12 @@ def test_ensure_table_creates_the_signups_table_with_its_indexes(monkeypatch):
 
 def test_settings_default_the_signups_table_name():
     assert Settings(_env_file=None).signups_table_name == "Signups"
+
+
+def test_list_for_organiser_returns_only_that_accounts_events(table):
+    repository = DynamoDbEventRepository(table)
+    repository.add(replace(make_event("a"), organiser_id="u1"))
+    repository.add(replace(make_event("b"), organiser_id="u2"))
+    repository.add(make_event("legacy"))
+    assert [e.event_id for e in repository.list_for_organiser("u1")] == ["a"]
+    assert repository.list_for_organiser("nobody") == []
