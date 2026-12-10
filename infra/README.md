@@ -39,6 +39,15 @@ This creates:
   uses S3 lock files (`use_lockfile`), so there's no DynamoDB lock table to pay for.
 - **A monthly budget** (default $5) that emails you at 80% of actual spend and when the forecast
   passes 100%. It counts usage before credits, so free-tier credits don't hide it.
+- **GitHub's OIDC identity provider** (unless the account already has one), so workflows can sign
+  in without stored keys.
+- **Two IAM roles for GitHub Actions**: `lets-clean-brum-github-actions` (apply) and
+  `lets-clean-brum-github-actions-plan` (read-only plan). See "Running Terraform from GitHub
+  Actions" below.
+- **A permissions boundary policy**, `lets-clean-brum-app-role-boundary`, that caps any IAM role
+  CI creates.
+
+The bootstrap is always applied by hand. CI never plans or applies `infra/bootstrap`.
 
 AWS emails each budget address a confirmation link first. Open it while signed in to this AWS
 account. Until you do, the address shows as *Pending* under **Billing → Budgets → Alerts** in the
@@ -137,6 +146,61 @@ curl -sI "$SITE/" | head -1                    # HTTP/2 200: CloudFront serves t
 curl -sI "$SITE/events/anything" | head -1     # HTTP/2 200: app routes open the app
 curl -sI "https://$BUCKET.s3.amazonaws.com/index.html" | head -1   # 403: S3 itself refuses
 ```
+
+## Running Terraform from GitHub Actions
+
+After the steps above, changes to `infra/envs/dev` don't need a laptop:
+
+- **`terraform-plan.yml`** runs `terraform plan -lock=false` on every pull request that touches
+  `infra/` and posts the plan as a comment (updated on each push). It only ever plans
+  `infra/envs/dev`; `infra/bootstrap` stays manual.
+- **`terraform-apply.yml`** runs `terraform apply` when a change to `infra/envs/dev` is merged to
+  `main`.
+
+They sign in to AWS with **OIDC**: GitHub gives each run a short-lived token, which AWS exchanges
+for temporary credentials. No AWS keys are stored in GitHub. There are two roles, both made by the
+bootstrap:
+
+| Role | Used by | Who can assume it | Access |
+|---|---|---|---|
+| `lets-clean-brum-github-actions` | apply | runs on `main` only | manage `lets-clean-brum-dev-*` resources |
+| `lets-clean-brum-github-actions-plan` | plan | pull requests in this repository (no forks) | read-only |
+
+To switch them on:
+
+1. Apply the bootstrap by hand (step 1). It also creates GitHub's identity provider in your
+   account (set `create_github_oidc_provider = false` in `terraform.tfvars` if the account already
+   has one) and the roles.
+2. If `envs/dev` was applied before the permissions boundary existed (the Lambda's role gains
+   `permissions_boundary`), the CI role can attach it itself, so no manual apply is needed.
+3. In GitHub, go to **Settings → Secrets and variables → Actions → Variables** and add three
+   repository *variables* (they aren't secret):
+
+   | Variable | Value |
+   |---|---|
+   | `AWS_ROLE_ARN` | `terraform -chdir=infra/bootstrap output -raw github_actions_role_arn` |
+   | `AWS_PLAN_ROLE_ARN` | `terraform -chdir=infra/bootstrap output -raw github_actions_plan_role_arn` |
+   | `TF_STATE_BUCKET` | `terraform -chdir=infra/bootstrap output -raw state_bucket_name` |
+
+Until `AWS_ROLE_ARN` and `AWS_PLAN_ROLE_ARN` are set, the AWS workflows are skipped, so the
+repository works without an AWS account.
+
+**What the apply role can do.** Only manage resources named `lets-clean-brum-dev-*`, read and write
+`envs/` state in the state bucket, and manage CloudFront and API Gateway (their IDs are generated,
+so they can't be narrowed by name). It can only create IAM roles that carry the
+`lets-clean-brum-app-role-boundary` permissions boundary, which allows nothing beyond the app's
+table and logs, so a workflow can't hand itself more power. It can attach that boundary to an
+existing app role, but never remove it or use a different one.
+
+**The plan role is read-only.** It can read `envs/` state and describe the dev resources, nothing
+more, and it plans with `-lock=false` so it never writes state. A pull request that edits the
+workflow can't change anything in AWS with it.
+
+**Protect `main`.** Apply runs with `-auto-approve` as soon as a change is merged, and it plans
+afresh, so protect `main` in **Settings → Branches**: require a pull request with a review, and
+require the **Plan infra/envs/dev** check (the Terraform plan workflow) to pass before merging.
+(The workflow only runs for pull requests that touch `infra/`, so GitHub leaves the check pending on
+other pull requests. If that gets in the way, don't require it.)
 
 ## Checking changes without AWS
 

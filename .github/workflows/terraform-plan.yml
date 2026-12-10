@@ -1,0 +1,99 @@
+# On every pull request that changes the dev environment's Terraform, run `terraform plan` against
+# the real AWS account and post the result as a comment, so reviewers see exactly what will change.
+#
+# Needs these repository variables (Settings → Secrets and variables → Actions → Variables), all
+# printed by `terraform output` in infra/bootstrap. Until they're set this workflow is skipped.
+#   AWS_ROLE_ARN       github_actions_role_arn: the apply role (only checked here, to switch on)
+#   AWS_PLAN_ROLE_ARN  github_actions_plan_role_arn: the read-only role this workflow assumes
+#   TF_STATE_BUCKET    state_bucket_name
+#
+# The path filter covers all of infra/, but only infra/envs/dev is planned: infra/bootstrap is
+# always applied by hand and never touched by CI.
+name: Terraform plan
+
+on:
+  pull_request:
+    paths:
+      - infra/**
+      - .github/workflows/terraform-plan.yml
+
+permissions:
+  contents: read
+  id-token: write # to request the OIDC token that AWS exchanges for temporary credentials
+  pull-requests: write # to post the plan comment
+
+concurrency:
+  group: terraform-plan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan infra/envs/dev
+    # Skipped until AWS is set up. Pull requests from forks get no OIDC token, so skip those too.
+    if: vars.AWS_ROLE_ARN != '' && vars.AWS_PLAN_ROLE_ARN != '' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/envs/dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: eu-west-2
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+
+      - name: terraform plan
+        id: plan
+        continue-on-error: true # post the output even when the plan fails, then fail below
+        run: |
+          set -o pipefail
+          terraform plan -input=false -no-color -lock=false 2>&1 | tee plan.txt
+
+      - name: Post the plan on the pull request
+        uses: actions/github-script@v7
+        env:
+          OUTCOME: ${{ steps.plan.outcome }}
+        with:
+          script: |
+            const fs = require('fs')
+            const marker = '<!-- terraform-plan:infra/envs/dev -->'
+            let plan = fs.readFileSync('infra/envs/dev/plan.txt', 'utf8')
+            const summary = (plan.match(/^(Plan:.*|No changes\..*|.*Error:.*)$/m) || ['See the log'])[0]
+            const limit = 60000 // GitHub comments max out at 65,536 characters
+            if (plan.length > limit) plan = '…(start trimmed, see the workflow log)\n' + plan.slice(-limit)
+            const ok = process.env.OUTCOME === 'success'
+            const body = [
+              marker,
+              `### Terraform plan for \`infra/envs/dev\` ${ok ? '✅' : '❌'}`,
+              `**${summary}**`,
+              '<details><summary>Full plan</summary>',
+              '',
+              '```',
+              plan,
+              '```',
+              '</details>',
+              '',
+              `Commit ${context.payload.pull_request.head.sha.slice(0, 7)} · [workflow run](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`,
+            ].join('\n')
+            // Update the previous plan comment rather than adding a new one on every push.
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo, issue_number: context.issue.number, per_page: 100,
+            })
+            const previous = comments.find((c) => c.user.type === 'Bot' && c.body.startsWith(marker))
+            if (previous) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: previous.id, body })
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body })
+            }
+
+      - name: Fail if the plan failed
+        if: steps.plan.outcome != 'success'
+        run: exit 1
