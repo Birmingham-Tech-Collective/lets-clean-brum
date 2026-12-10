@@ -4,6 +4,7 @@
  * frontend runs (and is tested) with no server. Used when VITE_API_MODE=mock.
  */
 import type {
+  Attendee,
   AuthUser,
   EventChanges,
   GuestDetails,
@@ -206,7 +207,7 @@ export class InMemoryEventsApi implements EventsApi {
     if (!user.is_moderator) throw new ApiError('Only moderators can do this', 403)
     const event = this.events.get(eventId)
     if (!event) throw new ApiError('Event not found', 404)
-    const attendees = this.attendees(eventId)
+    const attendees = this.confirmedFor(eventId)
     this.events.delete(eventId)
     for (const signup of this.signupsFor(eventId)) this.signups.delete(signup.signup_id)
     // Deleting an event is news too, but only to people who were going to turn up.
@@ -267,7 +268,7 @@ export class InMemoryEventsApi implements EventsApi {
   async signupCount(eventId: string): Promise<number> {
     await this.pause()
     if (!this.events.has(eventId)) throw new ApiError('Event not found', 404)
-    return this.attendees(eventId).length
+    return this.confirmedFor(eventId).length
   }
 
   async confirmSignup(token: string): Promise<SignupNotice> {
@@ -292,6 +293,33 @@ export class InMemoryEventsApi implements EventsApi {
     this.signups.delete(signup.signup_id)
     this.persist()
     return this.notice(signup)
+  }
+
+  async leave(eventId: string): Promise<void> {
+    await this.pause()
+    const user = this.currentUser()
+    if (!user) throw unauthorised()
+    const event = this.events.get(eventId)
+    if (!event) throw new ApiError('Event not found', 404)
+    if (event.status !== 'upcoming') throw new ApiError('This clean-up is no longer upcoming', 409)
+    const signup = this.find(eventId, user.email.toLowerCase())
+    if (!signup || !signup.confirmed) throw new ApiError('Sign-up not found', 404)
+    this.signups.delete(signup.signup_id)
+    this.persist()
+  }
+
+  async attendees(eventId: string): Promise<Attendee[]> {
+    await this.pause()
+    const user = this.currentUser()
+    if (!user) throw unauthorised()
+    const event = this.events.get(eventId)
+    if (!event) throw new ApiError('Event not found', 404)
+    if (!user.is_moderator && !this.isOrganiser(event, user)) {
+      throw new ApiError("Only the organiser or a moderator can see who's coming", 403)
+    }
+    return this.confirmedFor(eventId)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+      .map((s) => ({ name: s.name, signed_up_at: s.created_at, guest: s.user_id === null }))
   }
 
   async myEvents(): Promise<CleanUpEvent[]> {
@@ -374,7 +402,7 @@ export class InMemoryEventsApi implements EventsApi {
     return [...this.signups.values()].filter((s) => s.event_id === eventId)
   }
 
-  private attendees(eventId: string): StoredSignup[] {
+  private confirmedFor(eventId: string): StoredSignup[] {
     return this.signupsFor(eventId).filter((s) => s.confirmed)
   }
 
@@ -422,7 +450,7 @@ export class InMemoryEventsApi implements EventsApi {
     ])
   }
 
-  private emailAttendees(event: StoredEvent, kind: 'updated' | 'cancelled', changes: [string, string, string][] = [], to = this.attendees(event.event_id)) {
+  private emailAttendees(event: StoredEvent, kind: 'updated' | 'cancelled', changes: [string, string, string][] = [], to = this.confirmedFor(event.event_id)) {
     const when = whenLabel(event.date_time)
     for (const signup of to) {
       const links: MockEmailLink[] = [

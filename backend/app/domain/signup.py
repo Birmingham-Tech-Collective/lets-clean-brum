@@ -31,7 +31,8 @@ class Signup:
     """Guests start unconfirmed and only count, and get emails, once they click the link in the
     confirmation email. Signed-in users are confirmed straight away."""
     expires_at: int | None = None
-    """Unix time after which an unconfirmed sign-up is dropped (also a DynamoDB TTL attribute).
-    Cleared on confirmation."""
+    """Unix time after which the sign-up is dropped (also a DynamoDB TTL attribute). An
+    unconfirmed sign-up lasts 7 days; a confirmed one is kept until 30 days after the clean-up
+    starts."""
     confirmation_sent_at: str | None = None
     """UTC, ISO 8601: when the confirmation email last went out, to limit re-sends."""

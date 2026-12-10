@@ -40,8 +40,8 @@ def update_status(repository, notifications) -> UpdateEventStatus:
 
 
 @pytest.fixture
-def update_details(repository, notifications, clock) -> UpdateEventDetails:
-    return UpdateEventDetails(repository, notifications, clock)
+def update_details(repository, signups, notifications, clock) -> UpdateEventDetails:
+    return UpdateEventDetails(repository, signups, notifications, clock)
 
 
 @pytest.fixture

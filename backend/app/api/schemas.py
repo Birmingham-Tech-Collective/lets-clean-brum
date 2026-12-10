@@ -98,6 +98,18 @@ class SignupPending(BaseModel):
     status: Literal["check_your_email"] = "check_your_email"
 
 
+class AttendeeOut(BaseModel):
+    """One person who's coming. Names only: the organiser never sees email addresses."""
+
+    name: str
+    signed_up_at: str
+    guest: bool
+
+    @classmethod
+    def from_domain(cls, signup: Signup) -> "AttendeeOut":
+        return cls(name=signup.name, signed_up_at=signup.created_at, guest=signup.user_id is None)
+
+
 class MySignupOut(SignupOut):
     event: EventOut
 

@@ -17,6 +17,13 @@ export interface Signup {
   created_at: string
 }
 
+/** One person who's coming, as the organiser sees them: a name, never an email address. */
+export interface Attendee {
+  name: string
+  signed_up_at: string
+  guest: boolean
+}
+
 export interface MySignup extends Signup {
   event: CleanUpEvent
 }

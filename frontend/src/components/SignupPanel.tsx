@@ -7,6 +7,7 @@ import { useUser } from '../hooks/useAuth'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { signInPath } from '../hooks/useRequireSignIn'
 import { Field } from './Field'
+import { LeaveDialog } from './LeaveDialog'
 
 type Phase = 'form' | 'sending' | 'check_email' | 'signed_up'
 
@@ -35,6 +36,10 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
   const [sentTo, setSentTo] = useState('')
   const result = useRef<HTMLHeadingElement>(null)
   const sending = useRef(false)
+  const [leaving, setLeaving] = useState(false)
+  const [left, setLeft] = useState(false)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const leaveButton = useRef<HTMLButtonElement>(null)
 
   const loadCount = () =>
     api.signupCount(event.event_id).then(setCount, () => setCount(null))
@@ -65,10 +70,19 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
     if (phase === 'check_email' || phase === 'signed_up') result.current?.focus()
   }, [phase])
 
+  function didLeave() {
+    setLeaving(false)
+    setLeft(true)
+    setPhase('form')
+    void loadCount()
+    heading.current?.focus()
+  }
+
   async function submit(e: Event) {
     e.preventDefault()
     if (sending.current) return
     setProblem(null)
+    setLeft(false)
 
     if (!user) {
       const found: Record<string, string> = {}
@@ -112,9 +126,15 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
 
   return (
     <section class="card signup" aria-labelledby="signup-title">
-      <h2 id="signup-title">Sign up</h2>
+      <h2 id="signup-title" ref={heading} tabIndex={-1}>
+        Sign up
+      </h2>
       <p class="signup__count" aria-live="polite">
         {countText(count)}
+      </p>
+
+      <p class="visually-hidden" role="status">
+        {left ? "You've left this clean-up." : ''}
       </p>
 
       {phase === 'check_email' && (
@@ -142,7 +162,27 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
             We'll email you if anything changes, and on the morning of the clean-up. Every email has an unsubscribe
             link, so you can change your mind any time.
           </p>
+          {user && (
+            <button
+              ref={leaveButton}
+              type="button"
+              class="button button--secondary signup__leave"
+              onClick={() => setLeaving(true)}
+            >
+              Leave
+            </button>
+          )}
         </div>
+      )}
+
+      {leaving && (
+        <LeaveDialog
+          eventId={event.event_id}
+          eventTitle={event.title}
+          returnFocusTo={leaveButton.current}
+          onLeft={didLeave}
+          onCancel={() => setLeaving(false)}
+        />
       )}
 
       {(phase === 'form' || phase === 'sending') && (

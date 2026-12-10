@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -7,6 +7,8 @@ from app.domain import signup_id_for
 PENDING = {"status": "check_your_email"}
 GUEST = {"name": "Gail Guest", "email": "Gail@Example.org"}
 GAIL = "gail@example.org"
+# The clean-up starts 2027-01-09 10:00 (GMT), so sign-ups are kept until 2027-02-08 10:00 UTC.
+EXPIRES_AT = int(datetime(2027, 2, 8, 10, 0, tzinfo=UTC).timestamp())
 
 
 @pytest.fixture
@@ -80,7 +82,9 @@ def test_a_guest_signup_is_pending_and_sends_one_confirmation(client, posted, si
     assert "Hi Gail Guest," in email.text
 
 
-def test_confirming_counts_the_signup_and_clears_the_expiry(client, posted, signups, notifier):
+def test_confirming_counts_the_signup_and_keeps_it_until_30_days_after_the_event(
+    client, posted, signups, notifier
+):
     sign_up(client, body=GUEST)
     token = signups.find("event-1", GAIL).unsubscribe_token
 
@@ -90,7 +94,7 @@ def test_confirming_counts_the_signup_and_clears_the_expiry(client, posted, sign
     assert response.json() == {"event_id": "event-1", "event_title": posted["title"]}
     stored = signups.find("event-1", GAIL)
     assert stored.confirmed is True
-    assert stored.expires_at is None
+    assert stored.expires_at == EXPIRES_AT
     assert count(client) == 1
     assert len(notifier.sent) == 1  # confirming sends nothing more
 
@@ -196,7 +200,7 @@ def test_a_signed_in_user_is_confirmed_at_once_and_gets_their_own_signup(
     assert body["email"] == "sam@example.org"
     assert "token" not in str(body).lower()
     [stored] = signups.list_for_event("event-1")
-    assert (stored.user_id, stored.confirmed, stored.expires_at) == ("user-2", True, None)
+    assert (stored.user_id, stored.confirmed, stored.expires_at) == ("user-2", True, EXPIRES_AT)
     assert count(client) == 1
     assert notifier.sent == []  # no confirmation email needed
 

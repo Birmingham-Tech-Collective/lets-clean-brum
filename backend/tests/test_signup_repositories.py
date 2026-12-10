@@ -107,6 +107,26 @@ def test_list_for_email_spans_events(repository):
     assert repository.list_for_email("nobody@example.org") == []
 
 
+def test_confirm_can_set_a_new_expiry(repository):
+    signup = make_signup(1, confirmed=False, expires_at=1799999999)
+    repository.add(signup)
+
+    confirmed = repository.confirm("e1", signup.signup_id, 1810000000)
+
+    assert confirmed == replace(signup, confirmed=True, expires_at=1810000000)
+    assert repository.find("e1", "gail@example.org") == confirmed
+
+
+def test_set_expiry_changes_only_the_expiry_and_ignores_missing_signups(repository):
+    signup = make_signup(1, confirmed=True, expires_at=1799999999)
+    repository.add(signup)
+
+    repository.set_expiry("e1", signup.signup_id, 1810000000)
+    repository.set_expiry("e1", signup_id_for("e1", "gone@example.org"), 1810000000)
+
+    assert repository.list_for_event("e1") == [replace(signup, expires_at=1810000000)]
+
+
 def test_confirm_marks_confirmed_and_clears_the_expiry(repository):
     signup = make_signup(1, confirmed=False, expires_at=1799999999)
     repository.add(signup)

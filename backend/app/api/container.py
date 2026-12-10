@@ -21,6 +21,8 @@ from app.application.use_cases import (
     CreateEvent,
     DeleteEvent,
     GetEvent,
+    LeaveSignup,
+    ListAttendees,
     ListEvents,
     ListMyEvents,
     ListMySignups,
@@ -61,6 +63,8 @@ class Container:
     confirm_signup: ConfirmSignup
     count_signups: CountSignups
     unsubscribe: Unsubscribe
+    leave_signup: LeaveSignup
+    list_attendees: ListAttendees
     list_my_events: ListMyEvents
     list_my_signups: ListMySignups
     send_today_reminders: SendTodayReminders
@@ -82,13 +86,15 @@ class Container:
             create_event=CreateEvent(repository, clock, ids),
             list_events=ListEvents(repository),
             get_event=GetEvent(repository),
-            update_event_details=UpdateEventDetails(repository, notifications, clock),
+            update_event_details=UpdateEventDetails(repository, signups, notifications, clock),
             update_event_status=UpdateEventStatus(repository, notifications),
             delete_event=DeleteEvent(repository, signups, notifications),
             sign_up=SignUp(repository, signups, notifications, clock, ids),
             confirm_signup=ConfirmSignup(repository, signups, clock),
             count_signups=CountSignups(repository, signups),
             unsubscribe=Unsubscribe(repository, signups),
+            leave_signup=LeaveSignup(repository, signups),
+            list_attendees=ListAttendees(repository, signups, clock),
             list_my_events=ListMyEvents(repository),
             list_my_signups=ListMySignups(repository, signups),
             send_today_reminders=SendTodayReminders(repository, signups, notifications, clock),

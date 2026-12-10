@@ -91,13 +91,20 @@ class DynamoDbSignupRepository:
         items = self._query(IndexName=BY_EMAIL, KeyConditionExpression=Key("email").eq(email))
         return [from_item(i) for i in items]
 
-    def confirm(self, event_id: str, signup_id: str) -> Signup | None:
+    def confirm(
+        self, event_id: str, signup_id: str, expires_at: int | None = None
+    ) -> Signup | None:
+        values: dict[str, Any] = {":yes": True}
+        expression = "SET confirmed = :yes REMOVE expires_at"
+        if expires_at is not None:
+            expression = "SET confirmed = :yes, expires_at = :expires"
+            values[":expires"] = expires_at
         try:
             response = self._table.update_item(
                 Key={"event_id": event_id, "signup_id": signup_id},
-                UpdateExpression="SET confirmed = :yes REMOVE expires_at",
+                UpdateExpression=expression,
                 ConditionExpression="attribute_exists(event_id)",
-                ExpressionAttributeValues={":yes": True},
+                ExpressionAttributeValues=values,
                 ReturnValues="ALL_NEW",
             )
         except ClientError as error:
@@ -105,6 +112,11 @@ class DynamoDbSignupRepository:
                 return None
             raise
         return from_item(response["Attributes"])
+
+    def set_expiry(self, event_id: str, signup_id: str, expires_at: int) -> None:
+        self._conditional_update(
+            event_id, signup_id, "SET expires_at = :expires", {":expires": expires_at}
+        )
 
     def mark_confirmation_sent(self, event_id: str, signup_id: str, at: str) -> None:
         self._conditional_update(event_id, signup_id, "SET confirmation_sent_at = :at", {":at": at})

@@ -56,8 +56,15 @@ class SignupRepository(Protocol):
         """Every sign-up made with this (lower-cased) email, for any event."""
         ...
 
-    def confirm(self, event_id: str, signup_id: str) -> Signup | None:
-        """Mark confirmed and clear the expiry. None if the sign-up no longer exists."""
+    def confirm(
+        self, event_id: str, signup_id: str, expires_at: int | None = None
+    ) -> Signup | None:
+        """Mark confirmed and replace the expiry with `expires_at` (None clears it). None if the
+        sign-up no longer exists."""
+        ...
+
+    def set_expiry(self, event_id: str, signup_id: str, expires_at: int) -> None:
+        """Change when the sign-up is dropped. Does nothing if it no longer exists."""
         ...
 
     def mark_confirmation_sent(self, event_id: str, signup_id: str, at: str) -> None: ...

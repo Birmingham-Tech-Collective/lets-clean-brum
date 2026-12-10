@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Path, Response, status
 from app.api.auth import ModeratorPrincipal, OptionalPrincipal, RequiredPrincipal
 from app.api.container import Container, get_container
 from app.api.schemas import (
+    AttendeeOut,
     EventCreate,
     EventOut,
     EventUpdate,
@@ -103,6 +104,27 @@ def sign_up(
 @router.get("/events/{event_id}/signups/count", response_model=SignupCount, tags=["sign-ups"])
 def count_signups(event_id: EventId, container: ContainerDep) -> SignupCount:
     return SignupCount(count=container.count_signups.execute(event_id))
+
+
+@router.get("/events/{event_id}/signups", response_model=list[AttendeeOut], tags=["sign-ups"])
+def list_attendees(
+    event_id: EventId, container: ContainerDep, principal: RequiredPrincipal
+) -> list[AttendeeOut]:
+    """Who's coming: names and when they signed up, never email addresses. The organiser of the
+    event or a moderator only."""
+    signups = container.list_attendees.execute(event_id, principal)
+    return [AttendeeOut.from_domain(s) for s in signups]
+
+
+@router.delete(
+    "/events/{event_id}/signups/me", status_code=status.HTTP_204_NO_CONTENT, tags=["sign-ups"]
+)
+def leave_event(
+    event_id: EventId, container: ContainerDep, principal: RequiredPrincipal
+) -> Response:
+    """Take yourself off a clean-up. 404 if you weren't signed up, 409 if it isn't upcoming."""
+    container.leave_signup.execute(event_id, principal)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/signups/confirm", response_model=UnsubscribeOut, tags=["sign-ups"])
