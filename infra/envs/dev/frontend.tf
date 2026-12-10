@@ -50,6 +50,19 @@ resource "aws_cloudfront_origin_access_control" "web" {
   signing_protocol                  = "sigv4"
 }
 
+# The app does its own routing (/events/abc, /organise, /admin): there's no file at those paths.
+# This rewrites requests for paths without a file extension to /index.html, so a reload or a
+# shared link opens the app. Paths with an extension (/assets/app-1a2b.js) are left alone, so a
+# missing file is a real error rather than HTML pretending to be JavaScript. CloudFront Functions
+# are free for the first 2 million requests a month.
+resource "aws_cloudfront_function" "spa_routes" {
+  name    = "${local.name_prefix}-spa-routes"
+  runtime = "cloudfront-js-2.0"
+  comment = "Serve index.html for app routes"
+  publish = true
+  code    = file("${path.module}/spa_routes.js")
+}
+
 resource "aws_cloudfront_distribution" "web" {
   enabled             = true
   comment             = "${local.name_prefix} frontend"
@@ -74,23 +87,11 @@ resource "aws_cloudfront_distribution" "web" {
     compress                   = true
     cache_policy_id            = data.aws_cloudfront_cache_policy.caching_optimized.id
     response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security_headers.id
-  }
 
-  # The app does its own routing (/events/abc, /organise, /admin): there's no file at those paths,
-  # so S3 answers 403 (CloudFront isn't allowed to list the bucket) and CloudFront serves
-  # index.html instead, with a 200 so browsers and link previews treat it as a real page.
-  custom_error_response {
-    error_code            = 403
-    response_code         = 200
-    response_page_path    = "/index.html"
-    error_caching_min_ttl = 10
-  }
-
-  custom_error_response {
-    error_code            = 404
-    response_code         = 200
-    response_page_path    = "/index.html"
-    error_caching_min_ttl = 10
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.spa_routes.arn
+    }
   }
 
   restrictions {
