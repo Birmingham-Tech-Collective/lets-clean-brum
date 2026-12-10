@@ -117,7 +117,8 @@ curl "$(terraform -chdir=infra/envs/dev output -raw api_url)health"   # {"status
 The **backend-deploy** workflow (`.github/workflows/backend-deploy.yml`) does this automatically
 whenever a change under `backend/` reaches `main`: it runs the tests (a failure stops the deploy),
 packages the zip, updates the function's code and, if the `API_URL` repository variable is set
-(`terraform output -raw api_url`), checks `/health` answers. Changes elsewhere don't trigger it.
+(`terraform output -raw api_url`), checks `/health` answers. Changes outside `backend/` (and the
+workflow file itself) don't trigger it.
 
 Browsers may only call the API from the CloudFront site and the extra origins in
 `cors_allow_origins` (default: `http://localhost:5173`, for a local frontend against the deployed
