@@ -79,6 +79,10 @@ resource "aws_lambda_function" "api" {
       REPOSITORY_BACKEND = "dynamodb"
       EVENTS_TABLE_NAME  = aws_dynamodb_table.events.name
       CORS_ALLOW_ORIGINS = join(",", var.cors_allow_origins)
+      # Explicit, though both default to false: in AWS the table is Terraform's (no CreateTable
+      # or DescribeTable calls, which the role can't make anyway) and real data isn't seeded.
+      AUTO_CREATE_TABLE = "false"
+      SEED_SAMPLE_DATA  = "false"
     }
   }
 
@@ -103,6 +107,8 @@ resource "aws_apigatewayv2_api" "http" {
   cors_configuration {
     allow_origins = var.cors_allow_origins
     allow_methods = ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
+    # API Gateway answers preflights and replaces the app's CORS headers, so this list is what
+    # browsers may send. Add a header here if the frontend starts sending one (e.g. authorization).
     allow_headers = ["content-type", "accept"]
     max_age       = 3600
   }

@@ -82,6 +82,14 @@ def test_module_exposes_a_mangum_handler():
     assert callable(lambda_handler.handler)
 
 
+def test_the_real_module_handler_answers_an_api_gateway_event():
+    import lambda_handler
+
+    response = lambda_handler.handler(http_api_event("GET", "/health"), FakeLambdaContext())
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"]) == {"status": "ok"}
+
+
 def test_create_and_read_through_api_gateway_events(handler):
     created = handler(
         http_api_event(
