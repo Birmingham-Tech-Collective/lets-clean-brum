@@ -14,7 +14,7 @@ export async function createEventsApi(): Promise<EventsApi> {
       import('./InMemoryEventsApi'),
       import('./sampleEvents'),
     ])
-    return new InMemoryEventsApi(sampleEvents(), { delayMs: 300 })
+    return new InMemoryEventsApi(sampleEvents(), { delayMs: 300, storage: window.sessionStorage })
   }
   return new HttpEventsApi(import.meta.env.VITE_API_BASE_URL || '/api')
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError, ValidationError } from '../src/api/EventsApi'
 import { HttpEventsApi } from '../src/api/HttpEventsApi'
+import { InMemoryEventsApi } from '../src/api/InMemoryEventsApi'
 import { makeApi, NOW } from './helpers'
 
 describe('InMemoryEventsApi (the mock)', () => {
@@ -101,5 +102,31 @@ describe('remove', () => {
     const fetchFn = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
     await expect(new HttpEventsApi('/api', fetchFn).remove('x')).resolves.toBeUndefined()
     expect(fetchFn).toHaveBeenCalledWith('/api/events/x', expect.objectContaining({ method: 'DELETE' }))
+  })
+})
+
+describe('InMemoryEventsApi persistence', () => {
+  const store = () => {
+    const data = new Map<string, string>()
+    return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) }
+  }
+  const input = { title: 'Canal pick', description: 'Gloves.', location: 'Wharf', date_time: '2027-01-16T10:00' }
+
+  it('keeps created, edited and deleted events for the next page load in the same store', async () => {
+    const storage = store()
+    const first = new InMemoryEventsApi([], { now: () => new Date('2027-01-04T09:00:00Z'), storage })
+    const made = await first.create(input)
+    await first.updateStatus(made.event_id, 'cancelled')
+    const second = new InMemoryEventsApi([], { storage })
+    expect((await second.get(made.event_id))?.status).toBe('cancelled')
+    await second.remove(made.event_id)
+    expect(await new InMemoryEventsApi([], { storage }).list()).toEqual([])
+  })
+
+  it('falls back to the seed when the stored data is unreadable', async () => {
+    const storage = store()
+    storage.setItem('lets-clean-brum:mock-events', '{nope')
+    const api = new InMemoryEventsApi([{ ...input, event_id: 's1', status: 'upcoming', created_at: '2027-01-01T00:00:00+00:00' }], { storage })
+    expect(await api.list()).toHaveLength(1)
   })
 })

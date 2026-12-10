@@ -131,6 +131,16 @@ describe('organise', () => {
     expect(screen.getByLabelText('Date')).toHaveValue('')
   })
 
+  it('opens the posted clean-up from the confirmation and lists it', async () => {
+    renderAt('/organise', makeApi([]))
+    await fill()
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'View your clean-up' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Canal pick' })).toBeInTheDocument()
+    await userEvent.click(screen.getAllByRole('link', { name: '← All clean-ups' })[0])
+    expect(await screen.findByRole('link', { name: /Canal pick/ })).toBeInTheDocument()
+  })
+
   it('shows "Posting…" and disables the button while waiting', async () => {
     let resolve!: (value: Awaited<ReturnType<EventsApi['create']>>) => void
     const api = makeApi([])
