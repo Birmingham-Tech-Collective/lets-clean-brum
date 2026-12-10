@@ -1,4 +1,5 @@
 import { useEventsApi } from '../hooks/useEventsApi'
+import { ShareLink } from '../components/ShareLink'
 import { StatusPill } from '../components/StatusPill'
 import { LoadError, Loading } from '../components/States'
 import { longDate, parseLocal, postedDate, shortDate, time } from '../domain/dates'
@@ -79,6 +80,12 @@ export function EventDetailPage({ id }: { id: string }) {
           <h2>Details &amp; what to bring</h2>
           <p class="pre-line">{event.description}</p>
         </section>
+        {isUpcoming(event, now) && (
+          <ShareLink
+            title={event.title}
+            url={`${window.location.origin}/events/${encodeURIComponent(event.event_id)}`}
+          />
+        )}
         <p class="muted detail__posted">Posted {postedDate(event.created_at)}</p>
         <BackLink />
       </article>

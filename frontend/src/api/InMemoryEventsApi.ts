@@ -12,6 +12,22 @@ export interface InMemoryOptions {
   /** Simulated network delay in milliseconds, so loading states can be seen. */
   delayMs?: number
   newId?: () => string
+  /** Where to keep events between page loads (mock mode uses sessionStorage). Omit for memory only. */
+  storage?: Pick<Storage, 'getItem' | 'setItem'>
+  storageKey?: string
+}
+
+const TEXT_FIELDS = ['event_id', 'title', 'description', 'location', 'date_time', 'created_at'] as const
+
+/** Stored data can be anything (old versions, hand edits), so check it before trusting it. */
+function isEvent(value: unknown): value is CleanUpEvent {
+  if (typeof value !== 'object' || value === null) return false
+  const record = value as Record<string, unknown>
+  return (
+    TEXT_FIELDS.every((f) => typeof record[f] === 'string') &&
+    typeof record.status === 'string' &&
+    (STATUSES as readonly string[]).includes(record.status)
+  )
 }
 
 export class InMemoryEventsApi implements EventsApi {
@@ -19,9 +35,13 @@ export class InMemoryEventsApi implements EventsApi {
   protected readonly now: () => Date
   private readonly delayMs: number
   private readonly newId: () => string
+  private readonly storage?: InMemoryOptions['storage']
+  private readonly storageKey: string
 
   constructor(seed: CleanUpEvent[] = [], options: InMemoryOptions = {}) {
-    for (const event of seed) this.events.set(event.event_id, { ...event })
+    this.storage = options.storage
+    this.storageKey = options.storageKey ?? 'lets-clean-brum:mock-events'
+    for (const event of this.restore() ?? seed) this.events.set(event.event_id, { ...event })
     this.now = options.now ?? (() => new Date())
     this.delayMs = options.delayMs ?? 0
     this.newId = options.newId ?? (() => crypto.randomUUID())
@@ -65,6 +85,7 @@ export class InMemoryEventsApi implements EventsApi {
       created_at: this.now().toISOString().replace(/\.\d{3}Z$/, '+00:00'),
     }
     this.events.set(event.event_id, event)
+    this.persist()
     return { ...event }
   }
 
@@ -75,12 +96,33 @@ export class InMemoryEventsApi implements EventsApi {
     if (!event) throw new ApiError('Event not found', 404)
     const updated = { ...event, status }
     this.events.set(eventId, updated)
+    this.persist()
     return { ...updated }
   }
 
   async remove(eventId: string): Promise<void> {
     await this.pause()
     if (!this.events.delete(eventId)) throw new ApiError('Event not found', 404)
+    this.persist()
+  }
+
+  /** Events saved earlier in this tab, if any (so a reload or a copied link still finds them). */
+  private restore(): CleanUpEvent[] | null {
+    try {
+      const saved = this.storage?.getItem(this.storageKey)
+      const parsed: unknown = saved ? JSON.parse(saved) : null
+      return Array.isArray(parsed) && parsed.every(isEvent) ? parsed : null
+    } catch {
+      return null
+    }
+  }
+
+  private persist() {
+    try {
+      this.storage?.setItem(this.storageKey, JSON.stringify([...this.events.values()]))
+    } catch {
+      // Storage full or blocked: carry on in memory.
+    }
   }
 
   protected pause(): Promise<void> {

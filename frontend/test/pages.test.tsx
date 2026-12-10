@@ -1,6 +1,6 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/preact'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/preact'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EventsApi } from '../src/api'
 import { ApiError } from '../src/api/EventsApi'
 import { event, makeApi, renderAt } from './helpers'
@@ -37,6 +37,19 @@ describe('events list', () => {
     expect(screen.queryByText('Cannon Hill Park monthly litter pick')).toBeNull()
   })
 
+  it('offers Clear search and Organise one when a search matches nothing', async () => {
+    renderAt('/events')
+    const search = await screen.findByLabelText('Search by name or place')
+    await userEvent.type(search, 'zzzz')
+    expect(screen.getByText(/No upcoming clean-ups match your search/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Organise one' })).toHaveAttribute('href', '/organise')
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(search).toHaveValue('')
+    expect(search).toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull()
+    expect(screen.getByText('Digbeth canal towpath clean-up')).toBeInTheDocument()
+  })
+
   it('has a friendly empty state', async () => {
     renderAt('/events', makeApi([]))
     expect(await screen.findByRole('heading', { name: 'No clean-ups scheduled yet' })).toBeInTheDocument()
@@ -69,6 +82,64 @@ describe('event detail', () => {
   it('has a not-found state', async () => {
     renderAt('/events/nope')
     expect(await screen.findByRole('heading', { name: 'Clean-up not found' })).toBeInTheDocument()
+  })
+})
+
+describe('sharing from the event page', () => {
+  const setShare = (share: unknown) => Object.defineProperty(navigator, 'share', { value: share, configurable: true })
+  afterEach(() => {
+    delete (navigator as { share?: unknown }).share
+    vi.restoreAllMocks()
+  })
+
+  it('offers the full link, Copy link and Share… for an upcoming clean-up', async () => {
+    const share = vi.fn().mockResolvedValue(undefined)
+    setShare(share)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    renderAt('/events/sample-2')
+    const url = `${window.location.origin}/events/sample-2`
+    expect(await screen.findByLabelText('Link to share')).toHaveValue(url)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy link' }))
+    expect(writeText).toHaveBeenCalledWith(url)
+    expect(await screen.findByText('Link copied')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Share…' }))
+    expect(share).toHaveBeenCalledWith({ title: 'Digbeth canal towpath clean-up', url })
+  })
+
+  it('says so when copying fails, and hides Share… where unsupported', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    renderAt('/events/sample-2')
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy link' }))
+    expect(await screen.findByText(/Couldn’t copy/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Share…' })).toBeNull()
+    expect(screen.getByLabelText('Link to share')).toHaveFocus()
+  })
+
+  it('clears "Link copied" after a few seconds so the next copy is announced', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    renderAt('/events/sample-2')
+    const button = await screen.findByRole('button', { name: 'Copy link' })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      fireEvent.click(button)
+      expect(await screen.findByText('Link copied')).toBeInTheDocument()
+      await vi.advanceTimersByTimeAsync(3100)
+      expect(screen.queryByText('Link copied')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('is not shown for a clean-up that has finished', async () => {
+    renderAt('/events/e1', makeApi([event({ status: 'completed' })]))
+    await screen.findByRole('heading', { level: 1, name: 'Cannon Hill Park litter pick' })
+    expect(screen.queryByLabelText('Link to share')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull()
   })
 })
 
@@ -109,7 +180,27 @@ describe('organise', () => {
     expect(screen.getByText('Saturday 16 January 2027 at 10:00')).toBeInTheDocument()
   })
 
-  it('posts once, shows the confirmation and can prefill another like it', async () => {
+  it('shows a format example and says the weekday of the chosen date', async () => {
+    renderAt('/organise')
+    expect(screen.getByText('For example, 19/12/2026')).toBeInTheDocument()
+    expect(screen.getByLabelText('Date')).toHaveAccessibleDescription(/For example, 19\/12\/2026/)
+    fireEvent.input(screen.getByLabelText('Date'), { target: { value: '2026-12-19' } })
+    expect(screen.getByText('Saturday 19 December 2026')).toBeInTheDocument()
+    expect(screen.getByLabelText('Date')).toHaveAccessibleDescription(/Saturday 19 December 2026/)
+    fireEvent.input(screen.getByLabelText('Date'), { target: { value: '' } })
+    expect(screen.queryByText(/Saturday 19 December/)).toBeNull()
+  })
+
+  it('does not announce a weekday for a partly typed year', async () => {
+    renderAt('/organise')
+    fireEvent.input(screen.getByLabelText('Date'), { target: { value: '0020-12-19' } })
+    expect(document.getElementById('date-day')?.textContent).toBe('')
+    fireEvent.input(screen.getByLabelText('Date'), { target: { value: '1902-12-19' } })
+    expect(screen.getByText('Friday 19 December 1902')).toBeInTheDocument()
+    expect(document.getElementById('date-day')).not.toHaveAttribute('aria-live')
+  })
+
+  it('posts once, shows the confirmation and can start another', async () => {
     const api = makeApi([])
     const create = vi.spyOn(api, 'create')
     renderAt('/organise', api)
@@ -123,12 +214,21 @@ describe('organise', () => {
     expect(create).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText('Link to share')).toHaveValue(`${window.location.origin}/events/new-1`)
     expect(screen.getByRole('link', { name: 'View your clean-up' })).toHaveAttribute('href', '/events/new-1')
-    expect(screen.getByText('Reference: new-1')).toBeInTheDocument()
+    expect(screen.queryByText(/Reference:/)).toBeNull()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Post another like this' }))
-    expect(screen.getByLabelText('Name of your clean-up')).toHaveValue('Canal pick')
-    expect(screen.getByLabelText('Meeting point')).toHaveValue('Typhoo Wharf steps')
+    await userEvent.click(screen.getByRole('button', { name: 'Post another clean-up' }))
+    expect(screen.getByLabelText('Name of your clean-up')).toHaveValue('')
     expect(screen.getByLabelText('Date')).toHaveValue('')
+  })
+
+  it('opens the posted clean-up from the confirmation and lists it', async () => {
+    renderAt('/organise', makeApi([]))
+    await fill()
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'View your clean-up' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Canal pick' })).toBeInTheDocument()
+    await userEvent.click(screen.getAllByRole('link', { name: '← All clean-ups' })[0]!)
+    expect(await screen.findByRole('link', { name: /Canal pick/ })).toBeInTheDocument()
   })
 
   it('shows "Posting…" and disables the button while waiting', async () => {
@@ -185,5 +285,79 @@ describe('navigation', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     renderAt('/events', api)
     expect(await screen.findByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument()
+  })
+})
+
+describe('malformed addresses', () => {
+  it.each(['/events/abc%', '/events/%E0%A4%A'])('shows the not-found page for %s, inside the layout', async (path) => {
+    renderAt(path)
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: "Let's Clean Brum" })).toBeInTheDocument()
+    await waitFor(() => expect(document.title).toContain('Page not found'))
+  })
+})
+
+describe('loading, error and empty states', () => {
+  const never = () => new Promise<never>(() => {})
+  const down = () => new ApiError("Couldn't reach the server.")
+
+  it('home: loading, error with a working retry, and no clean-ups at all', async () => {
+    const loading = makeApi()
+    vi.spyOn(loading, 'list').mockImplementation(never)
+    renderAt('/', loading)
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading clean-ups…')
+    cleanup()
+
+    const api = makeApi()
+    const list = vi.spyOn(api, 'list').mockRejectedValueOnce(down())
+    renderAt('/', api)
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the server.")
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('list')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
+    cleanup()
+
+    renderAt('/', makeApi([]))
+    expect(await screen.findByText(/No clean-ups scheduled yet/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Organise the first one' })).toHaveAttribute('href', '/organise')
+  })
+
+  it('events list: shows a loading message', async () => {
+    const api = makeApi()
+    vi.spyOn(api, 'list').mockImplementation(never)
+    renderAt('/events', api)
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading clean-ups…')
+  })
+
+  it('event page: loading, then an error with a working retry', async () => {
+    const loading = makeApi()
+    vi.spyOn(loading, 'get').mockImplementation(never)
+    renderAt('/events/sample-1', loading)
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading clean-up…')
+    cleanup()
+
+    const api = makeApi()
+    const get = vi.spyOn(api, 'get').mockRejectedValueOnce(down())
+    renderAt('/events/sample-1', api)
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the server.")
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Cannon Hill Park monthly litter pick' })).toBeInTheDocument()
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it('organise: a failed post keeps the form and posting again works', async () => {
+    const api = makeApi([])
+    vi.spyOn(api, 'create').mockRejectedValueOnce(down())
+    renderAt('/organise', api)
+    fireEvent.input(screen.getByLabelText('Name of your clean-up'), { target: { value: 'Canal pick' } })
+    fireEvent.input(screen.getByLabelText('Details & what to bring'), { target: { value: 'Gloves' } })
+    fireEvent.input(screen.getByLabelText('Meeting point'), { target: { value: 'Wharf' } })
+    fireEvent.input(screen.getByLabelText('Date'), { target: { value: '2027-01-16' } })
+    fireEvent.input(screen.getByLabelText('Start time'), { target: { value: '10:00' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the server.")
+    expect(screen.getByLabelText('Name of your clean-up')).toHaveValue('Canal pick')
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    expect(await screen.findByRole('heading', { name: 'Your clean-up is live' })).toBeInTheDocument()
   })
 })

@@ -95,11 +95,11 @@ DynamoDB is NoSQL, so there's no schema to enforce — but the app should always
 
 **Why this shape is the cheapest realistic option:**
 - **Lambda + API Gateway (HTTP API, not REST API)** — you only pay per request; at community-project traffic levels (a few hundred submissions a month) this stays well within the AWS Free Tier (1M free Lambda requests/month, 1M free HTTP API calls/month for the first 12 months, and Lambda's free tier is actually permanent, not just 12 months)
-- **DynamoDB on-demand billing** — no idle server cost; you pay per read/write, and DynamoDB's free tier (25GB storage, 25 provisioned or generous on-demand throughput) covers this project's scale indefinitely
+- **DynamoDB on-demand billing** — no idle server cost; you pay per read/write, and DynamoDB's free tier gives 25 GB of storage in both modes, but its 25 RCU/WCU apply only to *provisioned* capacity. On-demand is billed per request, which comes to pennies at this project's scale
 - **S3 + CloudFront for the frontend** — static hosting is pennies per month; S3 storage for a small React build is fractions of a cent, and CloudFront's free tier covers 1TB of data transfer/month for the first year
 - **No EC2, no RDS, no NAT Gateway** — these are the classic AWS cost traps for small projects (an always-on EC2 instance or RDS database can run $15–50+/month even when idle; NAT Gateways alone can cost $30+/month). This architecture avoids all three by staying fully serverless.
 
-**Realistic monthly cost estimate for this project:** low single-digit dollars, and likely **$0** for the first 12 months under the AWS Free Tier. Set up **AWS Budgets** with a $5 or $10 alert as a safety net from day one — this is good practice regardless of scale and costs nothing itself.
+**Realistic monthly cost estimate for this project:** low single-digit dollars, and likely **close to $0** for the first 12 months under the AWS Free Tier (DynamoDB on-demand requests cost pennies). Set up **AWS Budgets** with a $5 or $10 alert as a safety net from day one — this is good practice regardless of scale and costs nothing itself.
 
 ## 7. Suggested build order (milestones)
 

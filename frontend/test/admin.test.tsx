@@ -84,11 +84,40 @@ describe('admin', () => {
     const save = within(row).getByRole('button', { name: /Save/ })
     await userEvent.click(save)
     expect(await within(row).findByText('Saved ✓')).toBeInTheDocument()
+    expect(within(row).getByText('No longer matches this filter')).toBeInTheDocument()
     expect(save).toHaveFocus()
     // Changing the filter again tidies it away.
     fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'all' } })
     fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'upcoming' } })
     expect(screen.queryByRole('link', { name: /Digbeth canal towpath/ })).toBeNull()
+  })
+
+  it('does not add the "no longer matches" note to a saved row that still matches', async () => {
+    renderAt('/admin')
+    await screen.findByRole('list')
+    const row = card('Digbeth canal towpath clean-up')
+    fireEvent.change(within(row).getByLabelText(/Status/), { target: { value: 'completed' } })
+    await userEvent.click(within(row).getByRole('button', { name: /Save/ }))
+    expect(await within(row).findByText('Saved ✓')).toBeInTheDocument()
+    expect(within(row).queryByText('No longer matches this filter')).toBeNull()
+  })
+
+  it('announces the result when the Show filter changes', async () => {
+    renderAt('/admin')
+    await screen.findByRole('list')
+    const status = () => screen.getAllByRole('status').find((el) => el.classList.contains('visually-hidden'))!
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'upcoming' } })
+    const shown = screen.getAllByRole('listitem').length
+    expect(status()).toHaveTextContent(`Showing ${shown} clean-up`)
+  })
+
+  it('says "Nothing matches this filter" when the filter has no results', async () => {
+    renderAt('/admin', makeApi([event()]))
+    await screen.findByRole('list')
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'cancelled' } })
+    expect(screen.getAllByRole('status').some((el) => el.textContent === 'Nothing matches this filter')).toBe(true)
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'all' } })
+    expect(screen.getAllByRole('status').some((el) => el.textContent === 'Showing 1 clean-up')).toBe(true)
   })
 
   it('explains when the event was deleted by someone else', async () => {
@@ -145,6 +174,30 @@ describe('admin', () => {
   it('is not linked from the public pages', async () => {
     renderAt('/')
     expect(screen.queryByRole('link', { name: /admin/i })).toBeNull()
+  })
+})
+
+describe('admin loading, error and empty states', () => {
+  it('shows a loading message while the list loads', async () => {
+    const api = makeApi()
+    vi.spyOn(api, 'list').mockImplementation(() => new Promise<never>(() => {}))
+    renderAt('/admin', api)
+    expect(await screen.findByText('Loading clean-ups…')).toBeInTheDocument()
+  })
+
+  it('shows an error with a working retry', async () => {
+    const api = makeApi()
+    const list = vi.spyOn(api, 'list').mockRejectedValueOnce(new ApiError("Couldn't reach the server."))
+    renderAt('/admin', api)
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the server.")
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('list')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('says so when no clean-ups have been posted', async () => {
+    renderAt('/admin', makeApi([]))
+    expect(await screen.findByText('No clean-ups have been posted yet.')).toBeInTheDocument()
   })
 })
 
