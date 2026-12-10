@@ -26,6 +26,7 @@ jobs:
   apply:
     name: Apply infra/envs/dev
     if: vars.AWS_ROLE_ARN != ''
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     defaults:
       run:

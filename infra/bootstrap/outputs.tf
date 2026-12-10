@@ -12,8 +12,13 @@ output "budget_name" {
 }
 
 output "github_actions_role_arn" {
-  description = "Set as the AWS_ROLE_ARN repository variable in GitHub (Settings → Secrets and variables → Actions → Variables)."
+  description = "The apply role (main only). Set as the AWS_ROLE_ARN repository variable in GitHub (Settings → Secrets and variables → Actions → Variables)."
   value       = aws_iam_role.github_actions.arn
+}
+
+output "github_actions_plan_role_arn" {
+  description = "The read-only plan role (pull requests). Set as the AWS_PLAN_ROLE_ARN repository variable in GitHub."
+  value       = aws_iam_role.github_actions_plan.arn
 }
 
 output "app_role_boundary_arn" {
