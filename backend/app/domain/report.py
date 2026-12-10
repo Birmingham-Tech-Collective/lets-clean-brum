@@ -1,7 +1,23 @@
 """The Report entity: a littered area someone has spotted. Pure Python."""
 
+import re
 from dataclasses import dataclass, field
 from enum import StrEnum
+
+REPORT_ID_SHAPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}")
+"""What a report id looks like (ours are UUIDs). Anything else can't be a report, which also keeps
+the table's other items (the upload counters, `quota#...`) out of reach of the routes."""
+
+
+def staged_key(photo_id: str) -> str:
+    """Where an upload waits, private, until a report claims it."""
+    return f"staged/{photo_id}.jpg"
+
+
+def photo_key(report_id: str, photo_id: str) -> str:
+    """Where a photo attached to a report lives, and so its public address (the CDN serves
+    `photos/*`)."""
+    return f"photos/{report_id}/{photo_id}.jpg"
 
 
 class ReportStatus(StrEnum):

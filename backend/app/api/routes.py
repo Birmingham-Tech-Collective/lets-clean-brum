@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Path, Query, Response, UploadFile, status
 
-from app.api.auth import ModeratorPrincipal, OptionalPrincipal, RequiredPrincipal
+from app.api.auth import ModeratorPrincipal, OptionalPrincipal, RequiredPrincipal, require_principal
 from app.api.container import Container, get_container
 from app.api.schemas import (
     AttendeeOut,
@@ -211,7 +211,7 @@ def get_photo(path: str, container: ContainerDep) -> Response:
     return Response(
         content=data,
         media_type="image/jpeg",
-        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        headers={"Cache-Control": "public, max-age=3600"},
     )
 
 
@@ -234,7 +234,10 @@ def list_reports(
     principal: OptionalPrincipal,
     include_hidden: Annotated[bool, Query()] = False,
 ) -> list[ReportOut]:
-    """Everyone's reports, newest first. `include_hidden=true` is for moderators only (`403`)."""
+    """Everyone's reports, newest first. `include_hidden=true` is for moderators only: `401` if
+    you're not signed in, `403` if you're not a moderator."""
+    if include_hidden:
+        principal = require_principal(principal)
     views = container.list_reports.execute(principal, include_hidden)
     return [ReportOut.from_view(v, principal, container.photo_base_url) for v in views]
 

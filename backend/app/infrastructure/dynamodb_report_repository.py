@@ -5,7 +5,7 @@ Table `Reports`: partition key `report_id`. A global secondary index, `by_report
 today". Anonymising a report removes `reporter_id`, which drops it from the index.
 
 The same table also holds the daily photo-upload counters (`quota#<user>#<day>` items, see
-DynamoDbPhotoQuota). They carry `expires_at`, so they vanish if the table's TTL is on, and the
+DynamoDbDailyQuota). They carry `expires_at`, so they vanish if the table's TTL is on, and the
 listing scan skips them.
 """
 
@@ -56,6 +56,11 @@ def from_item(item: dict[str, Any]) -> Report:
     )
 
 
+def _is_counter(report_id: str) -> bool:
+    """The table also holds upload counters; they are never reports."""
+    return report_id.startswith(QUOTA_PREFIX)
+
+
 def _conditional(update: Any) -> Report | None:
     """Run an update_item call that must only touch an existing item (or one in a given state);
     None if the condition fails."""
@@ -77,6 +82,8 @@ class DynamoDbReportRepository:
         self._table.put_item(Item=to_item(report))
 
     def get(self, report_id: str) -> Report | None:
+        if _is_counter(report_id):
+            return None
         item = self._table.get_item(Key={"report_id": report_id}).get("Item")
         return from_item(item) if item else None
 
@@ -107,13 +114,11 @@ class DynamoDbReportRepository:
         items = self._query_reporter(Key("reporter_id").eq(reporter_id), ScanIndexForward=False)
         return [from_item(item) for item in items]
 
-    def count_since(self, reporter_id: str, since: str) -> int:
-        condition = Key("reporter_id").eq(reporter_id) & Key("created_at").gte(since)
-        return len(self._query_reporter(condition, ProjectionExpression="report_id"))
-
     def update_details(
         self, report_id: str, title: str, description: str, location: str
     ) -> Report | None:
+        if _is_counter(report_id):
+            return None
         return _conditional(
             lambda: self._table.update_item(
                 Key={"report_id": report_id},
@@ -136,23 +141,54 @@ class DynamoDbReportRepository:
         )
 
     def update_moderation(
-        self, report_id: str, hidden: bool, status: ReportStatus
+        self,
+        before: Report,
+        hidden: bool | None = None,
+        status: ReportStatus | None = None,
     ) -> Report | None:
-        expression = "SET #hidden = :hidden, #status = :status"
-        if status is ReportStatus.OPEN:
-            expression += " REMOVE event_id"
+        if _is_counter(before.report_id):
+            return None
+        names = {"#status": "status", "#hidden": "hidden"}
+        values: dict[str, Any] = {":was_status": before.status.value, ":was_hidden": before.hidden}
+        # Only the attributes asked for are written, and only if nobody else got there first.
+        condition = (
+            "attribute_exists(report_id) AND #status = :was_status"
+            " AND (attribute_not_exists(#hidden) OR #hidden = :was_hidden)"
+        )
+        if before.event_id is None:
+            condition += " AND attribute_not_exists(event_id)"
+        else:
+            condition += " AND event_id = :was_event"
+            values[":was_event"] = before.event_id
+        sets: list[str] = []
+        removes: list[str] = []
+        if hidden is not None:
+            sets.append("#hidden = :hidden")
+            values[":hidden"] = hidden
+        if status is not None:
+            sets.append("#status = :status")
+            values[":status"] = status.value
+            if status is ReportStatus.OPEN:
+                removes.append("event_id")
+        expression = "SET " + ", ".join(sets) if sets else ""
+        if removes:
+            expression += " REMOVE " + ", ".join(removes)
+        if not expression:
+            return before
         return _conditional(
             lambda: self._table.update_item(
-                Key={"report_id": report_id},
-                UpdateExpression=expression,
-                ConditionExpression="attribute_exists(report_id)",
-                ExpressionAttributeNames={"#status": "status", "#hidden": "hidden"},
-                ExpressionAttributeValues={":hidden": hidden, ":status": status.value},
+                Key={"report_id": before.report_id},
+                UpdateExpression=expression.strip(),
+                ConditionExpression=condition,
+                ExpressionAttributeNames=names,
+                ExpressionAttributeValues=values,
                 ReturnValues="ALL_NEW",
             )
         )
 
     def set_photos(self, report_id: str, photos: tuple[Photo, ...]) -> Report | None:
+        if _is_counter(report_id):
+            return None
         return _conditional(
             lambda: self._table.update_item(
                 Key={"report_id": report_id},
@@ -166,10 +202,14 @@ class DynamoDbReportRepository:
         )
 
     def delete(self, report_id: str) -> bool:
+        if _is_counter(report_id):
+            return False
         response = self._table.delete_item(Key={"report_id": report_id}, ReturnValues="ALL_OLD")
         return "Attributes" in response
 
     def claim_for_event(self, report_id: str, event_id: str) -> bool:
+        if _is_counter(report_id):
+            return False
         claimed = _conditional(
             lambda: self._table.update_item(
                 Key={"report_id": report_id},
@@ -190,6 +230,8 @@ class DynamoDbReportRepository:
         return claimed is not None
 
     def update_link(self, report_id: str, event_id: str, status: ReportStatus) -> Report | None:
+        if _is_counter(report_id):
+            return None
         expression = "SET #status = :status"
         if status is ReportStatus.OPEN:
             expression += " REMOVE event_id"
@@ -205,6 +247,8 @@ class DynamoDbReportRepository:
         )
 
     def anonymise_reporter(self, report_id: str) -> Report | None:
+        if _is_counter(report_id):
+            return None
         return _conditional(
             lambda: self._table.update_item(
                 Key={"report_id": report_id},
@@ -215,10 +259,11 @@ class DynamoDbReportRepository:
         )
 
 
-class DynamoDbPhotoQuota:
-    """A counter per person per UTC day, bumped with one conditional write so simultaneous uploads
-    can't squeeze past the limit. The day is part of the key, so a new day simply starts a new
-    counter; `expires_at` lets DynamoDB's TTL (if enabled on the table) sweep the old ones up."""
+class DynamoDbDailyQuota:
+    """A counter per person per kind of thing per UTC day (`day` is e.g. `photos#2027-01-04`),
+    bumped with one conditional write so simultaneous requests can't squeeze past the limit. The
+    day is part of the key, so a new day simply starts a new counter; `expires_at` lets
+    DynamoDB's TTL (which Terraform must enable on the table) sweep the old ones up."""
 
     KEEP_SECONDS = 3 * 24 * 3600
 

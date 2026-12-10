@@ -7,15 +7,24 @@ from app.domain.errors import (
     InvalidEvent,
     NotAllowed,
     NotAuthenticated,
+    PhotoInUse,
     PhotoNotFound,
     PhotoTooLarge,
+    ReportConflict,
     ReportNotFound,
     SignupNotFound,
     TooManyRequests,
 )
 from app.domain.event import BIRMINGHAM, Event, EventStatus
 from app.domain.principal import Principal
-from app.domain.report import Photo, Report, ReportStatus
+from app.domain.report import (
+    REPORT_ID_SHAPE,
+    Photo,
+    Report,
+    ReportStatus,
+    photo_key,
+    staged_key,
+)
 from app.domain.signup import Signup, signup_id_for
 
 __all__ = [
@@ -31,14 +40,19 @@ __all__ = [
     "NotAllowed",
     "NotAuthenticated",
     "Photo",
+    "PhotoInUse",
     "PhotoNotFound",
     "PhotoTooLarge",
     "Principal",
+    "REPORT_ID_SHAPE",
     "Report",
+    "ReportConflict",
     "ReportNotFound",
     "ReportStatus",
     "Signup",
     "SignupNotFound",
     "TooManyRequests",
+    "photo_key",
     "signup_id_for",
+    "staged_key",
 ]

@@ -10,11 +10,11 @@ from app.application.notifications import AttendeeNotifications
 from app.application.ports import (
     AccountDirectory,
     Clock,
+    DailyQuota,
     EventRepository,
     IdGenerator,
     ImageProcessor,
     Notifier,
-    PhotoQuota,
     PhotoStorage,
     ReportRepository,
     SignupRepository,
@@ -60,8 +60,8 @@ from app.infrastructure.auth import (
 )
 from app.infrastructure.images import PillowImageProcessor
 from app.infrastructure.memory_repository import (
+    InMemoryDailyQuota,
     InMemoryEventRepository,
-    InMemoryPhotoQuota,
     InMemoryReportRepository,
     InMemorySignupRepository,
 )
@@ -123,14 +123,15 @@ class Container:
         reports: ReportRepository | None = None,
         photos: PhotoStorage | None = None,
         photo_processor: ImageProcessor | None = None,
-        photo_quota: PhotoQuota | None = None,
+        quota: DailyQuota | None = None,
         photo_base_url: str = "/",
         serve_photos: bool = True,
     ) -> "Container":
         notifications = AttendeeNotifications(signups, notifier, site_url)
         reports = reports or InMemoryReportRepository()
         photos = photos or InMemoryPhotoStorage()
-        links = ReportLinks(reports)
+        quota = quota or InMemoryDailyQuota()
+        links = ReportLinks(reports, repository)
         return cls(
             token_verifier=token_verifier,
             create_event=CreateEvent(repository, clock, ids, links),
@@ -159,15 +160,15 @@ class Container:
             upload_photo=UploadPhoto(
                 photos,
                 photo_processor or PillowImageProcessor(),
-                photo_quota or InMemoryPhotoQuota(),
+                quota,
                 clock,
                 ids,
             ),
-            create_report=CreateReport(reports, photos, clock, ids),
+            create_report=CreateReport(reports, photos, quota, clock, ids),
             list_reports=ListReports(reports, repository),
             list_my_reports=ListMyReports(reports, repository),
             get_report=GetReport(reports, repository),
-            update_report=UpdateReport(reports, repository),
+            update_report=UpdateReport(reports, repository, links),
             delete_report=DeleteReport(reports, repository, photos),
             delete_photo=DeletePhoto(reports, repository, photos),
             get_photo=GetPhoto(photos) if serve_photos else None,
@@ -177,19 +178,19 @@ class Container:
 
 def build_repositories(
     settings: Settings, clock: Clock
-) -> tuple[EventRepository, SignupRepository, ReportRepository, PhotoQuota]:
+) -> tuple[EventRepository, SignupRepository, ReportRepository, DailyQuota]:
     if settings.repository_backend == "memory":
         events = sample_events(clock.now()) if settings.seed_sample_data else []
         return (
             InMemoryEventRepository(events),
             InMemorySignupRepository(),
             InMemoryReportRepository(),
-            InMemoryPhotoQuota(),
+            InMemoryDailyQuota(),
         )
 
     from app.infrastructure.dynamodb import dynamodb_resource, ensure_table
     from app.infrastructure.dynamodb_report_repository import (
-        DynamoDbPhotoQuota,
+        DynamoDbDailyQuota,
         DynamoDbReportRepository,
     )
     from app.infrastructure.dynamodb_repository import DynamoDbEventRepository
@@ -208,7 +209,7 @@ def build_repositories(
         DynamoDbEventRepository(resource.Table(settings.events_table_name)),
         DynamoDbSignupRepository(resource.Table(settings.signups_table_name)),
         DynamoDbReportRepository(reports_table),
-        DynamoDbPhotoQuota(reports_table, lambda: clock.now().timestamp()),
+        DynamoDbDailyQuota(reports_table, lambda: clock.now().timestamp()),
     )
 
 
@@ -286,7 +287,7 @@ def build_container(settings: Settings) -> Container:
         reports=reports,
         photos=build_photo_storage(settings),
         photo_processor=PillowImageProcessor(),
-        photo_quota=quota,
+        quota=quota,
         photo_base_url=settings.photo_base_url.rstrip("/") + "/",
         serve_photos=settings.photo_storage != "s3",
     )

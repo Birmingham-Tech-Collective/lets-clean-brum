@@ -211,7 +211,7 @@ def test_the_whole_thing_on_dynamodb_and_s3(monkeypatch):
             SequentialIds(),
             reports=reports,
             photos=build_photo_storage(config),
-            photo_quota=quota,
+            quota=quota,
             photo_base_url="https://cdn.example/",
             serve_photos=False,
         )

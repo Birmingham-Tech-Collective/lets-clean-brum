@@ -124,11 +124,10 @@ def test_a_decompression_bomb_is_refused_before_it_is_decoded():
     assert len(bomb) < 200_000
     with pytest.raises(InvalidEvent) as error:
         processor.process(bomb)
-    assert "too many pixels" in error.value.errors[0].message
+    assert "16 megapixels" in error.value.errors[0].message
 
 
 def test_a_picture_over_twice_the_limit_is_refused_too():
-    # Pillow itself raises DecompressionBombError for these, rather than warning.
     side = int((2 * MAX_PIXELS) ** 0.5) + 500
     bomb = encode(Image.new("1", (side, side)), "PNG", compress_level=9)
     with pytest.raises(InvalidEvent):
@@ -155,3 +154,81 @@ def test_png_text_and_webp_exif_are_not_carried_over_either():
     for data in (with_text, with_exif):
         cleaned = processor.process(data)
         assert b"Someone Identifiable" not in cleaned and b"Acme Camera Co" not in cleaned
+
+
+def test_the_limit_is_16_megapixels_for_every_format():
+    side = int(MAX_PIXELS**0.5) + 100
+    for fmt in ("PNG", "WEBP", "JPEG"):
+        big = encode(Image.new("RGB", (side, side)), fmt)
+        with pytest.raises(InvalidEvent) as error:
+            processor.process(big)
+        assert "16 megapixels" in error.value.errors[0].message
+
+
+def test_a_16_bit_png_is_scaled_not_clipped():
+    # Mid-grey in 16 bits: a plain convert would clip it to white.
+    grey = Image.new("I;16", (20, 20), 32768)
+    result = open_result(processor.process(encode(grey, "PNG"))).convert("L")
+    assert 120 <= result.getpixel((10, 10)) <= 136
+    dark = Image.new("I;16", (20, 20), 4096)
+    assert (
+        12
+        <= open_result(processor.process(encode(dark, "PNG"))).convert("L").getpixel((5, 5))
+        <= 20
+    )
+
+
+def test_a_cmyk_jpeg_works():
+    data = encode(Image.new("CMYK", (30, 30), (0, 255, 255, 0)), "JPEG")
+    result = open_result(processor.process(data))
+    assert result.mode == "RGB"
+    assert result.getpixel((5, 5))[0] > 180  # reddish
+
+
+def test_a_palette_png_with_transparency_goes_white_behind():
+    image = Image.new("P", (10, 10), 0)
+    image.putpalette([255, 0, 0] + [0, 0, 0] * 255)
+    data = encode(image, "PNG", transparency=0)
+    assert min(open_result(processor.process(data)).convert("RGB").getpixel((5, 5))) > 240
+
+
+def test_animated_pictures_keep_their_first_frame_only():
+    frames = [Image.new("RGB", (40, 30), c) for c in ((255, 0, 0), (0, 0, 255))]
+    for fmt in ("PNG", "WEBP"):
+        out = BytesIO()
+        frames[0].save(out, fmt, save_all=True, append_images=frames[1:], duration=100, loop=0)
+        result = open_result(processor.process(out.getvalue()))
+        assert result.format == "JPEG"
+        assert not getattr(result, "is_animated", False)
+        assert result.getpixel((5, 5))[0] > 200
+
+
+@pytest.mark.parametrize("orientation", [2, 3, 4, 5, 6, 7, 8])
+def test_every_exif_rotation_is_baked_in(orientation):
+    result = open_result(processor.process(jpeg_with_gps(size=(200, 100), orientation=orientation)))
+    assert result.size == ((100, 200) if orientation in (5, 6, 7, 8) else (200, 100))
+    assert ORIENTATION not in result.getexif()
+
+
+def test_odd_decoder_errors_are_a_422_not_a_500(monkeypatch, caplog):
+    import struct
+
+    def boom(*args, **kwargs):
+        raise struct.error("unpack requires a buffer")
+
+    monkeypatch.setattr(Image, "open", boom)
+    for _ in range(2):
+        with pytest.raises(InvalidEvent):
+            processor.process(b"anything secret-ish")
+        monkeypatch.setattr(Image, "open", lambda *a, **k: (_ for _ in ()).throw(TypeError("x")))
+    assert "secret-ish" not in caplog.text
+    assert "TypeError" in caplog.text
+
+
+def test_running_out_of_memory_is_not_hidden(monkeypatch):
+    def boom(*args, **kwargs):
+        raise MemoryError
+
+    monkeypatch.setattr(Image, "open", boom)
+    with pytest.raises(MemoryError):
+        processor.process(jpeg())

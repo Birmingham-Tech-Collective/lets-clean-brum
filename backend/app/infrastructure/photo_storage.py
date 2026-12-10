@@ -5,6 +5,8 @@ Layout, the same in all three, and what the CDN relies on:
 
     staged/<photo_id>.jpg                  an upload not yet attached to a report (private)
     photos/<report_id>/<photo_id>.jpg      attached to a report (public: the CDN serves `photos/*`)
+
+(the key functions live in app.domain)
 """
 
 from pathlib import Path
@@ -13,16 +15,11 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 
-CACHE_CONTROL = "public, max-age=31536000, immutable"
-"""Photo ids are never reused and a photo is never changed, so browsers and the CDN can keep it."""
+from app.domain import staged_key
 
-
-def staged_key(photo_id: str) -> str:
-    return f"staged/{photo_id}.jpg"
-
-
-def photo_key(report_id: str, photo_id: str) -> str:
-    return f"photos/{report_id}/{photo_id}.jpg"
+CACHE_CONTROL = "public, max-age=3600"
+"""An hour, so a deleted photo is gone from browsers and the CDN within an hour (see the "urgent
+takedown" runbook in Docs/spec.md for faster)."""
 
 
 class InMemoryPhotoStorage:
@@ -39,10 +36,14 @@ class InMemoryPhotoStorage:
     def staged_owner(self, photo_id: str) -> str | None:
         return self._owners.get(photo_id) if staged_key(photo_id) in self._objects else None
 
-    def publish(self, photo_id: str, key: str) -> None:
+    def publish(self, photo_id: str, key: str) -> bool:
         with self._lock:
-            self._objects[key] = self._objects.pop(staged_key(photo_id))
+            data = self._objects.pop(staged_key(photo_id), None)
+            if data is None:
+                return False
+            self._objects[key] = data
             self._owners.pop(photo_id, None)
+            return True
 
     def delete(self, key: str) -> None:
         with self._lock:
@@ -82,11 +83,15 @@ class LocalPhotoStorage:
             return None
         return owner.read_text(encoding="utf-8")
 
-    def publish(self, photo_id: str, key: str) -> None:
+    def publish(self, photo_id: str, key: str) -> bool:
         target = self._path(key)
         target.parent.mkdir(parents=True, exist_ok=True)
-        self._path(staged_key(photo_id)).replace(target)
+        try:
+            self._path(staged_key(photo_id)).replace(target)
+        except FileNotFoundError:
+            return False
         self._owner_path(photo_id).unlink(missing_ok=True)
+        return True
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
@@ -122,17 +127,23 @@ class S3PhotoStorage:
             raise
         return head.get("Metadata", {}).get("owner")
 
-    def publish(self, photo_id: str, key: str) -> None:
+    def publish(self, photo_id: str, key: str) -> bool:
         source = staged_key(photo_id)
-        self._client.copy_object(
-            Bucket=self._bucket,
-            Key=key,
-            CopySource={"Bucket": self._bucket, "Key": source},
-            MetadataDirective="REPLACE",  # the owner stays behind: the permanent copy has none
-            ContentType="image/jpeg",
-            CacheControl=CACHE_CONTROL,
-        )
+        try:
+            self._client.copy_object(
+                Bucket=self._bucket,
+                Key=key,
+                CopySource={"Bucket": self._bucket, "Key": source},
+                MetadataDirective="REPLACE",  # the owner stays behind: the public copy has none
+                ContentType="image/jpeg",
+                CacheControl=CACHE_CONTROL,
+            )
+        except ClientError as error:
+            if error.response["Error"]["Code"] in ("404", "NoSuchKey", "NotFound"):
+                return False  # already used (or cleared away)
+            raise
         self._client.delete_object(Bucket=self._bucket, Key=source)
+        return True
 
     def delete(self, key: str) -> None:
         self._client.delete_object(Bucket=self._bucket, Key=key)

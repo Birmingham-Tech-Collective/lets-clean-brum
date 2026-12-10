@@ -3,7 +3,7 @@ clean-up organised for it."""
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, timedelta
+from datetime import UTC, datetime
 
 from app.application.permissions import (
     can_delete_report,
@@ -13,28 +13,32 @@ from app.application.permissions import (
 )
 from app.application.ports import (
     Clock,
+    DailyQuota,
     EventRepository,
     IdGenerator,
     ImageProcessor,
-    PhotoQuota,
     PhotoStorage,
     ReportRepository,
 )
 from app.application.validation import check_text
 from app.domain import (
+    REPORT_ID_SHAPE,
     Event,
     EventStatus,
     FieldError,
     InvalidEvent,
     NotAllowed,
     Photo,
+    PhotoInUse,
     PhotoNotFound,
     PhotoTooLarge,
     Principal,
     Report,
+    ReportConflict,
     ReportNotFound,
     ReportStatus,
     TooManyRequests,
+    photo_key,
 )
 
 MAX_PHOTOS_PER_REPORT = 4
@@ -42,21 +46,19 @@ MAX_PHOTO_BYTES = 4 * 1024 * 1024
 """The most we accept for one upload. Lambda's request limit is 6 MB and a binary upload reaches it
 base64-encoded (a third bigger), so 4 MB of picture is about 5.4 MB on the wire. The web app
 shrinks pictures before uploading, so real uploads are a few hundred KB."""
+MAX_PHOTO_REQUEST_BYTES = MAX_PHOTO_BYTES + 64 * 1024
+"""What the whole upload request may be: the picture plus multipart framing."""
 PHOTO_UPLOADS_PER_DAY = 20
 """Per account, per UTC day."""
 REPORTS_PER_DAY = 10
-"""Per account, in any rolling 24 hours."""
+"""Per account, per UTC day. Deleting a report doesn't give one back."""
 REPORT_TITLE_MAX = 100
 
 PHOTO_ID_SHAPE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 PUBLIC_PHOTO_KEY = re.compile(r"photos/[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,64}\.jpg")
 
 
-def photo_key(report_id: str, photo_id: str) -> str:
-    return f"photos/{report_id}/{photo_id}.jpg"
-
-
-def _stamp(moment) -> str:
+def _stamp(moment: datetime) -> str:
     return moment.astimezone(UTC).isoformat(timespec="seconds")
 
 
@@ -74,13 +76,21 @@ class ReportLinks:
     - organising a clean-up from an open report makes the report `planned`;
     - the clean-up being completed makes it `cleaned`;
     - the clean-up being cancelled or deleted makes it `open` again (and unlinks it), and
-      reopening a cancelled clean-up plans the report again if it is still free.
+      reopening a cancelled clean-up plans the report again if it is still free;
+    - a moderator forcing a report `open` unlinks its clean-up (the clean-up forgets the report).
 
     Every step is conditional on the report still pointing at this clean-up, so repeating one
     (or running it after a moderator has changed the report) does no harm."""
 
-    def __init__(self, reports: ReportRepository) -> None:
+    def __init__(self, reports: ReportRepository, events: EventRepository) -> None:
         self._reports = reports
+        self._events = events
+
+    def forget_event(self, report: Report) -> None:
+        """A moderator is reopening `report` by hand: its clean-up (if any) stops pointing at it.
+        Done first, so if anything fails the moderator can just repeat the change."""
+        if report.event_id:
+            self._events.clear_report(report.event_id)
 
     def claim(self, report_id: str, event_id: str) -> bool:
         return self._reports.claim_for_event(report_id, event_id)
@@ -109,7 +119,7 @@ class UploadPhoto:
         self,
         storage: PhotoStorage,
         processor: ImageProcessor,
-        quota: PhotoQuota,
+        quota: DailyQuota,
         clock: Clock,
         ids: IdGenerator,
     ) -> None:
@@ -127,7 +137,7 @@ class UploadPhoto:
             raise InvalidEvent([FieldError("file", "This field is required")])
         day = self._clock.now().astimezone(UTC).date().isoformat()
         # Counted before the (comparatively expensive) processing, so bad files count too.
-        if not self._quota.try_consume(principal.user_id, day, PHOTO_UPLOADS_PER_DAY):
+        if not self._quota.try_consume(principal.user_id, f"photos#{day}", PHOTO_UPLOADS_PER_DAY):
             raise TooManyRequests(
                 f"You can upload {PHOTO_UPLOADS_PER_DAY} pictures a day. Try again tomorrow."
             )
@@ -150,11 +160,13 @@ class CreateReport:
         self,
         reports: ReportRepository,
         storage: PhotoStorage,
+        quota: DailyQuota,
         clock: Clock,
         ids: IdGenerator,
     ) -> None:
         self._reports = reports
         self._storage = storage
+        self._quota = quota
         self._clock = clock
         self._ids = ids
 
@@ -178,8 +190,9 @@ class CreateReport:
             raise InvalidEvent(errors)
 
         now = self._clock.now()
-        since = _stamp(now - timedelta(hours=24))
-        if self._reports.count_since(principal.user_id, since) >= REPORTS_PER_DAY:
+        day = now.astimezone(UTC).date().isoformat()
+        # An atomic counter, like the photo one: deleting a report doesn't free a slot.
+        if not self._quota.try_consume(principal.user_id, f"reports#{day}", REPORTS_PER_DAY):
             raise TooManyRequests(
                 f"You can post {REPORTS_PER_DAY} reports a day. Try again tomorrow."
             )
@@ -189,7 +202,9 @@ class CreateReport:
         try:
             for photo_id in photo_ids:
                 key = photo_key(report_id, photo_id)
-                self._storage.publish(photo_id, key)
+                if not self._storage.publish(photo_id, key):
+                    # Used by another request a moment ago (or cleared away).
+                    raise PhotoInUse(photo_id)
                 photos.append(Photo(photo_id, key))
             report = Report(
                 report_id=report_id,
@@ -221,6 +236,8 @@ class _ReportReader:
 
     def visible(self, report_id: str, principal: Principal | None) -> Report:
         """The report, or ReportNotFound: a hidden one looks exactly like one that isn't there."""
+        if not REPORT_ID_SHAPE.fullmatch(report_id):
+            raise ReportNotFound(report_id)
         report = self._reports.get(report_id)
         if report is None or not can_view_report(report, principal):
             raise ReportNotFound(report_id)
@@ -262,7 +279,23 @@ class ReportChanges:
 
 class UpdateReport(_ReportReader):
     """The reporter (while it needs a clean-up) or a moderator can fix the details; only a
-    moderator can hide a report or set its status."""
+    moderator can hide a report or set its status.
+
+    A moderator may set the status to `open` or `cleaned` but not `planned`: a report is planned
+    because a clean-up was organised for it (which also records which one), so "planned" with no
+    clean-up would be a report nobody could take again (422). Forcing `open` unlinks the
+    clean-up. Only what was sent is written, and only if the report is still as it was read:
+    if someone changed it in between (an organiser claiming it as it is hidden, say) the change
+    is retried against the new state, and after a few attempts the answer is 409."""
+
+    ATTEMPTS = 3
+    SETTABLE_STATUSES = (ReportStatus.OPEN, ReportStatus.CLEANED)
+
+    def __init__(
+        self, reports: ReportRepository, events: EventRepository, links: ReportLinks
+    ) -> None:
+        super().__init__(reports, events)
+        self._links = links
 
     def execute(self, report_id: str, changes: ReportChanges, principal: Principal) -> ReportView:
         report = self.visible(report_id, principal)
@@ -274,6 +307,10 @@ class UpdateReport(_ReportReader):
             raise NotAllowed("You can't edit this report")
         if wants_moderation and not can_moderate_report(principal):
             raise NotAllowed("Only moderators can hide a report or change its status")
+        if changes.status is not None and changes.status not in self.SETTABLE_STATUSES:
+            raise InvalidEvent(
+                [FieldError("status", "Must be open or cleaned: planned is set by organising")]
+            )
 
         errors: list[FieldError] = []
         title, description, location = report.title, report.description, report.location
@@ -292,13 +329,26 @@ class UpdateReport(_ReportReader):
             if updated is None:
                 raise ReportNotFound(report_id)
         if wants_moderation:
-            hidden = report.hidden if changes.hidden is None else changes.hidden
-            status = report.status if changes.status is None else changes.status
-            if (hidden, status) != (report.hidden, report.status):
-                updated = self._reports.update_moderation(report_id, hidden, status)
-                if updated is None:
-                    raise ReportNotFound(report_id)
+            updated = self._moderate(updated, changes)
         return self.view(updated)
+
+    def _moderate(self, report: Report, changes: ReportChanges) -> Report:
+        for _ in range(self.ATTEMPTS):
+            hidden = changes.hidden if changes.hidden != report.hidden else None
+            status = changes.status if changes.status != report.status else None
+            if hidden is None and status is None:
+                return report
+            if status is ReportStatus.OPEN:
+                self._links.forget_event(report)
+            updated = self._reports.update_moderation(report, hidden, status)
+            if updated is not None:
+                return updated
+            # Changed (or deleted) since we read it: look again and redo the decision.
+            fresh = self._reports.get(report.report_id)
+            if fresh is None:
+                raise ReportNotFound(report.report_id)
+            report = fresh
+        raise ReportConflict(report.report_id)
 
 
 class DeleteReport(_ReportReader):

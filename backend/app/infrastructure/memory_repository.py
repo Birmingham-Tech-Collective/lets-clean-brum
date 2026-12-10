@@ -182,24 +182,34 @@ class InMemoryReportRepository:
         mine = [r for r in list(self._reports.values()) if r.reporter_id == reporter_id]
         return sorted(mine, key=lambda r: r.created_at, reverse=True)
 
-    def count_since(self, reporter_id: str, since: str) -> int:
-        return sum(
-            1
-            for r in list(self._reports.values())
-            if r.reporter_id == reporter_id and r.created_at >= since
-        )
-
     def update_details(
         self, report_id: str, title: str, description: str, location: str
     ) -> Report | None:
         return self._change(report_id, title=title, description=description, location=location)
 
     def update_moderation(
-        self, report_id: str, hidden: bool, status: ReportStatus
+        self,
+        before: Report,
+        hidden: bool | None = None,
+        status: ReportStatus | None = None,
     ) -> Report | None:
-        if status is ReportStatus.OPEN:
-            return self._change(report_id, hidden=hidden, status=status, event_id=None)
-        return self._change(report_id, hidden=hidden, status=status)
+        with self._lock:
+            report = self._reports.get(before.report_id)
+            if (report is None) or (
+                (report.hidden, report.status, report.event_id)
+                != (before.hidden, before.status, before.event_id)
+            ):
+                return None
+            changes: dict = {}
+            if hidden is not None:
+                changes["hidden"] = hidden
+            if status is not None:
+                changes["status"] = status
+                if status is ReportStatus.OPEN:
+                    changes["event_id"] = None
+            updated = replace(report, **changes)
+            self._reports[before.report_id] = updated
+            return updated
 
     def set_photos(self, report_id: str, photos: tuple[Photo, ...]) -> Report | None:
         return self._change(report_id, photos=photos)
@@ -232,7 +242,7 @@ class InMemoryReportRepository:
         return self._change(report_id, reporter_id=None, reporter_name=None)
 
 
-class InMemoryPhotoQuota:
+class InMemoryDailyQuota:
     def __init__(self) -> None:
         self._used: dict[tuple[str, str], int] = {}
         self._lock = Lock()

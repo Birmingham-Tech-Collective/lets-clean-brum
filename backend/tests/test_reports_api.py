@@ -15,6 +15,7 @@ from app.application.report_use_cases import (
     NewReport,
 )
 from app.config import Settings
+from app.domain import InvalidEvent, PhotoInUse, ReportStatus, TooManyRequests
 from app.main import create_app
 from tests.fakes import ORGANISER, OTHER_USER, auth
 from tests.pictures import GPS_IFD, jpeg, jpeg_with_gps
@@ -258,10 +259,78 @@ def test_ten_reports_a_day(client, organiser, clock):
     assert blocked.status_code == 429
     assert "10 reports a day" in blocked.json()["detail"]
     assert post_report(client, auth(OTHER_USER)).status_code == 200
-    clock.current += timedelta(hours=23)
-    assert post_report(client, organiser).status_code == 429  # a rolling 24 hours
-    clock.current += timedelta(hours=1, minutes=1)
+    clock.current += timedelta(days=1)  # a new UTC day
     assert post_report(client, organiser).status_code == 200
+
+
+def test_deleting_a_report_doesnt_free_a_slot(client, organiser):
+    ids = [make_report(client, organiser)["report_id"] for _ in range(REPORTS_PER_DAY)]
+    for report_id in ids:
+        assert client.delete(f"/reports/{report_id}", headers=organiser).status_code == 204
+
+    assert post_report(client, organiser).status_code == 429
+
+
+def test_a_report_that_fails_validation_doesnt_use_up_a_slot(client, organiser):
+    for _ in range(REPORTS_PER_DAY * 2):
+        assert post_report(client, organiser, title="").status_code == 422
+    assert post_report(client, organiser).status_code == 200
+
+
+def test_ten_reports_means_ten_even_when_they_arrive_together(container, organiser):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def attempt(_):
+        try:
+            container.create_report.execute(NewReport("t", "d", "l", ()), ORGANISER)
+            return True
+        except TooManyRequests:
+            return False
+
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(attempt, range(30)))
+
+    assert results.count(True) == REPORTS_PER_DAY
+
+
+def test_one_staged_photo_cant_go_on_two_reports_at_once(container, photo_storage):
+    from concurrent.futures import ThreadPoolExecutor
+
+    photo_storage.stage("shared", b"x", ORGANISER.user_id)
+
+    def attempt(_):
+        try:
+            return container.create_report.execute(NewReport("t", "d", "l", ("shared",)), ORGANISER)
+        except (InvalidEvent, PhotoInUse):
+            return None
+
+    with ThreadPoolExecutor(8) as pool:
+        made = [r for r in pool.map(attempt, range(8)) if r]
+
+    assert len(made) == 1
+    assert [k for k in photo_storage.keys() if k.startswith("photos/")] == [made[0].photos[0].key]  # noqa: SIM118
+
+
+def test_a_photo_used_a_moment_ago_is_a_409_and_cleans_up(
+    client, container, organiser, photo_storage, monkeypatch
+):
+    first, second = photo_id(client, organiser), photo_id(client, organiser)
+    real = photo_storage.publish
+
+    def lose_the_second(photo, key):
+        if photo == second:
+            return False  # another request got it between our check and our move
+        return real(photo, key)
+
+    monkeypatch.setattr(photo_storage, "publish", lose_the_second)
+    response = client.post(
+        "/reports", json={**BODY, "photo_ids": [first, second]}, headers=organiser
+    )
+
+    assert response.status_code == 409
+    assert "already been used" in response.json()["detail"]
+    assert [k for k in photo_storage.keys() if k.startswith("photos/")] == []  # noqa: SIM118
+    assert client.get("/me/reports", headers=organiser).json() == []
 
 
 # --- reading ------------------------------------------------------------------------------
@@ -315,9 +384,10 @@ def test_moderators_can_list_hidden_reports_too(client, organiser, moderator):
     assert response.json()[0]["can_moderate"] is True
 
 
-@pytest.mark.parametrize("headers", [{}, auth(OTHER_USER)])
-def test_include_hidden_is_for_moderators_only(client, headers):
-    assert client.get("/reports?include_hidden=true", headers=headers).status_code == 403
+def test_include_hidden_is_for_moderators_only(client):
+    assert client.get("/reports?include_hidden=true").status_code == 401  # sign in first
+    response = client.get("/reports?include_hidden=true", headers=auth(OTHER_USER))
+    assert response.status_code == 403
 
 
 def test_my_reports_include_hidden_ones_and_only_mine(client, organiser, moderator, clock):
@@ -496,7 +566,7 @@ def test_the_api_serves_pictures_in_local_and_memory_modes(client, organiser):
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/jpeg"
-    assert "immutable" in response.headers["cache-control"]
+    assert response.headers["cache-control"] == "public, max-age=3600"
     assert Image.open(BytesIO(response.content)).format == "JPEG"
 
 
@@ -516,3 +586,191 @@ def test_in_s3_mode_the_api_doesnt_serve_pictures(container, organiser):
     made = make_report(client, organiser, photos=0)
 
     assert client.get(f"/photos/{made['report_id']}/{pid}.jpg").status_code == 404
+
+
+# --- moderation races ---------------------------------------------------------------------
+
+
+def test_hiding_while_an_organiser_claims_it_keeps_the_claim(
+    client, valid_body, organiser, moderator, reports, monkeypatch
+):
+    report = make_report(client, auth(OTHER_USER))
+    real = reports.update_moderation
+    raced = []
+
+    def claim_first(before, hidden=None, status=None):
+        if not raced:  # the organiser's request lands between the moderator's read and write
+            raced.append(
+                client.post(
+                    "/events", json={**valid_body, "report_id": before.report_id}, headers=organiser
+                )
+            )
+        return real(before, hidden, status)
+
+    monkeypatch.setattr(reports, "update_moderation", claim_first)
+    response = client.patch(
+        f"/reports/{report['report_id']}", json={"hidden": True}, headers=moderator
+    )
+
+    assert raced[0].status_code == 200
+    assert response.status_code == 200
+    assert response.json()["hidden"] is True
+    assert response.json()["status"] == "planned"  # not written over with a stale "open"
+    assert response.json()["event_id"] == raced[0].json()["event_id"]
+    stored = reports.get(report["report_id"])
+    assert (stored.hidden, stored.status, stored.event_id) == (
+        True,
+        ReportStatus.PLANNED,
+        raced[0].json()["event_id"],
+    )
+
+
+def test_a_report_that_keeps_changing_is_a_409(client, organiser, moderator, reports, monkeypatch):
+    report = make_report(client, organiser)
+    monkeypatch.setattr(reports, "update_moderation", lambda *a, **k: None)
+
+    response = client.patch(
+        f"/reports/{report['report_id']}", json={"hidden": True}, headers=moderator
+    )
+
+    assert response.status_code == 409
+    assert "try again" in response.json()["detail"]
+
+
+def test_a_report_deleted_mid_change_is_a_404(client, organiser, moderator, reports, monkeypatch):
+    report = make_report(client, organiser)
+
+    def vanish(before, hidden=None, status=None):
+        reports.delete(before.report_id)
+
+    monkeypatch.setattr(reports, "update_moderation", vanish)
+    response = client.patch(
+        f"/reports/{report['report_id']}", json={"hidden": True}, headers=moderator
+    )
+    assert response.status_code == 404
+
+
+def test_a_moderator_cant_set_planned_by_hand(client, organiser, moderator):
+    report = make_report(client, organiser)
+
+    response = client.patch(
+        f"/reports/{report['report_id']}", json={"status": "planned"}, headers=moderator
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "status"]
+    assert client.get(f"/reports/{report['report_id']}").json()["status"] == "open"
+
+
+def test_forcing_a_report_open_makes_its_event_forget_it(
+    client, valid_body, organiser, moderator, repository
+):
+    report = make_report(client, auth(OTHER_USER))
+    event = client.post(
+        "/events", json={**valid_body, "report_id": report["report_id"]}, headers=organiser
+    ).json()
+    assert repository.get(event["event_id"]).report_id == report["report_id"]
+
+    changed = client.patch(
+        f"/reports/{report['report_id']}", json={"status": "open"}, headers=moderator
+    ).json()
+
+    assert (changed["status"], changed["event_id"], changed["event"]) == ("open", None, None)
+    assert repository.get(event["event_id"]).report_id is None
+    assert client.get(f"/events/{event['event_id']}").json()["report_id"] is None
+
+
+def test_setting_cleaned_by_hand_keeps_the_event_link(
+    client, valid_body, organiser, moderator, repository
+):
+    report = make_report(client, auth(OTHER_USER))
+    event = client.post(
+        "/events", json={**valid_body, "report_id": report["report_id"]}, headers=organiser
+    ).json()
+
+    changed = client.patch(
+        f"/reports/{report['report_id']}", json={"status": "cleaned"}, headers=moderator
+    ).json()
+
+    assert (changed["status"], changed["event_id"]) == ("cleaned", event["event_id"])
+    assert repository.get(event["event_id"]).report_id == report["report_id"]
+
+
+def test_sending_what_is_already_true_changes_nothing(client, organiser, moderator, reports):
+    report = make_report(client, organiser)
+    reports.update_moderation = None  # would blow up if called
+
+    response = client.patch(
+        f"/reports/{report['report_id']}",
+        json={"hidden": False, "status": "open"},
+        headers=moderator,
+    )
+
+    assert response.status_code == 200
+
+
+# --- report ids and the counter items -------------------------------------------------------
+
+
+@pytest.mark.parametrize("bad", ["quota%23organiser-1%2362", "quota%23x", "a%20b", "-x", "x" * 65])
+def test_ids_that_cant_be_reports_are_404_on_every_route(client, organiser, moderator, bad):
+    for headers in ({}, organiser, moderator):
+        assert client.get(f"/reports/{bad}", headers=headers).status_code == 404
+    assert (
+        client.patch(f"/reports/{bad}", json={"title": "x"}, headers=moderator).status_code == 404
+    )
+    assert client.delete(f"/reports/{bad}", headers=moderator).status_code == 404
+    assert client.delete(f"/reports/{bad}/photos/p", headers=moderator).status_code == 404
+
+
+def test_a_users_counter_item_is_unreachable_through_the_routes(organiser, moderator, monkeypatch):
+    """The real thing: DynamoDB, where counters and reports share a table."""
+    import boto3
+    from moto import mock_aws
+
+    from app.api.container import Container
+    from app.infrastructure.auth import DevTokenVerifier
+    from app.infrastructure.dynamodb import ensure_table
+    from app.infrastructure.dynamodb_report_repository import (
+        DynamoDbDailyQuota,
+        DynamoDbReportRepository,
+    )
+    from app.infrastructure.memory_repository import (
+        InMemoryEventRepository,
+        InMemorySignupRepository,
+    )
+    from app.infrastructure.notifiers import InMemoryNotifier
+    from tests.fakes import FakeClock, SequentialIds
+
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    with mock_aws():
+        resource = boto3.resource("dynamodb", region_name="eu-west-2")
+        ensure_table(resource, "Events", "Signups", "Reports")
+        table = resource.Table("Reports")
+        container = Container.build(
+            InMemoryEventRepository(),
+            InMemorySignupRepository(),
+            InMemoryNotifier(),
+            DevTokenVerifier(),
+            FakeClock(),
+            SequentialIds(),
+            reports=DynamoDbReportRepository(table),
+            quota=DynamoDbDailyQuota(table, lambda: 1_800_000_000),
+        )
+        client = TestClient(create_app(Settings(repository_backend="memory"), container=container))
+        assert upload(client, organiser).status_code == 200  # creates quota#organiser-1#photos#...
+        key = next(
+            i["report_id"] for i in table.scan()["Items"] if i["report_id"].startswith("quota#")
+        )
+        encoded = key.replace("#", "%23")
+
+        for headers in (organiser, moderator, {}):
+            assert client.get(f"/reports/{encoded}", headers=headers).status_code == 404
+        assert (
+            client.patch(f"/reports/{encoded}", json={"title": "x"}, headers=moderator).status_code
+            == 404
+        )
+        assert client.delete(f"/reports/{encoded}", headers=moderator).status_code == 404
+        assert client.get("/reports", headers=moderator).json() == []
+        assert table.get_item(Key={"report_id": key}).get("Item")  # still there, untouched

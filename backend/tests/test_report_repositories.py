@@ -7,12 +7,12 @@ from moto import mock_aws
 from app.domain import Photo, Report, ReportStatus
 from app.infrastructure.dynamodb import ensure_table
 from app.infrastructure.dynamodb_report_repository import (
-    DynamoDbPhotoQuota,
+    DynamoDbDailyQuota,
     DynamoDbReportRepository,
     from_item,
     to_item,
 )
-from app.infrastructure.memory_repository import InMemoryPhotoQuota, InMemoryReportRepository
+from app.infrastructure.memory_repository import InMemoryDailyQuota, InMemoryReportRepository
 
 
 def make_report(report_id: str, created_at: str = "2027-01-04T09:00:00+00:00", **overrides):
@@ -51,8 +51,8 @@ def repository(request):
 @pytest.fixture(params=["memory", "dynamodb"])
 def quota(request):
     if request.param == "memory":
-        return InMemoryPhotoQuota()
-    return DynamoDbPhotoQuota(request.getfixturevalue("table"), lambda: 1_800_000_000)
+        return InMemoryDailyQuota()
+    return DynamoDbDailyQuota(request.getfixturevalue("table"), lambda: 1_800_000_000)
 
 
 def test_add_get_and_list(repository):
@@ -83,18 +83,6 @@ def test_reports_for_a_reporter_newest_first(repository):
     assert repository.list_for_reporter("nobody") == []
 
 
-def test_count_since(repository):
-    repository.add(make_report("a", "2027-01-01T09:00:00+00:00"))
-    repository.add(make_report("b", "2027-01-02T09:00:00+00:00"))
-    repository.add(make_report("c", "2027-01-03T09:00:00+00:00"))
-    repository.add(make_report("d", "2027-01-03T09:00:00+00:00", reporter_id="user-2"))
-
-    assert repository.count_since("user-1", "2027-01-02T09:00:00+00:00") == 2
-    assert repository.count_since("user-1", "2027-01-03T09:00:01+00:00") == 0
-    assert repository.count_since("user-1", "2026-01-01T00:00:00+00:00") == 3
-    assert repository.count_since("nobody", "2026-01-01T00:00:00+00:00") == 0
-
-
 def test_update_details(repository):
     repository.add(make_report("a"))
 
@@ -106,14 +94,34 @@ def test_update_details(repository):
     assert repository.get("missing") is None  # not re-created by the update
 
 
-def test_update_moderation_and_reopening_unlinks(repository):
+def test_update_moderation_writes_only_what_is_given(repository):
     repository.add(make_report("a", status=ReportStatus.PLANNED, event_id="e1"))
+    before = repository.get("a")
 
-    hidden = repository.update_moderation("a", True, ReportStatus.PLANNED)
+    hidden = repository.update_moderation(before, hidden=True)
     assert (hidden.hidden, hidden.status, hidden.event_id) == (True, ReportStatus.PLANNED, "e1")
-    reopened = repository.update_moderation("a", True, ReportStatus.OPEN)
-    assert (reopened.status, reopened.event_id) == (ReportStatus.OPEN, None)
-    assert repository.update_moderation("missing", True, ReportStatus.OPEN) is None
+
+    reopened = repository.update_moderation(hidden, status=ReportStatus.OPEN)
+    assert (reopened.hidden, reopened.status, reopened.event_id) == (True, ReportStatus.OPEN, None)
+    assert repository.update_moderation(reopened) == reopened  # nothing asked, nothing written
+
+
+def test_update_moderation_refuses_if_the_report_changed_since_it_was_read(repository):
+    repository.add(make_report("a"))
+    stale = repository.get("a")
+    assert repository.claim_for_event("a", "e1")  # an organiser got there first
+
+    assert repository.update_moderation(stale, hidden=True) is None
+    assert repository.update_moderation(stale, status=ReportStatus.CLEANED) is None
+    now = repository.get("a")
+    assert (now.hidden, now.status, now.event_id) == (False, ReportStatus.PLANNED, "e1")
+    assert repository.update_moderation(now, hidden=True).event_id == "e1"  # fresh read works
+
+
+def test_update_moderation_on_a_missing_report_is_none_and_creates_nothing(repository):
+    ghost = make_report("ghost")
+    assert repository.update_moderation(ghost, hidden=True) is None
+    assert repository.get("ghost") is None
 
 
 def test_set_photos(repository):
@@ -196,17 +204,35 @@ def test_a_refused_upload_isnt_counted(quota):
     assert quota.try_consume("user-1", "2027-01-04", 3) is True  # so a higher limit still has room
 
 
+def test_a_counter_key_is_never_a_report(table):
+    repository = DynamoDbReportRepository(table)
+    DynamoDbDailyQuota(table, lambda: 1_800_000_000).try_consume("user-1", "photos#2027-01-04", 20)
+    key = "quota#user-1#photos#2027-01-04"
+    assert table.get_item(Key={"report_id": key}).get("Item")  # it is really there
+
+    assert repository.get(key) is None
+    assert repository.delete(key) is False
+    assert repository.update_details(key, "t", "d", "l") is None
+    assert repository.set_photos(key, ()) is None
+    assert repository.claim_for_event(key, "e1") is False
+    assert repository.update_link(key, "e1", ReportStatus.OPEN) is None
+    assert repository.anonymise_reporter(key) is None
+    counter = make_report(key)
+    assert repository.update_moderation(counter, hidden=True) is None
+    item = table.get_item(Key={"report_id": key})["Item"]
+    assert set(item) == {"report_id", "uses", "expires_at"}  # untouched
+
+
 def test_counters_expire_and_dont_show_up_as_reports(table):
     repository = DynamoDbReportRepository(table)
-    quota = DynamoDbPhotoQuota(table, lambda: 1_800_000_000)
+    quota = DynamoDbDailyQuota(table, lambda: 1_800_000_000)
     repository.add(make_report("a"))
-    quota.try_consume("user-1", "2027-01-04", 20)
+    quota.try_consume("user-1", "photos#2027-01-04", 20)
 
-    item = table.get_item(Key={"report_id": "quota#user-1#2027-01-04"})["Item"]
+    item = table.get_item(Key={"report_id": "quota#user-1#photos#2027-01-04"})["Item"]
     assert item["expires_at"] == 1_800_000_000 + 3 * 24 * 3600
     assert item["uses"] == 1
     assert [r.report_id for r in repository.list_all()] == ["a"]
-    assert repository.count_since("user-1", "2000-01-01T00:00:00+00:00") == 1  # not in the index
     ttl = table.meta.client.describe_time_to_live(TableName="Reports")
     assert ttl["TimeToLiveDescription"]["AttributeName"] == "expires_at"
 
@@ -252,3 +278,17 @@ def test_events_remember_their_report(table):
     assert events.get("e1").report_id is None
     events.clear_report("missing")
     assert events.get("missing") is None
+
+
+def test_a_burst_of_requests_cant_get_past_the_limit():
+    # The in-memory counter. (DynamoDB's guarantee is the conditional write itself; moto's fake
+    # isn't safe to hammer from threads, so that isn't tested here.)
+    quota = InMemoryDailyQuota()
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(8) as pool:
+        results = list(
+            pool.map(lambda _: quota.try_consume("user-1", "reports#2027-01-04", 5), range(40))
+        )
+
+    assert results.count(True) == 5

@@ -4,12 +4,11 @@ import boto3
 import pytest
 from moto import mock_aws
 
+from app.domain import photo_key, staged_key
 from app.infrastructure.photo_storage import (
     InMemoryPhotoStorage,
     LocalPhotoStorage,
     S3PhotoStorage,
-    photo_key,
-    staged_key,
 )
 
 BUCKET = "lcb-photos-test"
@@ -51,7 +50,7 @@ def test_a_staged_photo_knows_its_owner(storage):
 def test_publishing_moves_it_to_its_permanent_key(storage):
     storage.stage("p1", b"jpeg-bytes", "user-1")
 
-    storage.publish("p1", "photos/r1/p1.jpg")
+    assert storage.publish("p1", "photos/r1/p1.jpg") is True
 
     assert storage.read("photos/r1/p1.jpg") == b"jpeg-bytes"
     assert storage.staged_owner("p1") is None
@@ -80,7 +79,7 @@ def test_local_storage_refuses_paths_outside_its_folder(tmp_path):
         storage.stage("../../evil", b"x", "user-1")
 
 
-def test_s3_objects_are_jpegs_the_cdn_may_cache_for_ever(s3_client):
+def test_s3_objects_are_jpegs_the_cdn_may_cache_for_an_hour(s3_client):
     storage = S3PhotoStorage(BUCKET, s3_client)
     storage.stage("p1", b"jpeg-bytes", "user-1")
     staged = s3_client.head_object(Bucket=BUCKET, Key="staged/p1.jpg")
@@ -91,7 +90,17 @@ def test_s3_objects_are_jpegs_the_cdn_may_cache_for_ever(s3_client):
 
     permanent = s3_client.head_object(Bucket=BUCKET, Key="photos/r1/p1.jpg")
     assert permanent["ContentType"] == "image/jpeg"
-    assert "immutable" in permanent["CacheControl"]
+    assert permanent["CacheControl"] == "public, max-age=3600"
     assert permanent["Metadata"] == {}  # the owner's id doesn't travel with the public copy
     keys = [o["Key"] for o in s3_client.list_objects_v2(Bucket=BUCKET)["Contents"]]
     assert keys == ["photos/r1/p1.jpg"]
+
+
+def test_publishing_a_photo_that_is_no_longer_staged_says_so(storage):
+    storage.stage("p1", b"x", "user-1")
+    assert storage.publish("p1", "photos/r1/p1.jpg") is True
+
+    assert storage.publish("p1", "photos/r2/p1.jpg") is False  # already used
+    assert storage.publish("never", "photos/r2/never.jpg") is False
+    assert storage.read("photos/r2/p1.jpg") is None
+    assert storage.read("photos/r1/p1.jpg") == b"x"

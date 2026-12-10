@@ -9,8 +9,10 @@ from app.domain import (
     EventNotUpcoming,
     InvalidEvent,
     NotAllowed,
+    PhotoInUse,
     PhotoNotFound,
     PhotoTooLarge,
+    ReportConflict,
     ReportNotFound,
     SignupNotFound,
     TooManyRequests,
@@ -29,6 +31,19 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ReportNotFound)
     async def report_not_found(_: Request, exc: ReportNotFound) -> JSONResponse:
         return JSONResponse(status_code=404, content={"detail": "Report not found"})
+
+    @app.exception_handler(ReportConflict)
+    async def report_conflict(_: Request, exc: ReportConflict) -> JSONResponse:
+        return JSONResponse(
+            status_code=409, content={"detail": "The report was just changed: try again"}
+        )
+
+    @app.exception_handler(PhotoInUse)
+    async def photo_in_use(_: Request, exc: PhotoInUse) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "A picture has already been used: upload it again"},
+        )
 
     @app.exception_handler(PhotoNotFound)
     async def photo_not_found(_: Request, exc: PhotoNotFound) -> JSONResponse:

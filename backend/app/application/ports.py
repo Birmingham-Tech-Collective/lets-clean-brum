@@ -56,10 +56,6 @@ class ReportRepository(Protocol):
         """Every report this account posted, newest first."""
         ...
 
-    def count_since(self, reporter_id: str, since: str) -> int:
-        """How many reports this account has posted at or after `since` (a `created_at` value)."""
-        ...
-
     def update_details(
         self, report_id: str, title: str, description: str, location: str
     ) -> Report | None:
@@ -67,10 +63,15 @@ class ReportRepository(Protocol):
         ...
 
     def update_moderation(
-        self, report_id: str, hidden: bool, status: ReportStatus
+        self,
+        before: Report,
+        hidden: bool | None = None,
+        status: ReportStatus | None = None,
     ) -> Report | None:
-        """Set `hidden` and `status` together. Setting the status to open also clears the linked
-        clean-up. None if the report doesn't exist."""
+        """Change only what is given (`None` leaves it alone), and only if the report still has
+        the `hidden`, `status` and `event_id` it had in `before`. Setting the status to open also
+        unlinks the clean-up. Returns None if the report is gone or has changed meanwhile, so a
+        slow moderator can't overwrite someone's claim."""
         ...
 
     def set_photos(self, report_id: str, photos: tuple[Photo, ...]) -> Report | None: ...
@@ -95,13 +96,14 @@ class ReportRepository(Protocol):
         ...
 
 
-class PhotoQuota(Protocol):
-    """Counts photo uploads per person per day."""
+class DailyQuota(Protocol):
+    """Counts things people do (uploads, reports) per person per day."""
 
     def try_consume(self, user_id: str, day: str, limit: int) -> bool:
-        """Count one upload for this account on `day` (YYYY-MM-DD, UTC). Returns False, and counts
-        nothing, if they've already used `limit`. Atomic, so simultaneous requests can't all
-        slip under the limit."""
+        """Count one use for this account under `day` (a name plus a UTC date, such as
+        `photos#2027-01-04`). Returns False, and counts nothing, if they've already used `limit`.
+        Atomic, so simultaneous requests can't all slip under the limit. Deleting what was made
+        doesn't give a use back."""
         ...
 
 
@@ -123,8 +125,9 @@ class PhotoStorage(Protocol):
         """Who uploaded the staged photo, or None if there is no such staged photo."""
         ...
 
-    def publish(self, photo_id: str, key: str) -> None:
-        """Move the staged photo to `key`."""
+    def publish(self, photo_id: str, key: str) -> bool:
+        """Move the staged photo to `key`. Returns False if it was no longer staged (already used,
+        or cleared away), so a photo can't end up on two reports."""
         ...
 
     def delete(self, key: str) -> None:
