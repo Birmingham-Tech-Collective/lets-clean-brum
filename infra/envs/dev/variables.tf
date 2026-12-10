@@ -45,3 +45,61 @@ variable "api_throttle_burst" {
   type        = number
   default     = 20
 }
+
+variable "notify_from_email" {
+  description = "The address notification emails are sent from. SES must verify it (a link is emailed to it when this is first applied). No default: use an address you can read, e.g. a shared inbox."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.notify_from_email))
+    error_message = "notify_from_email must be an email address, e.g. hello@example.org."
+  }
+}
+
+variable "signups_point_in_time_recovery" {
+  description = "Continuous backups for the Signups table."
+  type        = bool
+  default     = true
+}
+
+variable "signups_deletion_protection" {
+  description = "Stop the Signups table being deleted by accident. Set false to tear the table down."
+  type        = bool
+  default     = true
+}
+
+variable "cognito_domain_prefix" {
+  description = "Prefix of the sign-in page's address, <prefix>.auth.<region>.amazoncognito.com. Must be unique across AWS and can't contain \"aws\", \"amazon\" or \"cognito\". Defaults to the project and environment name."
+  type        = string
+  default     = null
+}
+
+variable "cognito_deletion_protection" {
+  description = "Stop the user pool (and so every account) being deleted by accident. Set false to tear it down."
+  type        = bool
+  default     = true
+}
+
+variable "google_client_id" {
+  description = "OAuth client ID from the Google Cloud console, to offer \"Continue with Google\". Leave empty to run without Google sign-in (see infra/README.md)."
+  type        = string
+  default     = ""
+}
+
+variable "google_client_secret" {
+  description = "OAuth client secret from the Google Cloud console. Never put it in a file: supply it as TF_VAR_google_client_secret (in GitHub Actions, the GOOGLE_CLIENT_SECRET secret)."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = var.google_client_id == "" || var.google_client_secret != ""
+    error_message = "google_client_secret is required when google_client_id is set. Supply it as TF_VAR_google_client_secret."
+  }
+}
+
+variable "cognito_extra_callback_origins" {
+  description = "Extra origins that may sign in through Cognito besides the CloudFront site, e.g. [\"http://localhost:5173\"]. Local development uses fake dev sign-in by default, so you only need this to try real Cognito from a local frontend."
+  type        = list(string)
+  default     = []
+}

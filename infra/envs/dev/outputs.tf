@@ -37,3 +37,28 @@ output "cloudfront_distribution_id" {
   description = "Used to invalidate CloudFront's cache after an upload."
   value       = aws_cloudfront_distribution.web.id
 }
+
+output "reminders_function_name" {
+  description = "The morning reminders function. Used by the backend-deploy workflow to update its code."
+  value       = aws_lambda_function.reminders.function_name
+}
+
+output "signups_table_name" {
+  description = "Set as SIGNUPS_TABLE_NAME on the backend (the Lambda functions get it automatically)."
+  value       = aws_dynamodb_table.signups.name
+}
+
+output "cognito_user_pool_id" {
+  description = "The user pool's ID. Add moderators with: aws cognito-idp admin-add-user-to-group."
+  value       = aws_cognito_user_pool.main.id
+}
+
+output "cognito_app_client_id" {
+  description = "The frontend's app client ID: the COGNITO_CLIENT_ID repository variable / VITE_COGNITO_CLIENT_ID."
+  value       = aws_cognito_user_pool_client.web.id
+}
+
+output "cognito_domain" {
+  description = "The sign-in page's hostname: the COGNITO_DOMAIN repository variable / VITE_COGNITO_DOMAIN, and Google's redirect URI is https://<this>/oauth2/idpresponse."
+  value       = local.cognito_domain
+}
