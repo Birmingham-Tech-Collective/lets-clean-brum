@@ -12,6 +12,8 @@ import { MAX_PHOTO_BYTES } from '../domain/report'
 
 export const MAX_SIDE = 1600
 export const JPEG_QUALITY = 0.85
+/** Decoded pictures bigger than this are refused (the server's own limit, and a memory guard). */
+export const MAX_SOURCE_PIXELS = 16_000_000
 
 /** The photo can't be used: not a picture, or one this browser can't read. The message is for people. */
 export class ImageError extends Error {
@@ -44,6 +46,8 @@ const UNREADABLE = "We couldn't read that file as a picture. Try a JPEG, PNG or 
 async function decode(file: File): Promise<Decoded> {
   if (typeof createImageBitmap === 'function') {
     try {
+      // Asks for the EXIF rotation to be applied. (The <img> fallback below needs no option:
+      // browsers draw an <img> upright by default, `image-orientation: from-image`.)
       const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
       return { source: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close?.() }
     } catch {
@@ -82,6 +86,9 @@ export const resizeImage: ImageResizer = async (file) => {
   }
   try {
     if (!decoded.width || !decoded.height) throw new ImageError(UNREADABLE)
+    if (decoded.width * decoded.height > MAX_SOURCE_PIXELS) {
+      throw new ImageError("That photo is too big (over 16 megapixels). Try a smaller one, or lower your camera's resolution.")
+    }
     let { width, height } = fitWithin(decoded.width, decoded.height)
     // Still too big (a very detailed picture)? Lower the quality, then the size, a few times.
     for (const quality of [JPEG_QUALITY, 0.7, 0.5, 0.5]) {
@@ -95,6 +102,9 @@ export const resizeImage: ImageResizer = async (file) => {
       context.fillRect(0, 0, width, height)
       context.drawImage(decoded.source, 0, 0, width, height)
       const blob = await toJpeg(canvas, quality)
+      // Let go of the canvas memory now (Safari holds on to it otherwise).
+      canvas.width = 0
+      canvas.height = 0
       if (!blob) throw new ImageError(UNREADABLE)
       if (blob.size <= MAX_PHOTO_BYTES) return blob
       width = Math.max(1, Math.round(width * 0.75))

@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { ApiError } from '../api/EventsApi'
+import { failure } from '../api/failure'
 import { postedDateTime } from '../domain/dates'
 import {
   FORMER_MEMBER,
@@ -14,6 +15,7 @@ import {
   type SettableStatus,
   SETTABLE_STATUSES,
 } from '../domain/report'
+import { safePhotos } from '../domain/safeUrl'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { useLoad } from '../hooks/useLoad'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -23,12 +25,6 @@ import { LoadError, Loading } from './States'
 type Confirming = { kind: 'report'; report: Report } | { kind: 'photo'; report: Report; photoId: string; number: number }
 
 const firstLine = (text: string) => text.split('\n').find((line) => line.trim()) ?? ''
-
-function failure(action: string, error: unknown): string {
-  const reason = (error instanceof Error && error.message.trim()) || 'Something went wrong.'
-  const sentence = /[.!?]$/.test(reason) ? reason : `${reason}.`
-  return `Couldn't ${action}: ${sentence}${/try again/i.test(sentence) ? '' : ' Try again.'}`
-}
 
 export function AdminReports() {
   const api = useEventsApi()
@@ -173,9 +169,9 @@ export function AdminReports() {
                     <p class="muted admin-card__posted">
                       Reported by {report.reporter_name ?? FORMER_MEMBER} · {postedDateTime(report.created_at)}
                     </p>
-                    {report.photos.length > 0 && (
+                    {safePhotos(report.photos).length > 0 && (
                       <ul class="admin-photos">
-                        {report.photos.map((photo, index) => (
+                        {safePhotos(report.photos).map((photo, index) => (
                           <li key={photo.photo_id} class="admin-photos__item">
                             <img class="admin-photos__image" src={photo.url} alt={photoAlt(index, report.title)} loading="lazy" />
                             <button

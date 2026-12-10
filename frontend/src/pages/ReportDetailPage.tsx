@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { ApiError, isUnauthorised } from '../api'
+import { ApiError } from '../api'
+import { failure } from '../api/failure'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { ReportEditForm } from '../components/ReportEditForm'
 import { ReportStatusPill } from '../components/ReportStatusPill'
 import { LoadError, Loading } from '../components/States'
 import { parseLocal, postedDate, whenShort } from '../domain/dates'
 import { FORMER_MEMBER, photoAlt, type Report } from '../domain/report'
+import { safePhotos } from '../domain/safeUrl'
 import { useUser } from '../hooks/useAuth'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useEventsApi } from '../hooks/useEventsApi'
@@ -33,15 +35,29 @@ export function ReportDetailPage({ id }: { id: string }) {
   const [busy, setBusy] = useState(false)
   const [dialogError, setDialogError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  // `focus`: move focus to the message (when the thing that was clicked has gone); otherwise it
+  // is only announced, because focus is going back to a button.
+  const [notice, setNotice] = useState<{ text: string; focus: boolean } | null>(null)
   const [deleted, setDeleted] = useState<string | null>(null)
   const noticeRef = useRef<HTMLParagraphElement>(null)
+  const deletedRef = useRef<HTMLParagraphElement>(null)
+  const [returnToEdit, setReturnToEdit] = useState(false)
   const opener = useRef<HTMLElement | null>(null)
   const editButton = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    if (notice) noticeRef.current?.focus()
+    if (notice?.focus) noticeRef.current?.focus()
   }, [notice])
+  useEffect(() => {
+    if (deleted) deletedRef.current?.focus()
+  }, [deleted])
+  // Leaving the edit form: the Edit button is back, so focus goes there.
+  useEffect(() => {
+    if (returnToEdit && !editing) {
+      editButton.current?.focus()
+      setReturnToEdit(false)
+    }
+  }, [returnToEdit, editing])
 
   const loaded = state.status === 'ready' ? state.data : null
   const report = changed && loaded && changed.report_id === loaded.report_id ? changed : loaded
@@ -54,7 +70,7 @@ export function ReportDetailPage({ id }: { id: string }) {
     return (
       <div class="container container--detail">
         <div class="card">
-          <p class="notice notice--success" role="status">
+          <p class="notice notice--success" role="status" ref={deletedRef} tabIndex={-1}>
             {deleted}
           </p>
           <BackLink />
@@ -91,22 +107,19 @@ export function ReportDetailPage({ id }: { id: string }) {
 
   const current = report
   const encoded = encodeURIComponent(current.report_id)
+  const photos = safePhotos(current.photos)
   const linked = current.event
   const linkedWhen = linked ? parseLocal(linked.date_time) : null
-
-  const failure = (verb: string, error: unknown) =>
-    isUnauthorised(error)
-      ? `Your sign-in has run out. Sign in again to ${verb}.`
-      : error instanceof Error
-        ? `Couldn't ${verb}: ${error.message}`
-        : `Couldn't ${verb}. Try again.`
 
   async function setHidden(hidden: boolean) {
     setBusy(true)
     setActionError(null)
     try {
       setChanged(await api.updateReport(current.report_id, { hidden }))
-      setNotice(hidden ? 'This report is now hidden. Only moderators and the reporter can see it.' : 'This report is visible to everyone again.')
+      setNotice({
+        text: hidden ? 'This report is now hidden. Only moderators and the reporter can see it.' : 'This report is visible to everyone again.',
+        focus: true,
+      })
     } catch (error) {
       setActionError(failure(hidden ? 'hide it' : 'unhide it', error))
     } finally {
@@ -127,7 +140,7 @@ export function ReportDetailPage({ id }: { id: string }) {
         await api.deleteReportPhoto(current.report_id, confirming.photoId).catch(ignoreGone)
         setChanged({ ...current, photos: current.photos.filter((p) => p.photo_id !== confirming.photoId) })
         setConfirming(null)
-        setNotice(`Photo ${confirming.number} has been deleted.`)
+        setNotice({ text: `Photo ${confirming.number} has been deleted.`, focus: true })
       }
     } catch (error) {
       setDialogError(failure(confirming.kind === 'delete' ? 'delete it' : 'delete the photo', error))
@@ -145,8 +158,8 @@ export function ReportDetailPage({ id }: { id: string }) {
   return (
     <div class="container container--detail">
       {notice && (
-        <p class="notice notice--success" ref={noticeRef} tabIndex={-1}>
-          {notice}
+        <p class="notice notice--success" ref={noticeRef} tabIndex={-1} role={notice.focus ? undefined : 'status'}>
+          {notice.text}
         </p>
       )}
       <article class="card detail">
@@ -164,13 +177,13 @@ export function ReportDetailPage({ id }: { id: string }) {
           </p>
         </div>
 
-        {current.photos.length > 0 && (
+        {photos.length > 0 && (
           <section aria-labelledby="photos-heading">
             <h2 id="photos-heading" class="visually-hidden">
               Photos
             </h2>
             <ul class="gallery">
-              {current.photos.map((photo, index) => (
+              {photos.map((photo, index) => (
                 <li key={photo.photo_id} class="gallery__item">
                   <a href={photo.url} target="_blank" rel="noopener">
                     <img class="gallery__image" src={photo.url} alt={photoAlt(index, current.title)} />
@@ -197,12 +210,13 @@ export function ReportDetailPage({ id }: { id: string }) {
             report={current}
             onCancel={() => {
               setEditing(false)
-              setTimeout(() => editButton.current?.focus())
+              setReturnToEdit(true)
             }}
             onSaved={(saved) => {
               setChanged(saved)
               setEditing(false)
-              setNotice('Your changes have been saved.')
+              setReturnToEdit(true)
+              setNotice({ text: 'Your changes have been saved.', focus: false })
             }}
           />
         ) : (

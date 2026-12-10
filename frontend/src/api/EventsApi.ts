@@ -67,9 +67,9 @@ export interface EventsApi {
   /**
    * Uploads one (already resized) picture. It stays private until a report is posted with its
    * id. Rejects with ApiError 429 over the daily limit, 413 if too big, ValidationError if the
-   * server doesn't accept it as a picture.
+   * server doesn't accept it as a picture. `signal` cancels the request.
    */
-  uploadPhoto(photo: Blob): Promise<UploadedPhoto>
+  uploadPhoto(photo: Blob, signal?: AbortSignal): Promise<UploadedPhoto>
   /** Needs an account. ApiError 429 over the daily limit; ValidationError for bad details or photos. */
   createReport(report: NewReport): Promise<Report>
   /**

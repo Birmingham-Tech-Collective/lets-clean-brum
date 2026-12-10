@@ -110,10 +110,10 @@ export class HttpEventsApi implements EventsApi {
     }
   }
 
-  uploadPhoto(photo: Blob): Promise<UploadedPhoto> {
+  uploadPhoto(photo: Blob, signal?: AbortSignal): Promise<UploadedPhoto> {
     const form = new FormData()
     form.append('file', photo, 'photo.jpg')
-    return this.request<UploadedPhoto>('/photos', { method: 'POST', body: form })
+    return this.request<UploadedPhoto>('/photos', { method: 'POST', body: form, ...(signal ? { signal } : {}) })
   }
 
   createReport(report: NewReport): Promise<Report> {

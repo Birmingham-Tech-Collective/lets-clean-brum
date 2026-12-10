@@ -442,8 +442,9 @@ export class InMemoryEventsApi implements EventsApi {
     return report && this.canSeeReport(report, this.currentUser()) ? this.reportView(report) : null
   }
 
-  async uploadPhoto(photo: Blob): Promise<UploadedPhoto> {
+  async uploadPhoto(photo: Blob, signal?: AbortSignal): Promise<UploadedPhoto> {
     await this.pause()
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
     const user = this.currentUser()
     if (!user) throw unauthorised()
     if (photo.size > MAX_PHOTO_BYTES) throw new ApiError('Pictures can be at most 4 MB', 413)
@@ -814,13 +815,23 @@ export class InMemoryEventsApi implements EventsApi {
   }
 
   private persist() {
-    try {
-      this.storage?.setItem(this.storageKey, JSON.stringify([...this.events.values()]))
-      this.storage?.setItem(`${this.storageKey}:signups`, JSON.stringify([...this.signups.values()]))
-      this.storage?.setItem(`${this.storageKey}:outbox`, JSON.stringify(this.sent))
-      this.storage?.setItem(`${this.storageKey}:reports`, JSON.stringify([...this.reports.values()]))
-    } catch {
-      // Storage full or blocked: carry on in memory.
+    // One key at a time: a full store must not stop the others from being saved.
+    const save = (key: string, value: unknown): boolean => {
+      try {
+        this.storage?.setItem(key, JSON.stringify(value))
+        return true
+      } catch {
+        return false // Storage full or blocked: carry on in memory.
+      }
+    }
+    save(this.storageKey, [...this.events.values()])
+    save(`${this.storageKey}:signups`, [...this.signups.values()])
+    save(`${this.storageKey}:outbox`, this.sent)
+    const reports = [...this.reports.values()]
+    // Pictures are what fills storage. If they don't fit, keep the reports without them (a
+    // reload shows the report with no photos) rather than losing everything.
+    if (!save(`${this.storageKey}:reports`, reports)) {
+      save(`${this.storageKey}:reports`, reports.map((r) => ({ ...r, photos: [] })))
     }
   }
 

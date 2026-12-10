@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { MAX_REPORT_PHOTOS, photoAlt } from '../domain/report'
 import type { PhotoUploads, PickedPhoto } from '../hooks/usePhotoUploads'
+import { signInPath } from '../hooks/useRequireSignIn'
 import { ErrorIcon } from './ErrorSummary'
 
 const STATUS_TEXT: Record<PickedPhoto['status'], string> = {
@@ -62,9 +63,11 @@ export function PhotoPicker({ uploads, title, error }: { uploads: PhotoUploads; 
         }}
       />
       {uploads.full && <p class="muted">That's {MAX_REPORT_PHOTOS} photos, the most a report can have. Remove one to add another.</p>}
-      <p class="field__error" role="status">
-        {uploads.notice}
+      {/* One live region for the whole picker, always on the page, so changes are announced. */}
+      <p class="visually-hidden" role="status">
+        {uploads.announcement}
       </p>
+      {uploads.notice && <p class="muted">{uploads.notice}</p>}
       {uploads.items.length > 0 && (
         <ul class="photo-picker__list">
           {uploads.items.map((item, index) => (
@@ -79,12 +82,18 @@ export function PhotoPicker({ uploads, title, error }: { uploads: PhotoUploads; 
                   <span class="visually-hidden">Photo {index + 1}: </span>
                   {item.name}
                 </p>
-                <p class="photo-picker__status" role="status">
+                <p class="photo-picker__status">
                   {STATUS_TEXT[item.status]}
                   {item.error && <>: {item.error}</>}
+                  {item.signIn && (
+                    <>
+                      {' '}
+                      <a href={signInPath('/reports/new')}>Sign in</a> (what you've typed is kept)
+                    </>
+                  )}
                 </p>
                 <div class="photo-picker__actions">
-                  {item.status === 'failed' && item.blob && (
+                  {item.status === 'failed' && item.blob && item.retryable && (
                     <button
                       type="button"
                       class="button button--secondary button--small"

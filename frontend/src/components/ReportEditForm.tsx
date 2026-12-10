@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { ValidationError } from '../api'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { type Report, type ReportErrors, type ReportValues, validateReport } from '../domain/report'
@@ -27,6 +27,11 @@ export function ReportEditForm({
   const [attempt, setAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
+
+  // The Edit button that opened this has gone: start at the first field.
+  useEffect(() => {
+    document.getElementById('title')?.focus()
+  }, [])
 
   async function submit(e: JSX.TargetedSubmitEvent<HTMLFormElement>) {
     e.preventDefault()

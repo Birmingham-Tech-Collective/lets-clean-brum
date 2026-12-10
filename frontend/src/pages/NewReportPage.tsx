@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { ApiError, isUnauthorised, ValidationError } from '../api'
 import { ErrorSummary, type SummaryItem } from '../components/ErrorSummary'
@@ -46,8 +46,31 @@ export function NewReportPage() {
   const [posting, setPosting] = useState(false)
   const postingRef = useRef(false)
   const [created, setCreated] = useState<Report | null>(null)
+  // The person pressed Post while photos were still uploading: post as soon as they're done.
+  const [queued, setQueued] = useState<{ photos: number } | null>(null)
   const uploads = usePhotoUploads(api, resize)
+  const successHeading = useRef<HTMLHeadingElement>(null)
   useDocumentTitle(created ? 'Your report is live' : 'Report litter')
+
+  useEffect(() => {
+    if (created) successHeading.current?.focus()
+  }, [created])
+
+  // Queued: wait for the uploads, then post. A failed or removed photo cancels the wait.
+  useEffect(() => {
+    if (!queued) return
+    if (uploads.failed) {
+      setQueued(null)
+      setPhotoError('A photo has not uploaded. Retry it or remove it.')
+      setAttempt((n) => n + 1)
+    } else if (uploads.items.length < queued.photos) {
+      setQueued(null)
+    } else if (!uploads.busy) {
+      setQueued(null)
+      void post()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queued, uploads.busy, uploads.failed, uploads.items.length])
 
   if (!user) return <Loading label="Taking you to sign in…" />
 
@@ -55,7 +78,9 @@ export function NewReportPage() {
     return (
       <div class="container container--detail">
         <div class="card" role="status">
-          <h1 class="page-title">Thanks, your report is live</h1>
+          <h1 class="page-title" ref={successHeading} tabIndex={-1}>
+            Thanks, your report is live
+          </h1>
           <p>
             <strong>{created.title}</strong> is now on the list of reported litter. Anyone can organise a clean-up from it.
           </p>
@@ -72,10 +97,9 @@ export function NewReportPage() {
     )
   }
 
-  async function submit(e: JSX.TargetedSubmitEvent<HTMLFormElement>) {
+  function submit(e: JSX.TargetedSubmitEvent<HTMLFormElement>) {
     e.preventDefault()
-    // Photos still on their way: the button says so, and does nothing until they've landed.
-    if (postingRef.current || uploads.busy) return
+    if (postingRef.current || queued) return
     setFormError(null)
     const found = validateReport(values)
     const photoProblem = uploads.failed ? 'A photo has not uploaded. Retry it or remove it.' : undefined
@@ -83,7 +107,13 @@ export function NewReportPage() {
     setPhotoError(photoProblem)
     setAttempt((n) => n + 1)
     if (Object.keys(found).length > 0 || photoProblem) return
+    // Photos still on their way: wait for them, and post by itself when they've landed.
+    if (uploads.busy) setQueued({ photos: uploads.items.length })
+    else void post()
+  }
 
+  async function post() {
+    if (postingRef.current) return
     postingRef.current = true
     setPosting(true)
     try {
@@ -108,7 +138,11 @@ export function NewReportPage() {
       } else if (error instanceof ApiError && error.status === 429) {
         setFormError(error.message || "You've posted as many reports as you can today. Try again tomorrow.")
       } else if (error instanceof ApiError && error.status === 409) {
-        setFormError('A photo was already used. Remove it, add it again, and post the report.')
+        // The server doesn't say which photo, so all of them are uploaded afresh.
+        uploads.reuploadAll()
+        setFormError(
+          'One of your photos had already been used, so we are uploading all of them again. Press Post report once they are ready.',
+        )
       } else {
         setFormError(error instanceof Error ? error.message : 'Something went wrong. Please try again.')
       }
@@ -129,6 +163,9 @@ export function NewReportPage() {
       <p class="lead">Tell people where the litter is, with a photo or two, so someone can organise a clean-up.</p>
 
       <ErrorSummary items={summary} focusKey={attempt} />
+      <p class="visually-hidden" role="status">
+        {queued ? 'Waiting for photos to upload…' : ''}
+      </p>
       {formError && (
         <div class="notice notice--error" role="alert">
           {formError}
@@ -136,7 +173,7 @@ export function NewReportPage() {
       )}
       {draft && (
         <p class="notice" role="status">
-          Welcome back, we've kept what you'd typed. You'll need to add your photos again.
+          We've kept what you'd typed earlier. You'll need to add your photos again.
         </p>
       )}
       <form class="card form" onSubmit={submit} noValidate>
@@ -153,8 +190,8 @@ export function NewReportPage() {
         <p class="muted">Posting as {user.name}. Your name is shown with the report.</p>
         <div class="form__actions">
           {/* aria-disabled rather than disabled, so keyboard focus stays on the button. */}
-          <button type="submit" class="button button--primary" aria-disabled={posting || uploads.busy}>
-            {posting ? 'Posting…' : uploads.busy ? 'Waiting for photos to upload…' : 'Post report'}
+          <button type="submit" class="button button--primary" aria-disabled={posting || queued !== null}>
+            {posting ? 'Posting…' : queued ? 'Waiting for photos to upload…' : 'Post report'}
           </button>
           <a class="button button--secondary" href="/reports">
             Cancel

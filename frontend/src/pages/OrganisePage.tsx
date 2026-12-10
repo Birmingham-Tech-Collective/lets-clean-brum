@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { isUnauthorised } from '../api'
-import { Loading } from '../components/States'
+import { LoadError, Loading } from '../components/States'
 import { EventForm } from '../components/EventForm'
 import type { CleanUpEvent } from '../domain/event'
 import { MAX_LENGTHS } from '../domain/event'
@@ -37,7 +37,7 @@ export function OrganisePage() {
   const user = useRequireSignIn()
   const { query } = useLocation()
   const reportId = query.report || null
-  const [state] = useLoad(
+  const [state, reload] = useLoad(
     () => (reportId ? api.getReport(reportId) : Promise.resolve(null)),
     `${reportId ?? ''}:${user?.user_id ?? ''}`,
   )
@@ -45,6 +45,16 @@ export function OrganisePage() {
 
   if (!user) return <Loading label="Taking you to sign in…" />
   if (reportId && state.status === 'loading') return <Loading label="Loading the report…" />
+  // Not being able to reach the server is not the same as the report being unavailable: don't
+  // start an unlinked clean-up behind the person's back.
+  if (reportId && state.status === 'error') {
+    return (
+      <div class="container container--form">
+        <h1 class="page-title">Organise a clean-up</h1>
+        <LoadError error={state.error} onRetry={reload} />
+      </div>
+    )
+  }
   // A report that can't be loaded just means starting from a blank form, with a note saying so.
   const report = state.status === 'ready' && state.data?.status === 'open' && !state.data.hidden ? state.data : null
   const unusable = reportId !== null && !report
@@ -69,6 +79,8 @@ function OrganiseFlow({ report, unusable, userName }: { report: Report | null; u
           setValues(EMPTY_VALUES)
           setRestored(false)
           setCreated(null)
+          // That report now has a clean-up: the next one starts plain, without ?report=.
+          if (reportId) route('/organise', true)
           window.scrollTo?.(0, 0)
         }}
       />

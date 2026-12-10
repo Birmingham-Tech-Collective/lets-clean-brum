@@ -1,6 +1,7 @@
 import type { Report } from '../domain/report'
 import { FORMER_MEMBER } from '../domain/report'
 import { postedDate } from '../domain/dates'
+import { safePhotos } from '../domain/safeUrl'
 import { ReportStatusPill } from './ReportStatusPill'
 
 /**
@@ -8,8 +9,9 @@ import { ReportStatusPill } from './ReportStatusPill'
  * has no alt text; the photos themselves have it on the report's own page.
  */
 export function ReportCard({ report }: { report: Report }) {
-  const cover = report.photos[0]
-  const count = report.photos.length
+  const photos = safePhotos(report.photos)
+  const cover = photos[0]
+  const count = photos.length
   return (
     <li>
       <a class="report-card" href={`/reports/${encodeURIComponent(report.report_id)}`}>

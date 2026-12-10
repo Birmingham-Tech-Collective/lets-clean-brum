@@ -8,6 +8,7 @@ import { event, fakeResizer, MO, OLIVIA, PHOTOS, picture, renderAs, renderAt, re
 let created = 0
 beforeEach(() => {
   created = 0
+  window.sessionStorage.clear()
   URL.createObjectURL = vi.fn(() => `blob:preview-${++created}`)
   URL.revokeObjectURL = vi.fn()
 })
@@ -89,7 +90,7 @@ describe('/reports/new', () => {
     expect(screen.getByRole('link', { name: 'See your report' })).toHaveAttribute('href', `/reports/${saved!.report_id}`)
   })
 
-  it('waits for photos still uploading before it posts', async () => {
+  it('queues a post pressed while photos are uploading, and sends it by itself afterwards', async () => {
     const { api } = renderAs(OLIVIA, '/reports/new', { resizer: fakeResizer })
     let finish: () => void = () => {}
     const real = api.uploadPhoto.bind(api)
@@ -97,15 +98,31 @@ describe('/reports/new', () => {
     const post = vi.spyOn(api, 'createReport')
     await fillIn()
     await upload(picture())
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled())
+    await userEvent.click(screen.getByRole('button', { name: 'Post report' }))
     const button = await screen.findByRole('button', { name: 'Waiting for photos to upload…' })
     expect(button).toHaveAttribute('aria-disabled', 'true')
-    await userEvent.click(button)
+    expect(screen.getAllByRole('status').some((r) => r.textContent === 'Waiting for photos to upload…')).toBe(true)
     expect(post).not.toHaveBeenCalled()
     finish()
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Post report' })).toHaveAttribute('aria-disabled', 'false'))
-    await userEvent.click(screen.getByRole('button', { name: 'Post report' }))
     await screen.findByRole('heading', { name: 'Thanks, your report is live' })
     expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels a queued post when a photo fails, and says so', async () => {
+    const { api } = renderAs(OLIVIA, '/reports/new', { resizer: fakeResizer })
+    let fail: () => void = () => {}
+    vi.spyOn(api, 'uploadPhoto').mockImplementation(() => new Promise((_, reject) => (fail = () => reject(new ApiError('Boom', 500)))))
+    const post = vi.spyOn(api, 'createReport')
+    await fillIn()
+    await upload(picture())
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled())
+    await userEvent.click(screen.getByRole('button', { name: 'Post report' }))
+    await screen.findByRole('button', { name: 'Waiting for photos to upload…' })
+    fail()
+    expect(await screen.findByRole('link', { name: 'A photo has not uploaded. Retry it or remove it.' })).toBeInTheDocument()
+    expect(post).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Post report' })).toHaveAttribute('aria-disabled', 'false')
   })
 
   it('lists every missing field in the error summary, and keeps what was typed', async () => {

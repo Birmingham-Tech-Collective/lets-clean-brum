@@ -66,6 +66,36 @@ describe('resizeImage in a browser', () => {
     expect(close).toHaveBeenCalled()
   })
 
+  it('asks for the picture to be turned upright by its EXIF rotation', async () => {
+    const bitmap = vi.fn().mockResolvedValue({ width: 100, height: 100, close: vi.fn() })
+    vi.stubGlobal('createImageBitmap', bitmap)
+    stubCanvas()
+    const file = new File(['x'], 'p.jpg', { type: 'image/jpeg' })
+    await resizeImage(file)
+    expect(bitmap).toHaveBeenCalledWith(file, { imageOrientation: 'from-image' })
+  })
+
+  it('refuses a picture of more than 16 megapixels before drawing it, and still closes it', async () => {
+    const close = vi.fn()
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 5000, height: 4000, close }))
+    const { draws } = stubCanvas()
+    await expect(resizeImage(new File(['x'], 'pano.jpg', { type: 'image/jpeg' }))).rejects.toThrow(/over 16 megapixels/)
+    expect(draws).toHaveLength(0)
+    expect(close).toHaveBeenCalled()
+  })
+
+  it('lets go of the canvas memory after exporting', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 800, height: 600, close: vi.fn() }))
+    const canvases: HTMLCanvasElement[] = []
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ fillRect: vi.fn(), drawImage: vi.fn() } as never)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, callback) {
+      canvases.push(this)
+      callback(new Blob(['x'], { type: 'image/jpeg' }))
+    })
+    await resizeImage(new File(['x'], 'p.jpg', { type: 'image/jpeg' }))
+    expect(canvases[0]).toMatchObject({ width: 0, height: 0 })
+  })
+
   it('keeps trying smaller until it fits in 4 MB, then gives up with a message', async () => {
     vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 2000, height: 2000, close: vi.fn() }))
     const { toBlob } = stubCanvas(MAX_PHOTO_BYTES + 1)
