@@ -1,6 +1,7 @@
 /** Sample clean-ups for mock mode, dated relative to today so they always look current. */
 import { localNow, toIso } from '../domain/dates'
-import type { CleanUpEvent, EventStatus } from '../domain/event'
+import type { EventStatus } from '../domain/event'
+import type { StoredEvent, StoredSignup } from './InMemoryEventsApi'
 
 function nextSaturday(now: Date): Date {
   const local = localNow(now)
@@ -16,7 +17,13 @@ function at(base: Date, addDays: number, hour: number): string {
   return toIso({ year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(), hour, minute: 0 })
 }
 
-export function sampleEvents(now: Date = new Date()): CleanUpEvent[] {
+/** Who organised the first two samples, so signing in as Olivia (or Sam's neighbour) shows the edit buttons. */
+const ORGANISERS: Record<number, { organiser_id: string; organiser_name: string }> = {
+  0: { organiser_id: 'dev-olivia', organiser_name: 'Olivia Organiser' },
+  1: { organiser_id: 'dev-sam', organiser_name: 'Sam Organiser' },
+}
+
+export function sampleEvents(now: Date = new Date()): StoredEvent[] {
   const saturday = nextSaturday(now)
   const created = new Date(now.getTime() - 3 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, '+00:00')
   const rows: [string, string, string, EventStatus, string][] = [
@@ -41,5 +48,27 @@ export function sampleEvents(now: Date = new Date()): CleanUpEvent[] {
     date_time,
     status,
     created_at: created,
+    // The rest are "legacy" clean-ups from before accounts: no organiser, so only moderators edit them.
+    ...(ORGANISERS[i] ?? { organiser_id: null, organiser_name: null }),
   }))
+}
+
+/** A few confirmed sign-ups so the attendee counts look lived in: 8 for the first clean-up, 3 for the second. */
+export function sampleSignups(events: StoredEvent[], now: Date = new Date()): StoredSignup[] {
+  const created = now.toISOString().replace(/\.\d{3}Z$/, '+00:00')
+  const counts: Record<string, number> = { 'sample-1': 8, 'sample-2': 3 }
+  return events.flatMap((event) =>
+    Array.from({ length: counts[event.event_id] ?? 0 }, (_, n) => ({
+      signup_id: `signup:${event.event_id}:volunteer${n + 1}@example.com`,
+      event_id: event.event_id,
+      name: `Volunteer ${n + 1}`,
+      email: `volunteer${n + 1}@example.com`,
+      user_id: null,
+      created_at: created,
+      unsubscribe_token: `sample-token-${event.event_id}-${n + 1}`,
+      confirmed: true,
+      expires_at: null,
+      confirmation_sent_at: null,
+    })),
+  )
 }

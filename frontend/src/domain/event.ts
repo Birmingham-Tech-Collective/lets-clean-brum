@@ -11,6 +11,10 @@ export interface CleanUpEvent {
   status: EventStatus
   /** UTC, ISO 8601 with offset. */
   created_at: string
+  /** Null for clean-ups posted before accounts existed. */
+  organiser_name: string | null
+  /** Whether the person asking may edit the details (the organiser, or a moderator). */
+  can_edit: boolean
 }
 
 export interface NewEvent {

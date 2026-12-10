@@ -1,3 +1,10 @@
+import type {
+  EventChanges,
+  GuestDetails,
+  MySignup,
+  SignUpResult,
+  SignupNotice,
+} from '../domain/account'
 import type { CleanUpEvent, EventStatus, NewEvent } from '../domain/event'
 
 /** The port the UI depends on. HttpEventsApi talks to the backend; InMemoryEventsApi is the mock. */
@@ -5,11 +12,30 @@ export interface EventsApi {
   list(): Promise<CleanUpEvent[]>
   /** Resolves to null when there's no such event. */
   get(eventId: string): Promise<CleanUpEvent | null>
+  /** Needs an account (ApiError 401 otherwise): the signed-in person becomes the organiser. */
   create(event: NewEvent): Promise<CleanUpEvent>
-  /** Changes only the status. Rejects with ApiError (status 404) if the event is gone. */
+  /** Changes the title, description, location or date. Organiser or moderator only. */
+  update(eventId: string, changes: EventChanges): Promise<CleanUpEvent>
+  /**
+   * Changes only the status. A moderator can set any status; an organiser can only cancel.
+   * Rejects with ApiError (status 404) if the event is gone.
+   */
   updateStatus(eventId: string, status: EventStatus): Promise<CleanUpEvent>
-  /** Permanently deletes. Rejects with ApiError (status 404) if it's already gone. */
+  /** Permanently deletes (moderators only). Rejects with ApiError (status 404) if it's already gone. */
   remove(eventId: string): Promise<void>
+
+  /** Guests pass their details; signed-in people pass nothing. */
+  signUp(eventId: string, guest?: GuestDetails): Promise<SignUpResult>
+  /** How many people have confirmed they're going. */
+  signupCount(eventId: string): Promise<number>
+  /** The link in a guest's confirmation email. Rejects with ApiError 404 if it's invalid or expired. */
+  confirmSignup(token: string): Promise<SignupNotice>
+  /** The link in any email. Rejects with ApiError 404 if it's invalid or already used. */
+  unsubscribe(token: string): Promise<SignupNotice>
+  /** Clean-ups the signed-in person organised, soonest first. */
+  myEvents(): Promise<CleanUpEvent[]>
+  /** Clean-ups the signed-in person is going to, soonest first. */
+  mySignups(): Promise<MySignup[]>
 }
 
 /** The server rejected the input. `fields` maps a field name (e.g. "date_time") to a message. */
@@ -32,4 +58,9 @@ export class ApiError extends Error {
     this.name = 'ApiError'
     this.status = status
   }
+}
+
+/** 401: not signed in, or the session has run out. */
+export function isUnauthorised(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 401
 }
