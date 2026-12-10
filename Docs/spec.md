@@ -122,7 +122,7 @@ All bodies are JSON. Send `Authorization: Bearer <Cognito ID token>` where an ac
 
 | Method and path | Who | What |
 |---|---|---|
-| `GET /events`, `GET /events/{id}` | anyone | Read. Each event has `organiser_name` and `can_edit` (whether *you* may edit it) |
+| `GET /events`, `GET /events/{id}` | anyone | Read. Each event has `organiser_name`, `can_edit` (whether *you* may edit it) and `can_view_attendees` (whether you may see who's coming: the organiser at any status, or a moderator) |
 | `POST /events` | signed in | Post a clean-up; you become the organiser |
 | `PATCH /events/{id}` | organiser or moderator | Send **either** `{status}` **or** any of `title`, `description`, `location`, `date_time` (not both). Organisers can only set status to `cancelled` |
 | `DELETE /events/{id}` | moderator | Delete |

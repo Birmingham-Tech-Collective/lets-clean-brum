@@ -87,6 +87,7 @@ export function event(overrides: Partial<StoredEvent> = {}): StoredEvent & Clean
     organiser_id: null,
     organiser_name: null,
     can_edit: false,
+    can_view_attendees: false,
     ...overrides,
   }
 }

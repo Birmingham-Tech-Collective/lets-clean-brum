@@ -38,6 +38,7 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
   const sending = useRef(false)
   const [leaving, setLeaving] = useState(false)
   const [left, setLeft] = useState(false)
+  const [refocus, setRefocus] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const leaveButton = useRef<HTMLButtonElement>(null)
 
@@ -75,8 +76,16 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
     setLeft(true)
     setPhase('form')
     void loadCount()
-    heading.current?.focus()
+    setRefocus(true)
   }
+
+  // After the dialog has unmounted (the page behind it is inert), and the Leave button is gone.
+  useEffect(() => {
+    if (refocus && !leaving) {
+      heading.current?.focus()
+      setRefocus(false)
+    }
+  }, [refocus, leaving])
 
   async function submit(e: Event) {
     e.preventDefault()

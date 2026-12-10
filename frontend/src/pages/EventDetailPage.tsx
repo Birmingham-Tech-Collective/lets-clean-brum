@@ -155,7 +155,7 @@ export function EventDetailPage({ id }: { id: string }) {
           <p class="pre-line">{event.description}</p>
         </section>
         {upcoming && <SignupPanel key={user?.user_id ?? 'guest'} event={event} />}
-        {event.can_edit && <AttendeeList event={event} />}
+        {event.can_view_attendees && <AttendeeList event={event} />}
         {upcoming && (
           <ShareLink title={event.title} url={`${window.location.origin}/events/${encoded}`} />
         )}

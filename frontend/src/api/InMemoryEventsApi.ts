@@ -21,7 +21,7 @@ import type { EventsApi } from './EventsApi'
 import { ApiError, ValidationError } from './EventsApi'
 
 /** An event as stored: the backend keeps who organised it, and works out `can_edit` per request. */
-export type StoredEvent = Omit<CleanUpEvent, 'can_edit' | 'organiser_name'> & {
+export type StoredEvent = Omit<CleanUpEvent, 'can_edit' | 'can_view_attendees' | 'organiser_name'> & {
   organiser_id?: string | null
   organiser_name?: string | null
 }
@@ -314,7 +314,7 @@ export class InMemoryEventsApi implements EventsApi {
     if (!user) throw unauthorised()
     const event = this.events.get(eventId)
     if (!event) throw new ApiError('Event not found', 404)
-    if (!user.is_moderator && !this.isOrganiser(event, user)) {
+    if (!this.canViewAttendees(event, user)) {
       throw new ApiError("Only the organiser or a moderator can see who's coming", 403)
     }
     return this.confirmedFor(eventId)
@@ -360,11 +360,20 @@ export class InMemoryEventsApi implements EventsApi {
   private view(event: StoredEvent): CleanUpEvent {
     const { organiser_id: _organiserId, ...rest } = event
     void _organiserId
-    return { ...rest, organiser_name: event.organiser_name ?? null, can_edit: this.canEdit(event, this.currentUser()) }
+    return {
+      ...rest,
+      organiser_name: event.organiser_name ?? null, can_edit: this.canEdit(event, this.currentUser()),
+      can_view_attendees: this.canViewAttendees(event, this.currentUser()),
+    }
   }
 
   private isOrganiser(event: StoredEvent, user: AuthUser | null): boolean {
     return user !== null && event.organiser_id != null && event.organiser_id === user.user_id
+  }
+
+  /** A moderator, or the organiser whatever the status. */
+  private canViewAttendees(event: StoredEvent, user: AuthUser | null): boolean {
+    return user !== null && (user.is_moderator || this.isOrganiser(event, user))
   }
 
   /** A moderator, or the organiser while the event is still upcoming. */

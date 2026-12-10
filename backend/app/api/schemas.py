@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.application.permissions import can_edit_details
+from app.application.permissions import can_edit_details, can_view_attendees
 from app.domain import Event, EventStatus, Principal, Signup
 
 
@@ -48,6 +48,8 @@ class EventOut(BaseModel):
     organiser_name: str | None
     can_edit: bool
     """Whether the caller may edit this event's details."""
+    can_view_attendees: bool
+    """Whether the caller may see who's coming: the organiser (any status) or a moderator."""
 
     @classmethod
     def from_domain(cls, event: Event, principal: Principal | None = None) -> "EventOut":
@@ -61,6 +63,7 @@ class EventOut(BaseModel):
             created_at=event.created_at,
             organiser_name=event.organiser_name,
             can_edit=can_edit_details(event, principal),
+            can_view_attendees=can_view_attendees(event, principal),
         )
 
 

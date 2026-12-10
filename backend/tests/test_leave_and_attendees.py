@@ -188,6 +188,57 @@ def test_retention_follows_birmingham_time_in_summer(client, valid_body, organis
     assert signups.find("event-1", "olivia@example.org").expires_at == expected
 
 
+def test_retention_keeps_wall_clock_time_across_the_autumn_clock_change(
+    client, valid_body, organiser, signups, clock
+):
+    clock.current = datetime(2026, 9, 1, 9, 0, tzinfo=UTC)
+    client.post("/events", json={**valid_body, "date_time": "2026-10-10T18:00"}, headers=organiser)
+    join(client, organiser)
+    # 18:00 BST start; 30 days on the clocks are back to GMT: 18:00 local is 18:00Z, not 17:00Z
+    expected = int(datetime(2026, 11, 9, 18, 0, tzinfo=UTC).timestamp())
+    assert signups.find("event-1", "olivia@example.org").expires_at == expected
+
+
+def test_retention_keeps_wall_clock_time_across_the_spring_clock_change(
+    client, valid_body, organiser, signups
+):
+    client.post("/events", json={**valid_body, "date_time": "2027-03-10T18:00"}, headers=organiser)
+    join(client, organiser)
+    # 18:00 GMT start; 30 days later it's BST, so 18:00 local is 17:00Z (not 18:00Z)
+    expected = int(datetime(2027, 4, 9, 17, 0, tzinfo=UTC).timestamp())
+    assert signups.find("event-1", "olivia@example.org").expires_at == expected
+
+
+def test_confirming_after_the_event_has_gone_still_sets_an_expiry(
+    client, posted, signups, repository, clock
+):
+    client.post("/events/event-1/signups", json=GUEST)
+    token = signups.find("event-1", GUEST["email"]).unsubscribe_token
+    repository.delete("event-1")
+    assert client.post("/signups/confirm", json={"token": token}).status_code == 200
+    stored = signups.find("event-1", GUEST["email"])
+    assert stored.expires_at == int((clock.now() + timedelta(days=30)).timestamp())
+
+
+def test_a_lost_race_to_leave_is_a_404(client, posted, other_user, signups, monkeypatch):
+    join(client, other_user)
+    monkeypatch.setattr(signups, "delete", lambda event_id, signup_id: False)
+    assert leave(client, other_user).status_code == 404
+
+
+def test_the_organiser_can_see_the_list_at_any_status_and_event_out_says_so(
+    client, posted, organiser, other_user, moderator
+):
+    client.patch("/events/event-1", json={"status": "cancelled"}, headers=organiser)
+    flags = lambda headers: client.get("/events/event-1", headers=headers).json()  # noqa: E731
+    assert flags(organiser)["can_view_attendees"] is True
+    assert flags(organiser)["can_edit"] is False  # cancelled: details are locked
+    assert flags(moderator)["can_view_attendees"] is True
+    assert flags(other_user)["can_view_attendees"] is False
+    assert client.get("/events/event-1").json()["can_view_attendees"] is False
+    assert attendees(client, organiser).status_code == 200
+
+
 def test_confirming_a_guest_replaces_the_seven_day_expiry(client, posted, signups, clock):
     client.post("/events/event-1/signups", json=GUEST)
     pending = signups.find("event-1", GUEST["email"])

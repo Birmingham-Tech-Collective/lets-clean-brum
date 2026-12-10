@@ -55,6 +55,7 @@ describe('leaving from /my', () => {
     expect(within(section).getByRole('link', { name: /Canal pick/ })).toBeInTheDocument()
     expect(screen.getAllByRole('status').some((s) => s.textContent === "You've left Park pick.")).toBe(true)
     expect(await api.mySignups()).toHaveLength(2)
+    await waitFor(() => expect(section.querySelector('h2')).toHaveFocus())
   })
 
   it('says so, and stays put, when leaving fails', async () => {
@@ -81,6 +82,7 @@ describe('leaving from the clean-up page', () => {
     expect(screen.getByRole('button', { name: 'Sign up' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: "You're signed up" })).toBeNull()
     expect(screen.getAllByRole('status').some((s) => s.textContent === "You've left this clean-up.")).toBe(true)
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Sign up' })).toHaveFocus())
   })
 
   it('does not offer Leave to a guest who has just signed up', async () => {
@@ -108,6 +110,11 @@ describe("who's coming", () => {
     expect(items).toEqual(['Ann Other', 'Gus Guest (guest)'])
     expect(section.textContent).not.toContain('@')
     expect(section.textContent).not.toContain('Pending Pat')
+  })
+
+  it('shows the organiser the list after the clean-up has been cancelled', async () => {
+    renderAs(OLIVIA, '/events/e1', { seed: [olivia({ status: 'cancelled' })], signups: people })
+    expect(await screen.findByRole('heading', { name: "Who's coming (2)" })).toBeInTheDocument()
   })
 
   it('shows a moderator the list too', async () => {
@@ -159,6 +166,8 @@ describe('the mock API', () => {
     await expect(anon.attendees('e1')).rejects.toMatchObject({ status: 401 })
     const other = makeBackend({ seed, signups: [], user: STRANGER }).api
     await expect(other.attendees('e1')).rejects.toMatchObject({ status: 403 })
+    expect((await other.get('e1'))?.can_view_attendees).toBe(false)
+    expect((await makeBackend({ seed, signups: [], user: OLIVIA }).api.get('e2'))?.can_view_attendees).toBe(true)
     await expect(makeBackend({ seed, signups: [], user: MO }).api.attendees('nope')).rejects.toMatchObject({ status: 404 })
   })
 })

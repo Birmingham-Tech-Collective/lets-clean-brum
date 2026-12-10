@@ -18,8 +18,8 @@ export function AttendeeList({ event }: { event: CleanUpEvent }) {
           <p class="muted">No one has signed up yet</p>
         ) : (
           <ul class="attendees__list">
-            {state.data.map((person, i) => (
-              <li key={i}>
+            {state.data.map((person) => (
+              <li key={`${person.signed_up_at}|${person.name}`}>
                 {person.name}
                 {person.guest && <span class="muted"> (guest)</span>}
               </li>

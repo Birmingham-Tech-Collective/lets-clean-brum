@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact'
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { Ref } from 'preact'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { EventList } from '../components/EventRow'
 import { LoadError, Loading } from '../components/States'
@@ -17,19 +18,22 @@ function Section({
   events,
   empty,
   renderAction,
+  headingRef,
 }: {
   title: string
   events: CleanUpEvent[]
   empty: ComponentChildren
   /** Offered beside each upcoming clean-up in the list. */
   renderAction?: (event: CleanUpEvent) => ComponentChildren
+  /** Given only to a heading that gets focus from script, which is what tabIndex -1 is for. */
+  headingRef?: Ref<HTMLHeadingElement>
 }) {
   const now = useLocalNow()
   const { upcoming, finished } = splitEvents(events, now)
   const id = `${title}-heading`.replace(/\W+/g, '-')
   return (
     <section class="section" aria-labelledby={id}>
-      <h2 id={id} tabIndex={-1}>
+      <h2 id={id} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
         {title}
       </h2>
       {events.length === 0 && <p class="muted">{empty}</p>}
@@ -56,6 +60,16 @@ function Lists({ user }: { user: AuthUser }) {
   const [leaving, setLeaving] = useState<CleanUpEvent | null>(null)
   const [left, setLeft] = useState<string[]>([])
   const [announcement, setAnnouncement] = useState('')
+  const goingHeading = useRef<HTMLHeadingElement>(null)
+  const [justLeft, setJustLeft] = useState(false)
+  // The Leave button has gone, so put focus on the list it was in. Done after the dialog has
+  // unmounted: the page behind a dialog is inert, and focus can't move into it.
+  useEffect(() => {
+    if (justLeft && !leaving) {
+      goingHeading.current?.focus()
+      setJustLeft(false)
+    }
+  }, [justLeft, leaving])
   if (state.status === 'loading') return <Loading label="Loading your clean-ups…" />
   if (state.status === 'error') return <LoadError error={state.error} onRetry={reload} />
   const going = state.data.going.filter((e) => !left.includes(e.event_id))
@@ -64,8 +78,7 @@ function Lists({ user }: { user: AuthUser }) {
     setLeft((ids) => [...ids, event.event_id])
     setLeaving(null)
     setAnnouncement(`You've left ${event.title}.`)
-    // The Leave button has gone, so put focus on the list it was in.
-    document.getElementById("Clean-ups-you-re-going-to-heading")?.focus()
+    setJustLeft(true)
   }
 
   return (
@@ -85,6 +98,7 @@ function Lists({ user }: { user: AuthUser }) {
       <Section
         title="Clean-ups you're going to"
         events={going}
+        headingRef={goingHeading}
         renderAction={(event) => (
           <button
             type="button"

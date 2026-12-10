@@ -174,7 +174,13 @@ class UpdateEventDetails:
         return updated
 
     def _move_retention(self, event: Event) -> None:
-        """Confirmed sign-ups are kept until 30 days after the clean-up, so follow the date."""
+        """Confirmed sign-ups are kept until 30 days after the clean-up, so follow the date.
+
+        Known limitation: this isn't atomic. If it fails part-way the date has already changed,
+        and a retry with the same date won't re-run it, so some sign-ups could keep a stale
+        expiry (as could a guest confirming at the very moment of the change). Date changes are
+        rare and the effect is only a slightly early or late deletion, so there's no repair path.
+        """
         expires_at = retention_expiry(event)
         for signup in self._signups.list_for_event(event.event_id):
             if signup.confirmed:
@@ -441,7 +447,12 @@ class ConfirmSignup:
             raise SignupNotFound(token)
         event = self._repository.get(signup.event_id)
         if not signup.confirmed:
-            expires_at = retention_expiry(event) if event else None
+            # If the event has gone, still keep an expiry so nothing is stored forever.
+            expires_at = (
+                retention_expiry(event)
+                if event
+                else int((self._clock.now() + SIGNUP_RETENTION).timestamp())
+            )
             signup = self._signups.confirm(signup.event_id, signup.signup_id, expires_at) or signup
         return signup, event
 
@@ -493,7 +504,8 @@ class LeaveSignup:
         signup = self._signups.find(event_id, principal.email.lower())
         if signup is None or not signup.confirmed:
             raise SignupNotFound(event_id)
-        self._signups.delete(event_id, signup.signup_id)
+        if not self._signups.delete(event_id, signup.signup_id):
+            raise SignupNotFound(event_id)  # someone else's request (or a double click) beat us
 
 
 class ListAttendees:
