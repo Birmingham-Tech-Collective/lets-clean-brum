@@ -84,11 +84,40 @@ describe('admin', () => {
     const save = within(row).getByRole('button', { name: /Save/ })
     await userEvent.click(save)
     expect(await within(row).findByText('Saved ✓')).toBeInTheDocument()
+    expect(within(row).getByText('No longer matches this filter')).toBeInTheDocument()
     expect(save).toHaveFocus()
     // Changing the filter again tidies it away.
     fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'all' } })
     fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'upcoming' } })
     expect(screen.queryByRole('link', { name: /Digbeth canal towpath/ })).toBeNull()
+  })
+
+  it('does not add the "no longer matches" note to a saved row that still matches', async () => {
+    renderAt('/admin')
+    await screen.findByRole('list')
+    const row = card('Digbeth canal towpath clean-up')
+    fireEvent.change(within(row).getByLabelText(/Status/), { target: { value: 'completed' } })
+    await userEvent.click(within(row).getByRole('button', { name: /Save/ }))
+    expect(await within(row).findByText('Saved ✓')).toBeInTheDocument()
+    expect(within(row).queryByText('No longer matches this filter')).toBeNull()
+  })
+
+  it('announces the result when the Show filter changes', async () => {
+    renderAt('/admin')
+    await screen.findByRole('list')
+    const status = () => screen.getAllByRole('status').find((el) => el.classList.contains('visually-hidden'))!
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'upcoming' } })
+    const shown = screen.getAllByRole('listitem').length
+    expect(status()).toHaveTextContent(`Showing ${shown} clean-up`)
+  })
+
+  it('says "Nothing matches this filter" when the filter has no results', async () => {
+    renderAt('/admin', makeApi([event()]))
+    await screen.findByRole('list')
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'cancelled' } })
+    expect(screen.getAllByRole('status').some((el) => el.textContent === 'Nothing matches this filter')).toBe(true)
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'all' } })
+    expect(screen.getAllByRole('status').some((el) => el.textContent === 'Showing 1 clean-up')).toBe(true)
   })
 
   it('explains when the event was deleted by someone else', async () => {

@@ -162,15 +162,20 @@ export function AdminPage() {
     setDeleted({ message })
   }
 
+  const matchesFilter = (e: CleanUpEvent, f: Filter) =>
+    f === 'all' ? true : f === 'overdue' ? isOverdue(e, now) : e.status === f
+
   const changeFilter = (next: Filter) => {
     setFilter(next)
     setPinned(new Set())
+    const count = events.filter((e) => matchesFilter(e, next)).length
+    setAnnouncement(
+      count === 0 ? 'Nothing matches this filter' : `Showing ${count} ${count === 1 ? 'clean-up' : 'clean-ups'}`,
+    )
   }
 
   const visible = events.filter(
-    (e) =>
-      pinned.has(e.event_id) ||
-      (filter === 'all' ? true : filter === 'overdue' ? isOverdue(e, now) : e.status === filter),
+    (e) => pinned.has(e.event_id) || matchesFilter(e, filter),
   )
   const overdueCount = events.filter((e) => isOverdue(e, now)).length
 
@@ -293,6 +298,9 @@ export function AdminPage() {
                           <span class="visually-hidden"> status of {event.title}</span>
                         </button>
                         {row.saved && !unsaved && <span class="saved">Saved ✓</span>}
+                        {row.saved && !unsaved && !matchesFilter(event, filter) && (
+                          <span class="muted saved__note">No longer matches this filter</span>
+                        )}
                       </div>
                       {row.error && (
                         <p id={errorId} class="field__error" role="alert">

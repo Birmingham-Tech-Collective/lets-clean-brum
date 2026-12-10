@@ -963,6 +963,10 @@ a:hover {
   font-weight: 600;
 }
 
+.saved__note {
+  font-size: 1rem;
+}
+
 @media (max-width: 35rem) {
   .admin-card {
     padding: 1rem;
