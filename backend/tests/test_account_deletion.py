@@ -165,6 +165,82 @@ def test_a_failed_account_deletion_can_be_retried(
     assert accounts.deleted == [ORGANISER.user_id]
 
 
+def test_a_crash_part_way_through_several_events_loses_no_cancellation_email(
+    client, container, valid_body, organiser, notifier, repository, accounts, monkeypatch
+):
+    """Emails go out before each event is marked cancelled, so a retry can repeat one (a
+    duplicate) but never skips attendees."""
+    first = post_event(client, valid_body, organiser)["event_id"]
+    second = post_event(client, valid_body, organiser)["event_id"]
+    join(client, auth(OTHER_USER), first)
+    join(client, auth(MODERATOR), second)
+    notifier.sent.clear()
+    real = repository.anonymise_organiser
+    calls = []
+
+    def flaky(event_id):
+        calls.append(event_id)
+        if len(calls) == 2:  # the second event: after its email and its cancellation
+            raise RuntimeError("DynamoDB hiccup")
+        return real(event_id)
+
+    monkeypatch.setattr(repository, "anonymise_organiser", flaky)
+    with pytest.raises(RuntimeError):
+        container.delete_account.execute(ORGANISER)
+    assert accounts.deleted == []
+
+    assert delete_me(client, organiser).status_code == 204
+
+    emailed = [e.to for e in notifier.sent]
+    assert OTHER_USER.email in emailed
+    assert MODERATOR.email in emailed
+    assert emailed.count(OTHER_USER.email) == 1  # finished events aren't revisited
+    for event_id in (first, second):
+        assert repository.get(event_id).status is EventStatus.CANCELLED
+        assert repository.get(event_id).organiser_id is None
+    assert accounts.deleted == [ORGANISER.user_id]
+
+
+def test_a_crash_before_the_status_change_means_the_retry_still_emails(
+    client, container, valid_body, organiser, notifier, repository, monkeypatch
+):
+    event_id = post_event(client, valid_body, organiser)["event_id"]
+    join(client, auth(OTHER_USER), event_id)
+    notifier.sent.clear()
+    real = repository.update_status
+    attempts = []
+
+    def flaky(eid, status):
+        attempts.append(eid)
+        if len(attempts) == 1:
+            raise RuntimeError("crash")
+        return real(eid, status)
+
+    monkeypatch.setattr(repository, "update_status", flaky)
+    with pytest.raises(RuntimeError):
+        container.delete_account.execute(ORGANISER)
+    assert delete_me(client, organiser).status_code == 204
+
+    assert [e.to for e in notifier.sent] == [
+        OTHER_USER.email,
+        OTHER_USER.email,
+    ]  # a duplicate, not a loss
+    assert repository.get(event_id).status is EventStatus.CANCELLED
+
+
+def test_a_deleted_accounts_still_valid_token_keeps_working_until_it_expires(
+    client, valid_body, organiser, accounts
+):
+    """Accepted risk (see Docs/spec.md, Accounts): deleting the Cognito user doesn't revoke ID
+    tokens already issued, and the API only checks the token's signature and claims. They expire
+    within 30 minutes."""
+    assert delete_me(client, organiser).status_code == 204
+    assert accounts.deleted == [ORGANISER.user_id]
+
+    assert client.get("/me", headers=organiser).status_code == 200
+    assert client.post("/events", json=valid_body, headers=organiser).status_code == 200
+
+
 def test_the_cognito_username_is_what_gets_deleted(container, accounts):
     container.delete_account.execute(
         Principal("sub-1", "a@example.org", "Ann", username="google_9")

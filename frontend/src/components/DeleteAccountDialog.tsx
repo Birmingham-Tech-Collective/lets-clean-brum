@@ -56,7 +56,8 @@ export function DeleteAccountDialog({ returnFocusTo, onCancel }: Props) {
     // The account is gone. Forget the session here; Cognito's own session ends too.
     if (auth.kind === 'cognito') {
       // signOut leaves the site for Cognito's logout page, which can only return to the plain
-      // home address, so the notice travels in a flag.
+      // home address, so the notice travels in a flag. (It doesn't tell this page's listeners
+      // first, so /my doesn't bounce to the sign-in page on the way out.)
       flagAccountDeleted()
       await auth.signOut()
     } else {
@@ -91,7 +92,12 @@ export function DeleteAccountDialog({ returnFocusTo, onCancel }: Props) {
         }}
         noValidate
       >
-        <Field id={inputId} label={`Type ${CONFIRM_WORD} to confirm`} error={fieldError}>
+        <Field
+          id={inputId}
+          label={`Type ${CONFIRM_WORD} to confirm`}
+          hint={`Type ${CONFIRM_WORD} in capital letters, then choose "Delete my account".`}
+          error={fieldError}
+        >
           {(describedBy, invalid) => (
             <input
               ref={input}

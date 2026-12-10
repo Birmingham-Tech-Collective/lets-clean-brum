@@ -141,7 +141,7 @@ describe('deleting your account', () => {
 
     const notice = await screen.findByText(/Your account and the details we held about you have been deleted/)
     expect(notice.closest('[role="status"]')).not.toBeNull()
-    expect(path()).toBe('/?account=deleted')
+    expect(path()).toBe('/') // ?account=deleted is removed once the notice is shown, so a reload doesn't repeat it
     expect(auth.currentUser()).toBeNull()
     expect(screen.queryByRole('button', { name: /Account menu/ })).toBeNull()
     expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
@@ -222,6 +222,23 @@ describe('deleting your account', () => {
     renderAt('/', makeBackend({ seed, signups: [] }).api)
     expect(await screen.findByText(/have been deleted/)).toBeInTheDocument()
     expect(sessionStorage.getItem('lets-clean-brum:account-deleted')).toBeNull()
+  })
+
+  it('shows the notice for ?account=deleted, from an always-present status region, then strips the query', async () => {
+    renderAt('/?account=deleted')
+    expect(await screen.findByText(/have been deleted/)).toBeInTheDocument()
+    expect(path()).toBe('/')
+  })
+
+  it('shows an anonymised clean-up as organised by "a former organiser"', async () => {
+    renderAt('/events/e1', makeBackend({ seed: [event({ organiser_id: null, organiser_name: null })] }).api)
+    expect(await screen.findByText('Organised by a former organiser')).toBeInTheDocument()
+  })
+
+  it('describes the field before any mistake is made', async () => {
+    renderAs(OLIVIA, '/my', { seed, signups: [] })
+    const { dialog } = await openDialog()
+    expect(within(dialog).getByLabelText('Type DELETE to confirm')).toHaveAccessibleDescription(/Type DELETE in capital letters/)
   })
 
   it('shows no notice on the home page normally', async () => {

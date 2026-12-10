@@ -210,8 +210,35 @@ Deleting an account lets the API call `cognito-idp:AdminDeleteUser` on the user 
 is in the Lambda role (`lambda.tf`) and in the permissions boundary in `infra/bootstrap`, so
 **re-apply `infra/bootstrap` by hand before the next apply of `envs/dev`**, or the role change is
 rejected. The CI roles' own deny on `cognito-idp:Admin*` stays: it limits what CI itself can call.
-The role also gets `dynamodb:Scan` on the Signups table, so sign-ups made under an older email
+The app client's ID and access tokens last 30 minutes (refresh tokens keep people signed in),
+because a deleted account's already-issued token stays valid until it expires. The role also gets
+`dynamodb:Scan` on the Signups table, so sign-ups made under an older email
 address can be found by account id.
+
+### Delete a guest's data on request
+
+The privacy notice promises to delete what we hold for a guest's email address if they ask.
+First check the request really comes from that address (reply from it, or send a message to it
+and ask them to answer). Then, with AWS CLI access to the account, in the Signups table (find the
+real name in `terraform output` or the console; shown here as `lets-clean-brum-dev-signups`):
+
+```bash
+# 1. Find their sign-ups. The address is stored lower-case.
+aws dynamodb query --region eu-west-2 \
+  --table-name lets-clean-brum-dev-signups --index-name by_email \
+  --key-condition-expression "email = :e" \
+  --expression-attribute-values '{":e": {"S": "<their-address-in-lower-case>"}}' \
+  --projection-expression "event_id, signup_id"
+
+# 2. Delete each item it lists.
+aws dynamodb delete-item --region eu-west-2 \
+  --table-name lets-clean-brum-dev-signups \
+  --key '{"event_id": {"S": "<event_id>"}, "signup_id": {"S": "<signup_id>"}}'
+```
+
+Run the query again to check it returns nothing, and tell the person. Point-in-time recovery
+keeps backups for up to 35 days, as the privacy notice says; they can't be edited. People with an
+account can delete everything themselves from `/my`.
 
 ### Recreating the Events table
 

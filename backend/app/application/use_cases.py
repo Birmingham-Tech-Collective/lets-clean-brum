@@ -605,7 +605,8 @@ class DeleteAccount:
     """The signed-in user closes their account and we remove what we hold about them.
 
     In order: their sign-ups go; the clean-ups they organise are cancelled if still upcoming
-    (their attendees get the usual cancellation email, with the reason) and then lose the
+    (their attendees get the usual cancellation email, with the reason, sent before the status
+    changes: see below) and then lose the
     organiser's name, so past ones stay on the site as "a former organiser"; last of all the
     account itself. The account goes last and every step can be repeated, so if something fails
     part-way the person can simply try again."""
@@ -628,13 +629,14 @@ class DeleteAccount:
         self._delete_signups(principal)
         for event in self._repository.list_for_organiser(principal.user_id):
             if event.status is EventStatus.UPCOMING:
-                updated = self._repository.update_status(event.event_id, EventStatus.CANCELLED)
-                if updated is not None:
-                    self._notifications.event_cancelled(
-                        updated,
-                        self._notifications.attendees(event.event_id),
-                        self.CANCEL_REASON,
-                    )
+                # Email first, then cancel. Trade-off, chosen on purpose: if we crash between the
+                # two, the event is still upcoming and still ours, so the retry emails again
+                # (attendees may get the cancellation twice) rather than finding it already
+                # cancelled and never telling anyone. A duplicate beats a missed cancellation.
+                self._notifications.event_cancelled(
+                    event, self._notifications.attendees(event.event_id), self.CANCEL_REASON
+                )
+                self._repository.update_status(event.event_id, EventStatus.CANCELLED)
             self._repository.anonymise_organiser(event.event_id)
         self._accounts.delete_user(principal.account_username)
 

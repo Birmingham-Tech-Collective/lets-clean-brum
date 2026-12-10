@@ -607,7 +607,7 @@ describe('edit and cancel buttons', () => {
     const { edit, cancel } = await shown(MO, 'legacy')
     expect(edit).toBeInTheDocument()
     expect(cancel).toBeInTheDocument()
-    expect(screen.queryByText(/Organised by/)).toBeNull()
+    expect(screen.getByText('Organised by a former organiser')).toBeInTheDocument()
   })
 
   it('shows nothing to the organiser of a legacy-free clean-up that has finished', async () => {

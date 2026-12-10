@@ -118,6 +118,8 @@ data "aws_iam_policy_document" "app_role_boundary" {
   # "Delete my account": the API may remove a user from the app's user pools, nothing more. (The
   # CI roles' own Deny on cognito-idp:Admin* is unaffected: it limits what CI itself can call, not
   # what a role it creates may be given.)
+  # (userpool/* is as narrow as a boundary can be: pool ids are random. The role policy in
+  # envs/dev names the one pool.)
   statement {
     sid       = "DeleteAccounts"
     actions   = ["cognito-idp:AdminDeleteUser"]

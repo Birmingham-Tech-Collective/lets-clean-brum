@@ -73,10 +73,10 @@ export function PrivacyPage() {
           <h2 id="privacy-why">Why we use it</h2>
           <p>
             To run clean-ups and to send the emails you asked for: a confirmation link, a message if a clean-up you're
-            going to changes or is cancelled, and a reminder on the morning. Our reason for running accounts and
-            sign-ups is that it's needed to run the service you asked to use (legitimate interests). For the reminder
-            and update emails we rely on your consent: you give it by signing up, and you can withdraw it any time with
-            the unsubscribe link in every email. Guests only get these emails once they've confirmed their address.
+            going to changes or is cancelled, and a reminder on the morning. Our legal basis is legitimate interests:
+            we can't run a clean-up without knowing who is coming and being able to tell them if plans change, and
+            that's what you'd expect when you sign up. You can object at any time: every email has an unsubscribe link
+            that removes your sign-up. Guests only get these emails once they've confirmed their address.
           </p>
         </section>
 
@@ -107,10 +107,12 @@ export function PrivacyPage() {
           <h2 id="privacy-long">How long we keep it</h2>
           <ul>
             <li>
-              <strong>Sign-ups:</strong> deleted automatically 30 days after the clean-up takes place.
+              <strong>Sign-ups:</strong> deleted automatically 30 days after the clean-up takes place. The deletion
+              runs in the background, so it can take up to about 2 days after that to happen.
             </li>
             <li>
-              <strong>Guest sign-ups you haven't confirmed:</strong> deleted after 7 days.
+              <strong>Guest sign-ups you haven't confirmed:</strong> deleted after 7 days (again, allow up to about 2
+              days for it to happen).
             </li>
             <li>
               <strong>Accounts:</strong> kept until you delete yours.
@@ -121,13 +123,19 @@ export function PrivacyPage() {
               show "a former organiser").
             </li>
           </ul>
+          <p>
+            <strong>Backups:</strong> the database keeps backups so we can recover from mistakes. When something is
+            deleted, a copy can stay in those backups for up to 35 days before it is gone for good. We don't use the
+            backups for anything else.
+          </p>
         </section>
 
         <section aria-labelledby="privacy-rights">
           <h2 id="privacy-rights">Your rights</h2>
           <p>
             Under UK data protection law you can ask to see the details we hold about you, ask us to correct them, ask
-            us to delete them, and object to how we use them. To ask, <Contact />. If you're unhappy with how we've
+            us to delete them, ask us to restrict how we use them, ask for a copy in a form you can reuse (data
+            portability), and object to how we use them. To ask, <Contact />. If you're unhappy with how we've
             handled things you can complain to the Information Commissioner's Office (ICO):{' '}
             <a href={ICO_COMPLAINT_URL}>ico.org.uk/make-a-complaint</a>.
           </p>
@@ -138,7 +146,7 @@ export function PrivacyPage() {
           <ul>
             <li>
               <strong>With an account:</strong> sign in, go to <a href="/my">My clean-ups</a> and choose "Delete my
-              account". It removes your sign-ups and your sign-in straight away.
+              account". It removes your sign-ups and your sign-in straight away (copies in backups go within 35 days, as above).
             </li>
             <li>
               <strong>As a guest:</strong> use the unsubscribe link in any email we sent you to remove that sign-up, or{' '}
