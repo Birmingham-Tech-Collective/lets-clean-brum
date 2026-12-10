@@ -75,11 +75,21 @@ describe('resizeImage in a browser', () => {
     expect(bitmap).toHaveBeenCalledWith(file, { imageOrientation: 'from-image' })
   })
 
-  it('refuses a picture of more than 16 megapixels before drawing it, and still closes it', async () => {
+  it('accepts a 48 megapixel phone photo and draws it at 1600 pixels', async () => {
     const close = vi.fn()
-    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 5000, height: 4000, close }))
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 8000, height: 6000, close }))
     const { draws } = stubCanvas()
-    await expect(resizeImage(new File(['x'], 'pano.jpg', { type: 'image/jpeg' }))).rejects.toThrow(/over 16 megapixels/)
+    const blob = await resizeImage(new File(['x'], 'phone.jpg', { type: 'image/jpeg' }))
+    expect(blob.type).toBe('image/jpeg')
+    expect(draws[0]).toEqual([0, 0, 1600, 1200])
+    expect(close).toHaveBeenCalled()
+  })
+
+  it('refuses an absurd picture (over 200 megapixels) before drawing it, and still closes it', async () => {
+    const close = vi.fn()
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 20000, height: 12000, close }))
+    const { draws } = stubCanvas()
+    await expect(resizeImage(new File(['x'], 'huge.jpg', { type: 'image/jpeg' }))).rejects.toThrow(/over 200 megapixels/)
     expect(draws).toHaveLength(0)
     expect(close).toHaveBeenCalled()
   })

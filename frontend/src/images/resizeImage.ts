@@ -12,8 +12,11 @@ import { MAX_PHOTO_BYTES } from '../domain/report'
 
 export const MAX_SIDE = 1600
 export const JPEG_QUALITY = 0.85
-/** Decoded pictures bigger than this are refused (the server's own limit, and a memory guard). */
-export const MAX_SOURCE_PIXELS = 16_000_000
+/**
+ * A sanity cap on the original, not a real limit: phones take 48 to 50 megapixel photos, and
+ * what is uploaded is at most 1600 pixels across (the server's 16 megapixel cap applies to that).
+ */
+export const MAX_SOURCE_PIXELS = 200_000_000
 
 /** The photo can't be used: not a picture, or one this browser can't read. The message is for people. */
 export class ImageError extends Error {
@@ -87,7 +90,7 @@ export const resizeImage: ImageResizer = async (file) => {
   try {
     if (!decoded.width || !decoded.height) throw new ImageError(UNREADABLE)
     if (decoded.width * decoded.height > MAX_SOURCE_PIXELS) {
-      throw new ImageError("That photo is too big (over 16 megapixels). Try a smaller one, or lower your camera's resolution.")
+      throw new ImageError("That photo is far too large to prepare here (over 200 megapixels). Try a different one.")
     }
     let { width, height } = fitWithin(decoded.width, decoded.height)
     // Still too big (a very detailed picture)? Lower the quality, then the size, a few times.
