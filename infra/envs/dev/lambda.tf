@@ -5,12 +5,13 @@ locals {
   function_name = "${local.name_prefix}-api"
 
   # Settings both functions (the API and the daily reminders) read; see backend/app/config.py.
-  # No dependency cycle: CloudFront serves only the S3 bucket and doesn't reference the API, so
+  # No dependency cycle: CloudFront serves only the S3 buckets and doesn't reference the API, so
   # the site's address (SITE_URL) is known before either function is created.
   app_environment = {
     REPOSITORY_BACKEND    = "dynamodb"
     EVENTS_TABLE_NAME     = aws_dynamodb_table.events.name
     SIGNUPS_TABLE_NAME    = aws_dynamodb_table.signups.name
+    REPORTS_TABLE_NAME    = aws_dynamodb_table.reports.name
     AUTH_MODE             = "cognito"
     COGNITO_USER_POOL_ID  = aws_cognito_user_pool.main.id
     COGNITO_APP_CLIENT_ID = aws_cognito_user_pool_client.web.id
@@ -56,8 +57,8 @@ resource "aws_iam_role" "api" {
   permissions_boundary = "arn:aws:iam::${local.account_id}:policy/${var.project}-app-role-boundary"
 }
 
-# Least privilege: exactly the DynamoDB calls the app makes, on the Events and Signups tables
-# only, deleting accounts from this user pool, sending email from the one verified address, and
+# Least privilege: exactly the DynamoDB calls the app makes, on the Events, Signups and Reports
+# tables only, report photos in the photos bucket (staged/ and photos/ only), deleting accounts from this user pool, sending email from the one verified address, and
 # writing logs to its own log group. No dynamodb:* and no "*" resources.
 data "aws_iam_policy_document" "api" {
   statement {
@@ -83,6 +84,45 @@ data "aws_iam_policy_document" "api" {
       "dynamodb:BatchWriteItem",
     ]
     resources = [aws_dynamodb_table.signups.arn, "${aws_dynamodb_table.signups.arn}/index/*"]
+  }
+
+  # The calls dynamodb_report_repository.py makes: get/put/update/delete by report_id, a scan for
+  # the list, and a query on the by_reporter index. The daily upload counters are UpdateItems.
+  statement {
+    sid = "ReportsTable"
+    actions = [
+      "dynamodb:PutItem",
+      "dynamodb:GetItem",
+      "dynamodb:Scan",
+      "dynamodb:UpdateItem",
+      "dynamodb:DeleteItem",
+      "dynamodb:Query",
+    ]
+    resources = [aws_dynamodb_table.reports.arn, "${aws_dynamodb_table.reports.arn}/index/*"]
+  }
+
+  # Photos (backend/app/infrastructure/photo_storage.py): an upload is staged/<id>.jpg, and
+  # saving a report copies it to photos/<report>/<id>.jpg (CopyObject needs read on the source and
+  # write on the destination) and deletes the staged copy. HeadObject (a staged photo's owner)
+  # needs GetObject. No access to anything else in the bucket.
+  statement {
+    sid     = "ReportPhotos"
+    actions = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = [
+      "${aws_s3_bucket.photos.arn}/staged/*",
+      "${aws_s3_bucket.photos.arn}/photos/*",
+    ]
+  }
+
+  # Without s3:ListBucket, S3 answers a request for a key that doesn't exist with 403 AccessDenied
+  # instead of 404, and the adapter only treats 404 as "missing" (an expired, used or deleted
+  # staged photo would become a 500). No s3:prefix condition: HeadObject and CopyObject carry no
+  # prefix, so a condition would fail and S3 would still say 403. This lets the role list keys,
+  # but it can only read, write and delete under staged/ and photos/ (above).
+  statement {
+    sid       = "ReportPhotosBucket"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.photos.arn]
   }
 
   # Account deletion finds sign-ups by account id with a filtered scan (rare, small table). Scan
@@ -131,8 +171,10 @@ resource "aws_lambda_function" "api" {
   runtime       = "python3.12"
   architectures = ["arm64"] # Graviton: about 20% cheaper than x86 for the same work
   handler       = "lambda_handler.handler"
-  memory_size   = 512
-  timeout       = 29 # API Gateway's own limit is 30s
+  # 1024 MB because resizing a photo with Pillow peaks at about 400 MB (measured on the largest
+  # upload the API accepts); Lambda also gives more CPU with more memory, so it finishes sooner.
+  memory_size = 1024
+  timeout     = 29 # API Gateway's own limit is 30s
 
   filename         = data.archive_file.placeholder.output_path
   source_code_hash = data.archive_file.placeholder.output_base64sha256
@@ -140,6 +182,11 @@ resource "aws_lambda_function" "api" {
   environment {
     variables = merge(local.app_environment, {
       CORS_ALLOW_ORIGINS = join(",", local.cors_allow_origins)
+      PHOTO_STORAGE      = "s3"
+      PHOTOS_BUCKET      = aws_s3_bucket.photos.bucket
+      # A photo's address is this plus its key (photos/<report>/<id>.jpg); CloudFront's photos/*
+      # behaviour serves it from the bucket.
+      PHOTO_BASE_URL = "${local.site_url}/"
     })
   }
 
@@ -167,6 +214,7 @@ resource "aws_apigatewayv2_api" "http" {
     # API Gateway answers preflights and replaces the app's CORS headers, so this list is what
     # browsers may send. Add a header here if the frontend starts sending one. (authorization
     # carries the signed-in user's token.)
+    # (content-type covers the multipart/form-data photo upload, whose boundary the browser sets.)
     allow_headers = ["content-type", "accept", "authorization"]
     max_age       = 3600
   }

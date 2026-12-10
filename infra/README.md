@@ -87,9 +87,11 @@ and commit the changed lock file.
 |---|---|
 | `dynamodb.tf` | The `lets-clean-brum-dev-events` table: partition key `event_id`, on-demand billing, point-in-time recovery on. Deletion protection is on; set `events_deletion_protection = false` before destroying it. |
 | `frontend.tf` | A private S3 bucket for the built frontend, and a CloudFront distribution in front of it: HTTPS on the free `*.cloudfront.net` address, origin access control (only CloudFront can read the bucket), long caching for hashed files, security headers, and every app route (`/events/…`, `/admin`) answered with `index.html`. Cheapest price class (Europe and North America). |
-| `lambda.tf` | The `lets-clean-brum-dev-api` Lambda (Python 3.12, arm64) running FastAPI through Mangum; its log group (14 days); a role that can only use the events and signups tables, delete users from the user pool (account deletion), send email from the verified address and write its own logs; and an API Gateway **HTTP API** with CORS and throttling (10 requests/second, bursts of 20) in front of it. |
+| `lambda.tf` | The `lets-clean-brum-dev-api` Lambda (Python 3.12, arm64) running FastAPI through Mangum; its log group (14 days); a role that can only use the events, signups and reports tables, read and write report photos in the photos bucket, delete users from the user pool (account deletion), send email from the verified address and write its own logs; and an API Gateway **HTTP API** with CORS and throttling (10 requests/second, bursts of 20) in front of it. |
 | `dynamodb.tf` (continued) | The `lets-clean-brum-dev-signups` table: partition key `event_id`, sort key `signup_id`, indexes `by_email` and `by_token`, on-demand, point-in-time recovery and deletion protection on, and a time-to-live on `expires_at` so unconfirmed sign-ups clear themselves. |
 | `cognito.tf` | Accounts: a Cognito user pool (Lite tier) with email as the username, self sign-up and a `moderators` group; the hosted sign-in page at `<prefix>.auth.eu-west-2.amazoncognito.com`; a public app client for the frontend (authorization code flow with PKCE); and, once `google_client_id` is set, Google as an identity provider. |
+| `dynamodb.tf` (continued) | The `lets-clean-brum-dev-reports` table: partition key `report_id`, index `by_reporter` (`reporter_id`, `created_at`), on-demand, point-in-time recovery and deletion protection on, and a time-to-live on `expires_at` (the daily upload counters). |
+| `photos.tf` | The private `lets-clean-brum-dev-photos-<account id>` bucket for report photos: all public access blocked, owner-enforced, SSE-S3, **no versioning**, uploads under `staged/` expire after a day (24 to 48 hours in practice: S3 lifecycle rules run once a day at midnight UTC), incomplete multipart uploads are aborted, and a bucket policy that lets only the CloudFront distribution read `photos/*`. Its own origin access control. `frontend.tf` adds the bucket as a second origin and a `photos/*` behaviour (GET/HEAD, the managed caching policy; the SPA rewrite is not attached). |
 | `ses.tf` | The verified sender address for notification emails (`notify_from_email`). |
 | `reminders.tf` | The `lets-clean-brum-dev-reminders` Lambda (same code as the API, handler `reminders_handler`) with its own role and log group, and an EventBridge Scheduler schedule that runs it at 07:00 Europe/London every day. |
 
@@ -189,6 +191,89 @@ deletion protection on (the Signups table's point-in-time recovery is billed per
 By default the user pool only lets the CloudFront site sign in. Local development uses fake dev
 sign-in, so you only need `cognito_extra_callback_origins = ["http://localhost:5173"]` to try real
 Cognito from a local frontend.
+
+### Litter reports and photos
+
+Reports (`/reports`) need the Reports table, the photos bucket, the `photos/*` CloudFront
+behaviour and the API's new settings (`REPORTS_TABLE_NAME`, `PHOTO_STORAGE=s3`, `PHOTOS_BUCKET`,
+`PHOTO_BASE_URL`, all set by `lambda.tf`). Deploy them together: **merge infra, backend and
+frontend for reports at about the same time** (the apply creates the table and bucket, backend-deploy
+ships the code, frontend-deploy ships the pages). The new API code without the table fails its
+report calls, and the new pages without the API show errors.
+
+**Order of operations.**
+1. **Re-apply `infra/bootstrap` by hand, first.** The permissions boundary gained two S3
+   statements for the photos bucket: `s3:GetObject/PutObject/DeleteObject` on its objects and
+   `s3:ListBucket` on the bucket (without ListBucket, S3 answers a missing photo with 403 instead of
+   404, which the API would turn into a 500). The CI roles' own policies already cover the new
+   table, bucket and CloudFront changes (they match the `lets-clean-brum-dev-*` names, and
+   CloudFront is allowed), and the plan role already reads all of them. **If you skip this step the
+   apply still succeeds** (IAM accepts a role policy that goes beyond its boundary), but the
+   boundary silently cuts the API's photo permissions and photo calls fail at runtime with
+   AccessDenied. So check after the apply (below).
+2. Merge. `terraform-apply` creates the table, bucket, origin access control and behaviour, and
+   updates the Lambda (memory and settings). CloudFront takes a few minutes to deploy.
+3. `backend-deploy` and `frontend-deploy` run for their own changes. The zip is about 33 MB (Pillow
+   is the big new dependency), under Lambda's 50 MB limit for a direct upload, which is what the
+   workflow and the commands above use. If it ever nears 50 MB, upload it through S3 instead.
+
+**Check after the apply.** Confirm the boundary is the new one, and that the role may use the bucket
+(or simply post a test report with a photo from the app):
+
+```bash
+ROLE=lets-clean-brum-dev-api-role
+BUCKET=$(terraform -chdir=infra/envs/dev output -raw photos_bucket_name)
+aws iam get-role --role-name "$ROLE" --query Role.PermissionsBoundary
+aws iam simulate-principal-policy \
+  --policy-source-arn "$(aws iam get-role --role-name "$ROLE" --query Role.Arn --output text)" \
+  --action-names s3:PutObject s3:GetObject s3:DeleteObject --resource-arns "arn:aws:s3:::$BUCKET/staged/x.jpg" \
+  --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output text
+aws iam simulate-principal-policy \
+  --policy-source-arn "$(aws iam get-role --role-name "$ROLE" --query Role.Arn --output text)" \
+  --action-names s3:ListBucket --resource-arns "arn:aws:s3:::$BUCKET" \
+  --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output text
+```
+
+Every decision should be `allowed` (`implicitDeny` means the bootstrap re-apply is missing).
+
+**How photos flow.** The browser resizes a photo and sends it to the API (`POST /photos`), which
+checks it, re-encodes it without location data and saves it as `staged/<id>.jpg`. Saving a
+report copies it to `photos/<report_id>/<id>.jpg`. CloudFront serves `https://<site>/photos/...`
+from the bucket, with `Cache-Control: public, max-age=3600` set by the API (the managed
+`CachingOptimized` policy has a 1 second minimum TTL, so it respects that). Only `photos/*` is
+readable through CloudFront; `staged/*` never is. The browser doesn't talk to S3 directly, so the
+bucket needs no CORS. The API's request limit for uploads (about 4 MB) is under Lambda's 6 MB
+request limit, including the base64 encoding API Gateway applies to multipart bodies.
+
+**Cost.** Small at community scale. S3 storage is about $0.024 per GB a month (a photo is a few
+hundred KB, so thousands of photos are pennies); requests and CloudFront's first 1 TB and 10 million
+requests a month are free. The API Lambda now has 1024 MB (was 512) because resizing a photo peaks
+at about 400 MB; Lambda bills memory times time, and a resize takes about a second, so this is
+still inside the free tier (400,000 GB-seconds a month) at low traffic. The Reports table is
+on-demand with point-in-time recovery: well under a penny a month. The photos bucket has no
+versioning and isn't backed up (the table is).
+
+**Moderation and urgent photo takedown.** Moderators can hide a report, delete a report or delete a
+single photo from the app (`/admin`, or the report page). Hiding a report does **not** make its
+photos private: they stay reachable by their unguessable addresses until deleted. Deleted photos
+can still be served from CloudFront's cache (and people's browsers) for up to an hour. For
+something that can't wait (abuse, a face, a house number):
+
+```bash
+# 1. Delete it: in the app, or directly (needs S3 access to the bucket).
+BUCKET=$(terraform -chdir=infra/envs/dev output -raw photos_bucket_name)
+aws s3 rm "s3://$BUCKET/photos/<report_id>/<photo_id>.jpg"      # one photo
+aws s3 rm "s3://$BUCKET/photos/<report_id>/" --recursive         # all of a report's photos
+# (Deleting directly leaves the report listing the photo: delete the photo or report in the app too.)
+
+# 2. Clear it from CloudFront's cache straight away. The first 1,000 invalidation paths a month are free.
+aws cloudfront create-invalidation \
+  --distribution-id "$(terraform -chdir=infra/envs/dev output -raw cloudfront_distribution_id)" \
+  --paths "/photos/<report_id>/*"
+```
+
+The API can't invalidate the cache itself (it has no CloudFront permission, on purpose), so this
+step needs someone with AWS access.
 
 ### Privacy notice and account deletion
 

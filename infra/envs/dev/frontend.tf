@@ -1,4 +1,4 @@
-# The frontend: built files in a private S3 bucket, served over HTTPS by CloudFront.
+# The frontend: built files in a private S3 bucket (and report photos, see photos.tf), served over HTTPS by CloudFront.
 # Nobody can read the bucket directly; only this CloudFront distribution can (origin access control).
 
 # AWS-managed policies: long caching for the hashed build files, and standard security headers.
@@ -75,6 +75,29 @@ resource "aws_cloudfront_distribution" "web" {
     origin_id                = "web-bucket"
     domain_name              = aws_s3_bucket.web.bucket_regional_domain_name
     origin_access_control_id = aws_cloudfront_origin_access_control.web.id
+  }
+
+  # Report photos come from their own bucket. Requests for /photos/<report>/<photo>.jpg go to it
+  # as they are (the keys are photos/...), and the SPA rewrite below is not attached here, so a
+  # missing photo is a plain error rather than index.html. (No compression: they're JPEGs.)
+  origin {
+    origin_id                = "photos-bucket"
+    domain_name              = aws_s3_bucket.photos.bucket_regional_domain_name
+    origin_access_control_id = aws_cloudfront_origin_access_control.photos.id
+  }
+
+  # Managed-CachingOptimized has a minimum TTL of 1 second and honours the origin's Cache-Control
+  # max-age within its minimum and maximum, so the API's `public, max-age=3600` on each photo is
+  # respected: edges and browsers keep a photo for an hour, which is also how long a deleted
+  # photo can linger (infra/README.md has the urgent-takedown steps).
+  ordered_cache_behavior {
+    path_pattern               = "photos/*"
+    target_origin_id           = "photos-bucket"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = data.aws_cloudfront_cache_policy.caching_optimized.id
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security_headers.id
   }
 
   default_cache_behavior {

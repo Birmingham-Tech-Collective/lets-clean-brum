@@ -3,6 +3,7 @@
 #   #9  Lambda (FastAPI via Mangum) + API Gateway HTTP API (lambda.tf)
 #   #10 S3 + CloudFront for the frontend (frontend.tf)
 #   accounts: Cognito (cognito.tf), Signups table, SES (ses.tf), reminder emails (reminders.tf)
+#   reports: Reports table (dynamodb.tf), photos bucket (photos.tf), a photos/* CloudFront behaviour (frontend.tf)
 
 data "aws_caller_identity" "current" {}
 

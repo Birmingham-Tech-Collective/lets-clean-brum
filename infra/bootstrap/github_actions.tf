@@ -115,6 +115,23 @@ data "aws_iam_policy_document" "app_role_boundary" {
     resources = [for name in local.env_names : "arn:aws:dynamodb:${var.aws_region}:${local.account_id}:table/${name}"]
   }
 
+  # Report photos: the API may read, write and delete objects in the app's photos bucket, and
+  # nothing else in S3 (no other buckets). The role policy in envs/dev narrows it
+  # further, to the staged/ and photos/ prefixes. The bucket is <project>-<env>-photos-<account>.
+  statement {
+    sid       = "ReportPhotos"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = [for env in var.ci_environments : "arn:aws:s3:::${var.project}-${env}-photos-*/*"]
+  }
+
+  # ListBucket on the photos bucket itself, so a missing key answers 404 rather than 403 (see
+  # envs/dev/lambda.tf). It's the only S3 action on a bucket (not its objects) the boundary allows.
+  statement {
+    sid       = "ReportPhotosBucket"
+    actions   = ["s3:ListBucket"]
+    resources = [for env in var.ci_environments : "arn:aws:s3:::${var.project}-${env}-photos-*"]
+  }
+
   # "Delete my account": the API may remove a user from the app's user pools, nothing more. (The
   # CI roles' own Deny on cognito-idp:Admin* is unaffected: it limits what CI itself can call, not
   # what a role it creates may be given.)

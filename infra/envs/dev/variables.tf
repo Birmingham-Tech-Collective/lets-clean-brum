@@ -103,3 +103,21 @@ variable "cognito_extra_callback_origins" {
   type        = list(string)
   default     = []
 }
+
+variable "reports_point_in_time_recovery" {
+  description = "Continuous backups for the Reports table."
+  type        = bool
+  default     = true
+}
+
+variable "reports_deletion_protection" {
+  description = "Stop the Reports table being deleted by accident. Set false to tear the table down."
+  type        = bool
+  default     = true
+}
+
+variable "photos_force_destroy" {
+  description = "Let terraform destroy delete the photos bucket even if it still holds report photos. Leave false: the photos are people's uploads."
+  type        = bool
+  default     = false
+}
