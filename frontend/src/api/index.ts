@@ -12,7 +12,7 @@ export { ApiError, isUnauthorised, ValidationError } from './EventsApi'
  */
 export async function createEventsApi(auth: AuthClient): Promise<EventsApi> {
   if (import.meta.env.VITE_API_MODE === 'mock') {
-    const [{ InMemoryEventsApi }, { sampleEvents, sampleSignups }] = await Promise.all([
+    const [{ InMemoryEventsApi }, { sampleEvents, sampleReports, sampleSignups }] = await Promise.all([
       import('./InMemoryEventsApi'),
       import('./sampleEvents'),
     ])
@@ -22,6 +22,7 @@ export async function createEventsApi(auth: AuthClient): Promise<EventsApi> {
       storage: window.sessionStorage,
       currentUser: () => auth.currentUser(),
       signups: sampleSignups(events),
+      reports: sampleReports(),
     })
   }
   return new HttpEventsApi(import.meta.env.VITE_API_BASE_URL || '/api', undefined, auth)

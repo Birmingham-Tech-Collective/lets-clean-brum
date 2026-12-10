@@ -1,5 +1,5 @@
 import { render } from '@testing-library/preact'
-import { InMemoryEventsApi, type StoredEvent, type StoredSignup } from '../src/api/InMemoryEventsApi'
+import { InMemoryEventsApi, type StoredEvent, type StoredReport, type StoredSignup } from '../src/api/InMemoryEventsApi'
 import { sampleEvents, sampleSignups } from '../src/api/sampleEvents'
 import { App } from '../src/app'
 import type { AuthClient } from '../src/auth/AuthClient'
@@ -7,6 +7,7 @@ import { base64Url } from '../src/auth/pkce'
 import { DEV_USERS, DevAuthClient } from '../src/auth/DevAuthClient'
 import type { AuthUser } from '../src/domain/account'
 import type { CleanUpEvent } from '../src/domain/event'
+import type { ImageResizer } from '../src/images/resizeImage'
 
 /** Monday 4 January 2027, 09:00 in Birmingham (GMT, so the same in UTC). */
 export const NOW = new Date('2027-01-04T09:00:00Z')
@@ -30,12 +31,13 @@ export function memoryStorage() {
 export interface TestOptions {
   seed?: StoredEvent[]
   signups?: StoredSignup[]
+  reports?: StoredReport[]
   /** Who is signed in to start with (default: nobody). */
   user?: AuthUser | null
 }
 
 /** A mock API and an auth client that agree about who is signed in. */
-export function makeBackend({ seed, signups, user = null }: TestOptions = {}) {
+export function makeBackend({ seed, signups, reports, user = null }: TestOptions = {}) {
   const auth = new DevAuthClient(memoryStorage())
   if (user) void auth.signInAs(user)
   let n = 0
@@ -47,6 +49,7 @@ export function makeBackend({ seed, signups, user = null }: TestOptions = {}) {
     newToken: () => `token-${++t}`,
     currentUser: () => auth.currentUser(),
     signups: signups ?? (seed ? [] : sampleSignups(events, NOW)),
+    reports: reports ?? [],
     siteUrl: 'https://clean.test',
   })
   return { api, auth }
@@ -62,16 +65,26 @@ export function makeApi(seed: StoredEvent[] = sampleEvents(NOW), user: AuthUser 
 }
 
 /** Renders the app. By default it signs in whoever `makeApi(..., user)` was given. */
-export function renderAt(path: string, api = makeApi(), auth: AuthClient = authFor.get(api) ?? new DevAuthClient(memoryStorage())) {
+export function renderAt(
+  path: string,
+  api = makeApi(),
+  auth: AuthClient = authFor.get(api) ?? new DevAuthClient(memoryStorage()),
+  resizer?: ImageResizer,
+) {
   window.history.replaceState(null, '', path)
   // Almost every test uses the dev client, whose signInAs lets a test sign someone in mid-way.
-  return { api, auth: auth as DevAuthClient, ...render(<App api={api} auth={auth} clock={clock} />) }
+  return { api, auth: auth as DevAuthClient, ...render(<App api={api} auth={auth} clock={clock} resizer={resizer} />) }
 }
 
 /** Renders with a signed-in person; `seed`/`signups` default to the sample data. */
-export function renderAs(user: AuthUser | null, path: string, options: Omit<TestOptions, 'user'> = {}) {
-  const { api, auth } = makeBackend({ ...options, user })
-  return renderAt(path, api, auth)
+export function renderAs(
+  user: AuthUser | null,
+  path: string,
+  options: Omit<TestOptions, 'user'> & { resizer?: ImageResizer } = {},
+) {
+  const { resizer, ...rest } = options
+  const { api, auth } = makeBackend({ ...rest, user })
+  return renderAt(path, api, auth, resizer)
 }
 
 /** Usable both as a seed for the mock and as an event the API returned. */
@@ -97,3 +110,32 @@ export function jwt(claims: Record<string, unknown>): string {
   const part = (value: unknown) => base64Url(new TextEncoder().encode(JSON.stringify(value)))
   return `${part({ alg: 'none' })}.${part(claims)}.signature`
 }
+
+/** A report as stored, with sensible defaults; override what the test is about. */
+export function report(overrides: Partial<StoredReport> = {}): StoredReport {
+  return {
+    report_id: 'r1',
+    title: 'Rubbish by the canal bridge',
+    description: 'Bags and bottles.\nAbout ten metres of towpath.',
+    location: 'Canal bridge, Digbeth',
+    status: 'open',
+    hidden: false,
+    created_at: '2027-01-02T10:00:00+00:00',
+    reporter_id: 'dev-sam',
+    reporter_name: 'Sam Organiser',
+    photos: [],
+    event_id: null,
+    ...overrides,
+  }
+}
+
+/** Two photos, as the API would list them. */
+export const PHOTOS = [
+  { photo_id: 'p1', url: 'https://photos.test/photos/r1/p1.jpg' },
+  { photo_id: 'p2', url: 'https://photos.test/photos/r1/p2.jpg' },
+]
+
+/** A stand-in for the browser's resize: jsdom can't decode or draw images. */
+export const fakeResizer: ImageResizer = async (file) => new Blob([`resized:${file.name}`], { type: 'image/jpeg' })
+
+export const picture = (name = 'litter.jpg', type = 'image/jpeg') => new File(['x'], name, { type })

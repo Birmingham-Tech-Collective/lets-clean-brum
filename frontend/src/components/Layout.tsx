@@ -28,6 +28,12 @@ export function Header() {
           <a class="site-nav__link" href="/events" aria-current={current(path.startsWith('/events'))}>
             Clean-ups
           </a>
+          <a class="site-nav__link" href="/reports" aria-current={current(path === '/reports' || (path.startsWith('/reports/') && path !== '/reports/new'))}>
+            Reports
+          </a>
+          <a class="button button--secondary" href="/reports/new" aria-current={current(path === '/reports/new')}>
+            Report litter
+          </a>
           <a class="button button--primary" href="/organise" aria-current={current(path === '/organise')}>
             Organise a clean-up
           </a>

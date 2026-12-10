@@ -73,5 +73,5 @@ export function safeReturnTo(value: string | null | undefined, fallback = '/'): 
 
 /** Pages that need an account: a guest "going back" to one of these would just bounce again. */
 export function needsAccount(path: string): boolean {
-  return /^\/(organise|my|admin)(\/|\?|$)/.test(path) || /^\/events\/[^/?]+\/edit(\?|$)/.test(path)
+  return /^\/(organise|my|admin)(\/|\?|$)/.test(path) || /^\/reports\/new(\?|$)/.test(path) || /^\/events\/[^/?]+\/edit(\?|$)/.test(path)
 }

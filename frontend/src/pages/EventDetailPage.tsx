@@ -157,6 +157,11 @@ export function EventDetailPage({ id }: { id: string }) {
           <h2>Details &amp; what to bring</h2>
           <p class="pre-line">{event.description}</p>
         </section>
+        {event.report_id && (
+          <p class="detail__report">
+            Started from a <a href={`/reports/${encodeURIComponent(event.report_id)}`}>litter report</a>
+          </p>
+        )}
         {upcoming && <SignupPanel key={user?.user_id ?? 'guest'} event={event} />}
         {event.can_view_attendees && <AttendeeList event={event} />}
         {upcoming && (

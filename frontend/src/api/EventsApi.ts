@@ -7,6 +7,7 @@ import type {
   SignupNotice,
 } from '../domain/account'
 import type { CleanUpEvent, EventStatus, NewEvent } from '../domain/event'
+import type { NewReport, Report, ReportChanges, UploadedPhoto } from '../domain/report'
 
 /** The port the UI depends on. HttpEventsApi talks to the backend; InMemoryEventsApi is the mock. */
 export interface EventsApi {
@@ -53,6 +54,35 @@ export interface EventsApi {
    * removed. Safe to repeat. The caller then signs out locally.
    */
   deleteAccount(): Promise<void>
+
+  // ---- reports of littered areas ----
+
+  /**
+   * Everyone's reports, newest first. Hidden ones are left out unless a moderator asks for them
+   * (`includeHidden`; ApiError 401 or 403 for anyone else).
+   */
+  listReports(options?: { includeHidden?: boolean }): Promise<Report[]>
+  /** Resolves to null when there's no such report (or it's hidden and the caller can't see it). */
+  getReport(reportId: string): Promise<Report | null>
+  /**
+   * Uploads one (already resized) picture. It stays private until a report is posted with its
+   * id. Rejects with ApiError 429 over the daily limit, 413 if too big, ValidationError if the
+   * server doesn't accept it as a picture.
+   */
+  uploadPhoto(photo: Blob): Promise<UploadedPhoto>
+  /** Needs an account. ApiError 429 over the daily limit; ValidationError for bad details or photos. */
+  createReport(report: NewReport): Promise<Report>
+  /**
+   * The reporter (while it's open) or a moderator edits the details; moderators can also hide it
+   * or set its status to open or cleaned.
+   */
+  updateReport(reportId: string, changes: ReportChanges): Promise<Report>
+  /** The reporter or a moderator. Deletes its photos too. */
+  deleteReport(reportId: string): Promise<void>
+  /** The reporter or a moderator. ApiError 404 if the report or photo is already gone. */
+  deleteReportPhoto(reportId: string, photoId: string): Promise<void>
+  /** The signed-in person's reports, newest first, including any a moderator has hidden. */
+  myReports(): Promise<Report[]>
 }
 
 /** The server rejected the input. `fields` maps a field name (e.g. "date_time") to a message. */

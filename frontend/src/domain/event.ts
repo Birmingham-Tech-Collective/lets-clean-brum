@@ -17,6 +17,8 @@ export interface CleanUpEvent {
   can_edit: boolean
   /** Whether they may see who's coming (the organiser at any status, or a moderator). */
   can_view_attendees: boolean
+  /** The litter report this clean-up was organised for, if any. */
+  report_id?: string | null
 }
 
 export interface NewEvent {
@@ -24,6 +26,8 @@ export interface NewEvent {
   description: string
   location: string
   date_time: string
+  /** Organise the clean-up for this (open, visible) report. */
+  report_id?: string
 }
 
 export const STATUSES: readonly EventStatus[] = ['upcoming', 'cancelled', 'completed']

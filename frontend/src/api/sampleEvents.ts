@@ -1,7 +1,7 @@
 /** Sample clean-ups for mock mode, dated relative to today so they always look current. */
 import { localNow, toIso } from '../domain/dates'
 import type { EventStatus } from '../domain/event'
-import type { StoredEvent, StoredSignup } from './InMemoryEventsApi'
+import type { StoredEvent, StoredReport, StoredSignup } from './InMemoryEventsApi'
 
 function nextSaturday(now: Date): Date {
   const local = localNow(now)
@@ -18,9 +18,9 @@ function at(base: Date, addDays: number, hour: number): string {
 }
 
 /** Who organised the first two samples, so signing in as Olivia (or Sam's neighbour) shows the edit buttons. */
-const ORGANISERS: Record<number, { organiser_id: string; organiser_name: string }> = {
+const ORGANISERS: Record<number, { organiser_id: string; organiser_name: string; report_id?: string }> = {
   0: { organiser_id: 'dev-olivia', organiser_name: 'Olivia Organiser' },
-  1: { organiser_id: 'dev-sam', organiser_name: 'Sam Organiser' },
+  1: { organiser_id: 'dev-sam', organiser_name: 'Sam Organiser', report_id: 'sample-report-2' },
 }
 
 export function sampleEvents(now: Date = new Date()): StoredEvent[] {
@@ -71,4 +71,63 @@ export function sampleSignups(events: StoredEvent[], now: Date = new Date()): St
       confirmation_sent_at: null,
     })),
   )
+}
+
+/** A flat-colour stand-in for a photo, so the mock has something to show. */
+function placeholderPhoto(colour: string, label: string): string {
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">` +
+    `<rect width="800" height="600" fill="${colour}"/>` +
+    `<text x="400" y="310" font-family="sans-serif" font-size="44" text-anchor="middle" fill="#ffffff">${label}</text></svg>`
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+}
+
+/** A few reports to browse: one needs a clean-up, one has a clean-up planned, one is done. */
+export function sampleReports(now: Date = new Date()): StoredReport[] {
+  const stamp = (daysAgo: number) =>
+    new Date(now.getTime() - daysAgo * 86_400_000).toISOString().replace(/\.\d{3}Z$/, '+00:00')
+  return [
+    {
+      report_id: 'sample-report-1',
+      title: 'Fly-tipping behind the Digbeth bus stop',
+      description: 'Black bags, a mattress and some broken furniture dumped on the verge. It has been there a week.',
+      location: 'Digbeth High Street, by the bus stop outside the coach station',
+      status: 'open',
+      hidden: false,
+      created_at: stamp(1),
+      reporter_id: 'dev-sam',
+      reporter_name: 'Sam Organiser',
+      photos: [
+        { photo_id: 'sample-photo-1', url: placeholderPhoto('#6b705c', 'Fly-tipping (sample photo)') },
+        { photo_id: 'sample-photo-2', url: placeholderPhoto('#7f5539', 'Mattress (sample photo)') },
+      ],
+      event_id: null,
+    },
+    {
+      report_id: 'sample-report-2',
+      title: 'Litter along the canal towpath',
+      description: 'Cans and takeaway packaging along about 200 metres of the towpath.',
+      location: 'Canal towpath between Typhoo Wharf and Curzon Street',
+      status: 'planned',
+      hidden: false,
+      created_at: stamp(5),
+      reporter_id: 'dev-olivia',
+      reporter_name: 'Olivia Organiser',
+      photos: [{ photo_id: 'sample-photo-3', url: placeholderPhoto('#31572c', 'Towpath (sample photo)') }],
+      event_id: 'sample-2',
+    },
+    {
+      report_id: 'sample-report-3',
+      title: 'Bottles and wrappers in Selly Oak Park',
+      description: 'Mostly around the benches near the Gibbins Road entrance.',
+      location: 'Selly Oak Park, Gibbins Road entrance B29',
+      status: 'cleaned',
+      hidden: false,
+      created_at: stamp(20),
+      reporter_id: null,
+      reporter_name: null,
+      photos: [],
+      event_id: null,
+    },
+  ]
 }

@@ -4,6 +4,7 @@ import type { Ref } from 'preact'
 import { DeleteAccountDialog } from '../components/DeleteAccountDialog'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { EventList } from '../components/EventRow'
+import { ReportList } from '../components/ReportCard'
 import { LoadError, Loading } from '../components/States'
 import type { CleanUpEvent } from '../domain/event'
 import { splitEvents } from '../domain/listing'
@@ -128,6 +129,27 @@ function Lists({ user }: { user: AuthUser }) {
   )
 }
 
+/** The litter reports you've posted, including any a moderator has hidden. */
+function MyReports({ user }: { user: AuthUser }) {
+  const api = useEventsApi()
+  const [state, reload] = useLoad(() => api.myReports(), user.user_id)
+  return (
+    <section class="section" aria-labelledby="my-reports-heading">
+      <h2 id="my-reports-heading">My reports</h2>
+      {state.status === 'loading' && <Loading label="Loading your reports…" />}
+      {state.status === 'error' && <LoadError error={state.error} onRetry={reload} />}
+      {state.status === 'ready' &&
+        (state.data.length === 0 ? (
+          <p class="muted">
+            You haven't reported any litter yet. <a href="/reports/new">Report litter</a>.
+          </p>
+        ) : (
+          <ReportList reports={state.data} />
+        ))}
+    </section>
+  )
+}
+
 /** Closing the account: what it does is spelled out in the dialog, and DELETE must be typed. */
 function DeleteAccountSection() {
   const [confirming, setConfirming] = useState(false)
@@ -136,7 +158,7 @@ function DeleteAccountSection() {
     <section class="section" aria-labelledby="delete-account-heading">
       <h2 id="delete-account-heading">Delete my account</h2>
       <p>
-        This removes your sign-ups and your sign-in, and cancels any upcoming clean-ups you organise. See{' '}
+        This removes your sign-ups and your sign-in, cancels any upcoming clean-ups you organise, and takes your name off the reports you posted (the reports and photos stay). See{' '}
         <a href="/privacy">how we use your details</a> for the full picture.
       </p>
       <button ref={button} type="button" class="button button--danger" onClick={() => setConfirming(true)}>
@@ -159,6 +181,7 @@ export function MyPage() {
         <p class="muted">Signed in as {user.name} ({user.email}).</p>
       </div>
       <Lists user={user} />
+      <MyReports user={user} />
       <DeleteAccountSection />
     </div>
   )

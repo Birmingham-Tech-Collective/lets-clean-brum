@@ -1,5 +1,6 @@
 import type { Attendee, EventChanges, GuestDetails, MySignup, SignUpResult, Signup, SignupNotice } from '../domain/account'
 import type { CleanUpEvent, EventStatus, NewEvent } from '../domain/event'
+import type { NewReport, Report, ReportChanges, UploadedPhoto } from '../domain/report'
 import type { TokenSource } from '../auth/AuthClient'
 import { ApiError, type EventsApi, ValidationError } from './EventsApi'
 
@@ -96,6 +97,50 @@ export class HttpEventsApi implements EventsApi {
     return this.request<void>('/me', { method: 'DELETE' })
   }
 
+  listReports(options: { includeHidden?: boolean } = {}): Promise<Report[]> {
+    return this.request<Report[]>(options.includeHidden ? '/reports?include_hidden=true' : '/reports')
+  }
+
+  async getReport(reportId: string): Promise<Report | null> {
+    try {
+      return await this.request<Report>(`/reports/${encodeURIComponent(reportId)}`)
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 422)) return null
+      throw error
+    }
+  }
+
+  uploadPhoto(photo: Blob): Promise<UploadedPhoto> {
+    const form = new FormData()
+    form.append('file', photo, 'photo.jpg')
+    return this.request<UploadedPhoto>('/photos', { method: 'POST', body: form })
+  }
+
+  createReport(report: NewReport): Promise<Report> {
+    return this.request<Report>('/reports', { method: 'POST', body: JSON.stringify(report) })
+  }
+
+  updateReport(reportId: string, changes: ReportChanges): Promise<Report> {
+    return this.request<Report>(`/reports/${encodeURIComponent(reportId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
+    })
+  }
+
+  deleteReport(reportId: string): Promise<void> {
+    return this.request<void>(`/reports/${encodeURIComponent(reportId)}`, { method: 'DELETE' })
+  }
+
+  deleteReportPhoto(reportId: string, photoId: string): Promise<void> {
+    return this.request<void>(`/reports/${encodeURIComponent(reportId)}/photos/${encodeURIComponent(photoId)}`, {
+      method: 'DELETE',
+    })
+  }
+
+  myReports(): Promise<Report[]> {
+    return this.request<Report[]>('/me/reports')
+  }
+
   protected async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const token = (await this.tokens?.getIdToken()) ?? null
     let response = await this.send(path, init, token)
@@ -131,7 +176,8 @@ export class HttpEventsApi implements EventsApi {
       // CORS preflight request (and an extra Lambda call) for nothing. A token adds an
       // Authorization header, which needs the preflight anyway.
       const headers: Record<string, string> = { Accept: 'application/json' }
-      if (init.body !== undefined) headers['Content-Type'] = 'application/json'
+      // (A FormData body sets its own, with the multipart boundary.)
+      if (init.body !== undefined && !(init.body instanceof FormData)) headers['Content-Type'] = 'application/json'
       if (token) headers.Authorization = `Bearer ${token}`
       return await this.fetchFn(`${this.baseUrl}${path}`, { ...init, headers })
     } catch {
