@@ -5,7 +5,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from app.application.notifications import AttendeeNotifications, Change, format_when
-from app.application.permissions import can_edit_details, can_set_status, require_moderator
+from app.application.permissions import (
+    can_edit_details,
+    can_set_status,
+    can_view_attendees,
+    require_moderator,
+)
 from app.application.ports import (
     Clock,
     EventRepository,
@@ -17,6 +22,7 @@ from app.domain import (
     BIRMINGHAM,
     Event,
     EventNotFound,
+    EventNotUpcoming,
     EventStatus,
     FieldError,
     InvalidEvent,
@@ -106,10 +112,12 @@ class UpdateEventDetails:
     def __init__(
         self,
         repository: EventRepository,
+        signups: SignupRepository,
         notifications: AttendeeNotifications,
         clock: Clock,
     ) -> None:
         self._repository = repository
+        self._signups = signups
         self._notifications = notifications
         self._clock = clock
 
@@ -158,10 +166,25 @@ class UpdateEventDetails:
         updated = self._repository.update_details(event_id, title, description, location, date_time)
         if updated is None:
             raise EventNotFound(event_id)
+        if updated.date_time != event.date_time:
+            self._move_retention(updated)
         if updated.status is EventStatus.UPCOMING:
             attendees = self._notifications.attendees(event_id)
             self._notifications.event_updated(updated, changed, attendees)
         return updated
+
+    def _move_retention(self, event: Event) -> None:
+        """Confirmed sign-ups are kept until 30 days after the clean-up, so follow the date.
+
+        Known limitation: this isn't atomic. If it fails part-way the date has already changed,
+        and a retry with the same date won't re-run it, so some sign-ups could keep a stale
+        expiry (as could a guest confirming at the very moment of the change). Date changes are
+        rare and the effect is only a slightly early or late deletion, so there's no repair path.
+        """
+        expires_at = retention_expiry(event)
+        for signup in self._signups.list_for_event(event.event_id):
+            if signup.confirmed:
+                self._signups.set_expiry(event.event_id, signup.signup_id, expires_at)
 
 
 class UpdateEventStatus:
@@ -265,6 +288,15 @@ PENDING_LIFETIME = timedelta(days=7)
 CONFIRMATION_RESEND_AFTER = timedelta(minutes=10)
 
 
+SIGNUP_RETENTION = timedelta(days=30)
+
+
+def retention_expiry(event: Event) -> int:
+    """When a confirmed sign-up is dropped: 30 days after the clean-up starts (Unix time)."""
+    starts = datetime.fromisoformat(event.date_time).replace(tzinfo=BIRMINGHAM)
+    return int((starts + SIGNUP_RETENTION).timestamp())
+
+
 def is_expired(signup: Signup, now: datetime) -> bool:
     return signup.expires_at is not None and signup.expires_at <= int(now.timestamp())
 
@@ -311,7 +343,7 @@ class SignUp:
             existing = None
 
         if principal is not None:
-            return self._signed_in(event_id, name, email, principal, existing, now)
+            return self._signed_in(event, name, email, principal, existing, now)
         if existing is not None:
             if not existing.confirmed:
                 self._resend_confirmation(event, existing, now)
@@ -331,7 +363,7 @@ class SignUp:
 
     def _signed_in(
         self,
-        event_id: str,
+        event: Event,
         name: str,
         email: str,
         principal: Principal,
@@ -340,14 +372,25 @@ class SignUp:
     ) -> Signup:
         if existing is not None:
             # They've proved the address is theirs, which settles an earlier guest sign-up.
-            return existing if existing.confirmed else self._confirm(existing)
-        signup = self._new(event_id, name, email, principal.user_id, now, confirmed=True)
+            return existing if existing.confirmed else self._confirm(existing, event)
+        signup = self._new(
+            event.event_id,
+            name,
+            email,
+            principal.user_id,
+            now,
+            confirmed=True,
+            expires_at=retention_expiry(event),
+        )
         if self._signups.create(signup):
             return signup
-        return self._signups.find(event_id, email) or signup
+        return self._signups.find(event.event_id, email) or signup
 
-    def _confirm(self, signup: Signup) -> Signup:
-        return self._signups.confirm(signup.event_id, signup.signup_id) or signup
+    def _confirm(self, signup: Signup, event: Event) -> Signup:
+        confirmed = self._signups.confirm(
+            signup.event_id, signup.signup_id, retention_expiry(event)
+        )
+        return confirmed or signup
 
     def _new(
         self,
@@ -402,9 +445,16 @@ class ConfirmSignup:
         if is_expired(signup, self._clock.now()):
             self._signups.delete(signup.event_id, signup.signup_id)
             raise SignupNotFound(token)
+        event = self._repository.get(signup.event_id)
         if not signup.confirmed:
-            signup = self._signups.confirm(signup.event_id, signup.signup_id) or signup
-        return signup, self._repository.get(signup.event_id)
+            # If the event has gone, still keep an expiry so nothing is stored forever.
+            expires_at = (
+                retention_expiry(event)
+                if event
+                else int((self._clock.now() + SIGNUP_RETENTION).timestamp())
+            )
+            signup = self._signups.confirm(signup.event_id, signup.signup_id, expires_at) or signup
+        return signup, event
 
 
 class CountSignups:
@@ -435,6 +485,52 @@ class Unsubscribe:
             raise SignupNotFound(token)
         self._signups.delete(signup.event_id, signup.signup_id)
         return signup, self._repository.get(signup.event_id)
+
+
+class LeaveSignup:
+    """The signed-in user takes themselves off a clean-up they were going to. Only while it's
+    still upcoming: leaving one that's over or cancelled changes nothing."""
+
+    def __init__(self, repository: EventRepository, signups: SignupRepository) -> None:
+        self._repository = repository
+        self._signups = signups
+
+    def execute(self, event_id: str, principal: Principal) -> None:
+        event = self._repository.get(event_id)
+        if event is None:
+            raise EventNotFound(event_id)
+        if event.status is not EventStatus.UPCOMING:
+            raise EventNotUpcoming("This clean-up is no longer upcoming")
+        signup = self._signups.find(event_id, principal.email.lower())
+        if signup is None or not signup.confirmed:
+            raise SignupNotFound(event_id)
+        if not self._signups.delete(event_id, signup.signup_id):
+            raise SignupNotFound(event_id)  # someone else's request (or a double click) beat us
+
+
+class ListAttendees:
+    """Who's coming, for the organiser or a moderator: confirmed sign-ups only, in the order they
+    signed up."""
+
+    def __init__(
+        self, repository: EventRepository, signups: SignupRepository, clock: Clock
+    ) -> None:
+        self._repository = repository
+        self._signups = signups
+        self._clock = clock
+
+    def execute(self, event_id: str, principal: Principal) -> list[Signup]:
+        event = self._repository.get(event_id)
+        if event is None:
+            raise EventNotFound(event_id)
+        if not can_view_attendees(event, principal):
+            raise NotAllowed("Only the organiser or a moderator can see who's coming")
+        now = self._clock.now()
+        return [
+            s
+            for s in self._signups.list_for_event(event_id)
+            if s.confirmed and not is_expired(s, now)
+        ]
 
 
 class ListMySignups:

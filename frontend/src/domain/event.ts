@@ -15,6 +15,8 @@ export interface CleanUpEvent {
   organiser_name: string | null
   /** Whether the person asking may edit the details (the organiser, or a moderator). */
   can_edit: boolean
+  /** Whether they may see who's coming (the organiser at any status, or a moderator). */
+  can_view_attendees: boolean
 }
 
 export interface NewEvent {

@@ -1,4 +1,7 @@
 import type { ComponentChildren } from 'preact'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { Ref } from 'preact'
+import { LeaveDialog } from '../components/LeaveDialog'
 import { EventList } from '../components/EventRow'
 import { LoadError, Loading } from '../components/States'
 import type { CleanUpEvent } from '../domain/event'
@@ -10,14 +13,31 @@ import { useLocalNow } from '../hooks/useNow'
 import { useRequireSignIn } from '../hooks/useRequireSignIn'
 import type { AuthUser } from '../domain/account'
 
-function Section({ title, events, empty }: { title: string; events: CleanUpEvent[]; empty: ComponentChildren }) {
+function Section({
+  title,
+  events,
+  empty,
+  renderAction,
+  headingRef,
+}: {
+  title: string
+  events: CleanUpEvent[]
+  empty: ComponentChildren
+  /** Offered beside each upcoming clean-up in the list. */
+  renderAction?: (event: CleanUpEvent) => ComponentChildren
+  /** Given only to a heading that gets focus from script, which is what tabIndex -1 is for. */
+  headingRef?: Ref<HTMLHeadingElement>
+}) {
   const now = useLocalNow()
   const { upcoming, finished } = splitEvents(events, now)
+  const id = `${title}-heading`.replace(/\W+/g, '-')
   return (
-    <section class="section" aria-labelledby={`${title}-heading`.replace(/\W+/g, '-')}>
-      <h2 id={`${title}-heading`.replace(/\W+/g, '-')}>{title}</h2>
+    <section class="section" aria-labelledby={id}>
+      <h2 id={id} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+        {title}
+      </h2>
       {events.length === 0 && <p class="muted">{empty}</p>}
-      {upcoming.length > 0 && <EventList events={upcoming} now={now} />}
+      {upcoming.length > 0 && <EventList events={upcoming} now={now} renderAction={renderAction} />}
       {finished.length > 0 && (
         <>
           <h3 class="group__title">Finished or cancelled</h3>
@@ -37,10 +57,35 @@ function Lists({ user }: { user: AuthUser }) {
     },
     user.user_id,
   )
+  const [leaving, setLeaving] = useState<CleanUpEvent | null>(null)
+  const [left, setLeft] = useState<string[]>([])
+  const [announcement, setAnnouncement] = useState('')
+  const goingHeading = useRef<HTMLHeadingElement>(null)
+  const [justLeft, setJustLeft] = useState(false)
+  // The Leave button has gone, so put focus on the list it was in. Done after the dialog has
+  // unmounted: the page behind a dialog is inert, and focus can't move into it.
+  useEffect(() => {
+    if (justLeft && !leaving) {
+      goingHeading.current?.focus()
+      setJustLeft(false)
+    }
+  }, [justLeft, leaving])
   if (state.status === 'loading') return <Loading label="Loading your clean-ups…" />
   if (state.status === 'error') return <LoadError error={state.error} onRetry={reload} />
+  const going = state.data.going.filter((e) => !left.includes(e.event_id))
+
+  function didLeave(event: CleanUpEvent) {
+    setLeft((ids) => [...ids, event.event_id])
+    setLeaving(null)
+    setAnnouncement(`You've left ${event.title}.`)
+    setJustLeft(true)
+  }
+
   return (
     <>
+      <p class="visually-hidden" role="status">
+        {announcement}
+      </p>
       <Section
         title="Clean-ups you're organising"
         events={state.data.organised}
@@ -52,13 +97,32 @@ function Lists({ user }: { user: AuthUser }) {
       />
       <Section
         title="Clean-ups you're going to"
-        events={state.data.going}
+        events={going}
+        headingRef={goingHeading}
+        renderAction={(event) => (
+          <button
+            type="button"
+            class="button button--secondary button--small"
+            aria-label={`Leave ${event.title}`}
+            onClick={() => setLeaving(event)}
+          >
+            Leave
+          </button>
+        )}
         empty={
           <>
             You haven't signed up to any yet. <a href="/events">Find a clean-up</a>.
           </>
         }
       />
+      {leaving && (
+        <LeaveDialog
+          eventId={leaving.event_id}
+          eventTitle={leaving.title}
+          onLeft={() => didLeave(leaving)}
+          onCancel={() => setLeaving(null)}
+        />
+      )}
     </>
   )
 }

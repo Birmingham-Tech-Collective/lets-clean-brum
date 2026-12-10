@@ -1272,6 +1272,27 @@ a:hover {
   font-size: 1.25rem;
 }
 
+/* Headings that are only focused by script (never tabbed to) don't need a ring. */
+h2[tabindex='-1']:focus {
+  outline: none;
+}
+
+.attendees__list {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.signup__leave {
+  align-self: flex-start;
+}
+
+.event-row__action {
+  margin-top: 0.5rem;
+}
+
 /* Demo outbox (mock mode, on /admin) */
 .outbox__list,
 .outbox__links {

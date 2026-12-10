@@ -1,4 +1,4 @@
-import type { EventChanges, GuestDetails, MySignup, SignUpResult, Signup, SignupNotice } from '../domain/account'
+import type { Attendee, EventChanges, GuestDetails, MySignup, SignUpResult, Signup, SignupNotice } from '../domain/account'
 import type { CleanUpEvent, EventStatus, NewEvent } from '../domain/event'
 import type { TokenSource } from '../auth/AuthClient'
 import { ApiError, type EventsApi, ValidationError } from './EventsApi'
@@ -74,6 +74,14 @@ export class HttpEventsApi implements EventsApi {
 
   unsubscribe(token: string): Promise<SignupNotice> {
     return this.request<SignupNotice>('/unsubscribe', { method: 'POST', body: JSON.stringify({ token }) })
+  }
+
+  leave(eventId: string): Promise<void> {
+    return this.request<void>(`/events/${encodeURIComponent(eventId)}/signups/me`, { method: 'DELETE' })
+  }
+
+  attendees(eventId: string): Promise<Attendee[]> {
+    return this.request<Attendee[]>(`/events/${encodeURIComponent(eventId)}/signups`)
   }
 
   myEvents(): Promise<CleanUpEvent[]> {

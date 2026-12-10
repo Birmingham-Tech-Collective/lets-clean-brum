@@ -34,6 +34,11 @@ def can_set_status(event: Event, principal: Principal | None, status: EventStatu
     )
 
 
+def can_view_attendees(event: Event, principal: Principal | None) -> bool:
+    """Who's coming is for the organiser (whatever the event's status) and moderators."""
+    return principal is not None and (principal.is_moderator or is_organiser(event, principal))
+
+
 def require_moderator(principal: Principal) -> None:
     if not principal.is_moderator:
         raise NotAllowed("Only moderators can do this")

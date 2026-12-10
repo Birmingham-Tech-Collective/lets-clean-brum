@@ -22,11 +22,13 @@ def test_create_then_read_back(client, valid_body, organiser):
         "created_at": "2027-01-04T09:00:00+00:00",
         "organiser_name": "Olivia Organiser",
         "can_edit": True,
+        "can_view_attendees": True,
     }
 
-    # Guests see the same event, but can't edit it.
-    assert client.get("/events").json() == [{**event, "can_edit": False}]
-    assert client.get("/events/event-1").json() == {**event, "can_edit": False}
+    # Guests see the same event, but can't edit it or see who's coming.
+    guest = {"can_edit": False, "can_view_attendees": False}
+    assert client.get("/events").json() == [{**event, **guest}]
+    assert client.get("/events/event-1").json() == {**event, **guest}
     assert client.get("/events/event-1", headers=organiser).json() == event
 
 

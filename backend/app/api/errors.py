@@ -3,7 +3,14 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.domain import AuthUnavailable, EventNotFound, InvalidEvent, NotAllowed, SignupNotFound
+from app.domain import (
+    AuthUnavailable,
+    EventNotFound,
+    EventNotUpcoming,
+    InvalidEvent,
+    NotAllowed,
+    SignupNotFound,
+)
 
 
 def register_error_handlers(app: FastAPI) -> None:
@@ -14,6 +21,10 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(SignupNotFound)
     async def signup_not_found(_: Request, exc: SignupNotFound) -> JSONResponse:
         return JSONResponse(status_code=404, content={"detail": "Sign-up not found"})
+
+    @app.exception_handler(EventNotUpcoming)
+    async def not_upcoming(_: Request, exc: EventNotUpcoming) -> JSONResponse:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
 
     @app.exception_handler(AuthUnavailable)
     async def auth_unavailable(_: Request, exc: AuthUnavailable) -> JSONResponse:

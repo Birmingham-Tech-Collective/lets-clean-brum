@@ -1,4 +1,5 @@
 import type {
+  Attendee,
   EventChanges,
   GuestDetails,
   MySignup,
@@ -32,6 +33,16 @@ export interface EventsApi {
   confirmSignup(token: string): Promise<SignupNotice>
   /** The link in any email. Rejects with ApiError 404 if it's invalid or already used. */
   unsubscribe(token: string): Promise<SignupNotice>
+  /**
+   * Takes the signed-in person off a clean-up. Rejects with ApiError 404 if they weren't signed
+   * up (already left), or 409 if the clean-up isn't upcoming any more.
+   */
+  leave(eventId: string): Promise<void>
+  /**
+   * Who's coming: names only, in sign-up order. The organiser or a moderator only (ApiError 403
+   * otherwise).
+   */
+  attendees(eventId: string): Promise<Attendee[]>
   /** Clean-ups the signed-in person organised, soonest first. */
   myEvents(): Promise<CleanUpEvent[]>
   /** Clean-ups the signed-in person is going to, soonest first. */

@@ -89,14 +89,22 @@ class InMemorySignupRepository:
     def list_for_email(self, email: str) -> list[Signup]:
         return [s for s in list(self._signups.values()) if s.email == email]
 
-    def confirm(self, event_id: str, signup_id: str) -> Signup | None:
+    def confirm(
+        self, event_id: str, signup_id: str, expires_at: int | None = None
+    ) -> Signup | None:
         with self._lock:
             signup = self._signups.get((event_id, signup_id))
             if signup is None:
                 return None
-            confirmed = replace(signup, confirmed=True, expires_at=None)
+            confirmed = replace(signup, confirmed=True, expires_at=expires_at)
             self._signups[(event_id, signup_id)] = confirmed
             return confirmed
+
+    def set_expiry(self, event_id: str, signup_id: str, expires_at: int) -> None:
+        with self._lock:
+            signup = self._signups.get((event_id, signup_id))
+            if signup is not None:
+                self._signups[(event_id, signup_id)] = replace(signup, expires_at=expires_at)
 
     def mark_confirmation_sent(self, event_id: str, signup_id: str, at: str) -> None:
         with self._lock:

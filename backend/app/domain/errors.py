@@ -40,3 +40,7 @@ class AuthUnavailable(DomainError):
 
 class SignupNotFound(DomainError):
     pass
+
+
+class EventNotUpcoming(DomainError):
+    """The action only makes sense for an upcoming clean-up. The API answers 409."""

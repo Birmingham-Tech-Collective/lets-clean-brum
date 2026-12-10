@@ -53,15 +53,17 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 4. The answer to a guest never depends on whether that email had already signed up (so nobody can discover who is going). Signing up again with the same email never makes a second sign-up; while unconfirmed it re-sends the confirmation at most once every 10 minutes, and unconfirmed sign-ups expire after 7 days.
 5. Every email has an unsubscribe link, which cancels that sign-up without needing an account
 6. `/my` lists the clean-ups you've organised and signed up to
+7. **Leaving:** a signed-in person can take themselves off an upcoming clean-up, from a "Leave" button on `/my` or in the "You're signed up" panel on the event page. A dialog asks "Leave this clean-up?" ("Keep my place" / "Yes, leave"); afterwards the clean-up disappears from `/my` (announced to screen readers) and the count drops. Guests leave with the unsubscribe link in any email. Leaving is only possible while the clean-up is upcoming.
+8. **Who's coming:** the organiser of a clean-up, and moderators, see a "Who's coming (N)" section on its page: the names of everyone confirmed, in the order they signed up, with guests marked "(guest)", or "No one has signed up yet". It shows names only, never email addresses, and nobody else sees it.
 
 ### Roles and permissions
 
 | Who | Can do |
 |---|---|
 | **Guest** (not signed in) | Browse events, see attendee counts, sign up with a name and email, unsubscribe from an email link |
-| **Signed-in user** | Everything a guest can, plus post clean-ups, sign up in one click, and see their own sign-ups |
-| **Organiser** (the account that posted an event) | Edit that event's details and cancel it, while it is still upcoming (not mark it completed or reopen it) |
-| **Moderator** (member of the `moderators` group in Cognito) | Edit any event's details, set any status, delete any event, and use `/admin` |
+| **Signed-in user** | Everything a guest can, plus post clean-ups, sign up in one click, see their own sign-ups, and leave a clean-up |
+| **Organiser** (the account that posted an event) | Edit that event's details and cancel it, while it is still upcoming (not mark it completed or reopen it), and see the names of who's coming |
+| **Moderator** (member of the `moderators` group in Cognito) | Edit any event's details, set any status, delete any event, see who's coming to any event, and use `/admin` |
 
 Events created before accounts existed have no organiser, so only moderators can edit them.
 
@@ -107,7 +109,7 @@ DynamoDB is NoSQL, so there's no schema to enforce — but the app should always
 | `unsubscribe_token` | String | random and secret; the key to the unsubscribe link in each email. Never returned by the API |
 | `reminded_on` | String (date) | the day the "happening today" email was claimed, so it isn't sent twice |
 | `confirmed` | Boolean | guests start `false` and become `true` when they click the link in the confirmation email; signed-in users are `true` straight away |
-| `expires_at` | Number (Unix time) | set on unconfirmed sign-ups, 7 days ahead, and removed on confirmation. It is the table's **TTL** attribute, so DynamoDB deletes lapsed ones (lazily, so the API also ignores them) |
+| `expires_at` | Number (Unix time) | when the sign-up is dropped. Unconfirmed sign-ups get 7 days; on confirmation (and for signed-in users, straight away) it becomes **30 days after the clean-up starts**, and it follows the event if an organiser changes its date. It is the table's **TTL** attribute, so DynamoDB deletes lapsed ones (lazily, so the API also ignores them). Sign-ups made before this rule have no expiry and stay until the event is deleted |
 | `confirmation_sent_at` | String (ISO 8601) | when the confirmation email last went out, to limit re-sends |
 
 Two global secondary indexes (GSIs), both on-demand: `by_email` (partition key `email`) finds one person's sign-ups and spots duplicates, and `by_token` (partition key `unsubscribe_token`) looks up an unsubscribe link. Both are good small lessons in modelling for the questions you ask, not just the data you store.
@@ -120,19 +122,21 @@ All bodies are JSON. Send `Authorization: Bearer <Cognito ID token>` where an ac
 
 | Method and path | Who | What |
 |---|---|---|
-| `GET /events`, `GET /events/{id}` | anyone | Read. Each event has `organiser_name` and `can_edit` (whether *you* may edit it) |
+| `GET /events`, `GET /events/{id}` | anyone | Read. Each event has `organiser_name`, `can_edit` (whether *you* may edit it) and `can_view_attendees` (whether you may see who's coming: the organiser at any status, or a moderator) |
 | `POST /events` | signed in | Post a clean-up; you become the organiser |
 | `PATCH /events/{id}` | organiser or moderator | Send **either** `{status}` **or** any of `title`, `description`, `location`, `date_time` (not both). Organisers can only set status to `cancelled` |
 | `DELETE /events/{id}` | moderator | Delete |
 | `POST /events/{id}/signups` | anyone | Sign up. Guests send `{name, email}` and always get `{"status": "check_your_email"}`; signed-in users can send nothing and get their own sign-up back |
 | `POST /signups/confirm` | anyone with the token | `{token}` from the confirmation email confirms a guest sign-up |
 | `GET /events/{id}/signups/count` | anyone | `{count}` of confirmed sign-ups |
+| `GET /events/{id}/signups` | organiser or moderator | Who's coming: `[{name, signed_up_at, guest}]` for confirmed sign-ups, in sign-up order. Names only, never emails. `403` for anyone else |
+| `DELETE /events/{id}/signups/me` | signed in | Leave: removes your own sign-up. `204`; `404` if you weren't signed up; `409` if the clean-up isn't upcoming |
 | `POST /unsubscribe` | anyone with the token | `{token}` cancels that sign-up |
 | `GET /me` | signed in | Who you are, and whether you're a moderator |
 | `GET /me/events` | signed in | The clean-ups you organised, soonest first |
-| `GET /me/signups` | signed in | The clean-ups you've confirmed you're going to |
+| `GET /me/signups` | signed in | The clean-ups you've confirmed you're going to (each has `event_id` and its `event`, including `status`, so the UI knows whether you can still leave) |
 
-Errors keep one shape: `404 {"detail": "Event not found"}`, `422` with a list of field errors, `401` (with `WWW-Authenticate: Bearer`) and `403`.
+Errors keep one shape: `404 {"detail": "Event not found"}`, `422` with a list of field errors, `401` (with `WWW-Authenticate: Bearer`), `403` and `409` (the action doesn't fit the event's state, e.g. leaving a clean-up that has finished).
 
 ### Accounts
 

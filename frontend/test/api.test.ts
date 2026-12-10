@@ -137,7 +137,7 @@ describe('InMemoryEventsApi persistence', () => {
       const storage = store()
       storage.setItem('lets-clean-brum:mock-events', bad)
       const seed = { ...input, event_id: 's1', status: 'upcoming' as const, created_at: '2027-01-01T00:00:00+00:00' }
-      expect(await new InMemoryEventsApi([seed], { storage }).list()).toEqual([{ ...seed, organiser_name: null, can_edit: false }])
+      expect(await new InMemoryEventsApi([seed], { storage }).list()).toEqual([{ ...seed, organiser_name: null, can_edit: false, can_view_attendees: false }])
     },
   )
 
