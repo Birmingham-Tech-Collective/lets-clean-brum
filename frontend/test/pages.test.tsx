@@ -37,6 +37,19 @@ describe('events list', () => {
     expect(screen.queryByText('Cannon Hill Park monthly litter pick')).toBeNull()
   })
 
+  it('offers Clear search and Organise one when a search matches nothing', async () => {
+    renderAt('/events')
+    const search = await screen.findByLabelText('Search by name or place')
+    await userEvent.type(search, 'zzzz')
+    expect(screen.getByText(/No upcoming clean-ups match your search/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Organise one' })).toHaveAttribute('href', '/organise')
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(search).toHaveValue('')
+    expect(search).toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull()
+    expect(screen.getByText('Digbeth canal towpath clean-up')).toBeInTheDocument()
+  })
+
   it('has a friendly empty state', async () => {
     renderAt('/events', makeApi([]))
     expect(await screen.findByRole('heading', { name: 'No clean-ups scheduled yet' })).toBeInTheDocument()

@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { EventList } from '../components/EventRow'
 import { Empty, LoadError, Loading } from '../components/States'
@@ -12,6 +12,7 @@ export function EventsPage() {
   const now = useLocalNow()
   const [state, reload] = useLoad(() => api.list())
   const [query, setQuery] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
   useDocumentTitle('Clean-ups')
 
   return (
@@ -41,6 +42,7 @@ export function EventsPage() {
                 </label>
                 <input
                   id="search"
+                  ref={searchRef}
                   class="input"
                   type="search"
                   value={query}
@@ -57,6 +59,18 @@ export function EventsPage() {
                 {groups.length === 0 && (
                   <p class="muted">
                     {query ? 'No upcoming clean-ups match your search.' : 'Nothing coming up right now.'}{' '}
+                    {query && (
+                      <button
+                        type="button"
+                        class="button button--secondary button--small"
+                        onClick={() => {
+                          setQuery('')
+                          searchRef.current?.focus()
+                        }}
+                      >
+                        Clear search
+                      </button>
+                    )}{' '}
                     <a href="/organise">Organise one</a>
                   </p>
                 )}
