@@ -29,3 +29,5 @@ class Event:
     """The account that posted the event. None for events created before accounts existed:
     only moderators can edit those."""
     organiser_name: str | None = None
+    report_id: str | None = None
+    """The littered-area report this clean-up was organised for, if any."""

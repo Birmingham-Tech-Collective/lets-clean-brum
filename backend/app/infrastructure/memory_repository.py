@@ -3,7 +3,7 @@
 from dataclasses import replace
 from threading import Lock
 
-from app.domain import Event, EventStatus, Signup, signup_id_for
+from app.domain import Event, EventStatus, Photo, Report, ReportStatus, Signup, signup_id_for
 
 
 class InMemoryEventRepository:
@@ -62,6 +62,12 @@ class InMemoryEventRepository:
             updated = replace(event, organiser_id=None, organiser_name=None)
             self._events[event_id] = updated
             return updated
+
+    def clear_report(self, event_id: str) -> None:
+        with self._lock:
+            event = self._events.get(event_id)
+            if event is not None:
+                self._events[event_id] = replace(event, report_id=None)
 
 
 class InMemorySignupRepository:
@@ -146,3 +152,105 @@ class InMemorySignupRepository:
     def delete(self, event_id: str, signup_id: str) -> bool:
         with self._lock:
             return self._signups.pop((event_id, signup_id), None) is not None
+
+
+class InMemoryReportRepository:
+    def __init__(self, reports: list[Report] | None = None) -> None:
+        self._reports: dict[str, Report] = {r.report_id: r for r in reports or []}
+        self._lock = Lock()
+
+    def _change(self, report_id: str, **changes) -> Report | None:
+        with self._lock:
+            report = self._reports.get(report_id)
+            if report is None:
+                return None
+            updated = replace(report, **changes)
+            self._reports[report_id] = updated
+            return updated
+
+    def add(self, report: Report) -> None:
+        with self._lock:
+            self._reports[report.report_id] = report
+
+    def get(self, report_id: str) -> Report | None:
+        return self._reports.get(report_id)
+
+    def list_all(self) -> list[Report]:
+        return list(self._reports.values())
+
+    def list_for_reporter(self, reporter_id: str) -> list[Report]:
+        mine = [r for r in list(self._reports.values()) if r.reporter_id == reporter_id]
+        return sorted(mine, key=lambda r: r.created_at, reverse=True)
+
+    def update_details(
+        self, report_id: str, title: str, description: str, location: str
+    ) -> Report | None:
+        return self._change(report_id, title=title, description=description, location=location)
+
+    def update_moderation(
+        self,
+        before: Report,
+        hidden: bool | None = None,
+        status: ReportStatus | None = None,
+    ) -> Report | None:
+        with self._lock:
+            report = self._reports.get(before.report_id)
+            if (report is None) or (
+                (report.hidden, report.status, report.event_id)
+                != (before.hidden, before.status, before.event_id)
+            ):
+                return None
+            changes: dict = {}
+            if hidden is not None:
+                changes["hidden"] = hidden
+            if status is not None:
+                changes["status"] = status
+                if status is ReportStatus.OPEN:
+                    changes["event_id"] = None
+            updated = replace(report, **changes)
+            self._reports[before.report_id] = updated
+            return updated
+
+    def set_photos(self, report_id: str, photos: tuple[Photo, ...]) -> Report | None:
+        return self._change(report_id, photos=photos)
+
+    def delete(self, report_id: str) -> bool:
+        with self._lock:
+            return self._reports.pop(report_id, None) is not None
+
+    def claim_for_event(self, report_id: str, event_id: str) -> bool:
+        with self._lock:
+            report = self._reports.get(report_id)
+            if report is None or report.hidden or report.status is not ReportStatus.OPEN:
+                return False
+            self._reports[report_id] = replace(
+                report, status=ReportStatus.PLANNED, event_id=event_id
+            )
+            return True
+
+    def update_link(self, report_id: str, event_id: str, status: ReportStatus) -> Report | None:
+        with self._lock:
+            report = self._reports.get(report_id)
+            if report is None or report.event_id != event_id:
+                return None
+            linked = None if status is ReportStatus.OPEN else event_id
+            updated = replace(report, status=status, event_id=linked)
+            self._reports[report_id] = updated
+            return updated
+
+    def anonymise_reporter(self, report_id: str) -> Report | None:
+        return self._change(report_id, reporter_id=None, reporter_name=None)
+
+
+class InMemoryDailyQuota:
+    def __init__(self) -> None:
+        self._used: dict[tuple[str, str], int] = {}
+        self._lock = Lock()
+
+    def try_consume(self, user_id: str, day: str, limit: int) -> bool:
+        with self._lock:
+            used = self._used.get((user_id, day), 0)
+            if used >= limit:
+                return False
+            self._used[(user_id, day)] = used + 1
+            return True

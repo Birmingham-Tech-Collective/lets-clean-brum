@@ -4,11 +4,12 @@ FastAPI backend, laid out in clean-architecture layers. Dependencies only point 
 
 ```
 app/
-  domain/          Event, Signup and Principal entities, domain errors. No framework imports.
-  application/     Ports (repositories, TokenVerifier, Notifier, Clock, IdGenerator), use cases,
-                   permission rules and the email composer.
-  infrastructure/  Adapters: DynamoDB and in-memory repositories (the mock), Cognito and dev token
-                   verifiers, SES/SMTP/log/in-memory notifiers, clock, ids.
+  domain/          Event, Signup, Report and Principal entities, domain errors. No framework imports.
+  application/     Ports (repositories, PhotoStorage, ImageProcessor, TokenVerifier, Notifier, Clock,
+                   IdGenerator), use cases, permission rules and the email composer.
+  infrastructure/  Adapters: DynamoDB and in-memory repositories (the mock), S3/local/in-memory photo
+                   storage, the Pillow image cleaner, Cognito and dev token verifiers,
+                   SES/SMTP/log/in-memory notifiers, clock, ids.
   api/             FastAPI routers, pydantic schemas, dependency wiring, error mapping.
   config.py        Settings read from environment variables.
   main.py          create_app() factory and the module-level `app`.
@@ -26,6 +27,11 @@ app/
 | `SEED_SAMPLE_DATA` | `false` | Load sample clean-ups into the in-memory repository |
 | `CORS_ALLOW_ORIGINS` | `http://localhost:5173` | Comma-separated list of allowed origins |
 | `SIGNUPS_TABLE_NAME` | `Signups` | DynamoDB table for sign-ups |
+| `REPORTS_TABLE_NAME` | `Reports` | DynamoDB table for littered-area reports (also holds the daily photo-upload counters) |
+| `PHOTO_STORAGE` | `memory` | Where report photos go: `s3` (AWS), `local` (files under `PHOTOS_DIR`) or `memory` (lost on restart) |
+| `PHOTOS_BUCKET` | unset | The S3 bucket, required with `PHOTO_STORAGE=s3` |
+| `PHOTOS_DIR` | `.local/photos` | The folder for `PHOTO_STORAGE=local` |
+| `PHOTO_BASE_URL` | `/` | A photo's address is this plus its key (`photos/<report_id>/<photo_id>.jpg`). In AWS: the CloudFront address; locally the API serves `GET /photos/...` itself (`/api/` behind the Vite proxy) |
 | `AUTH_MODE` | `cognito` | `cognito` checks real ID tokens; `dev` accepts fake ones (local only) |
 | `COGNITO_USER_POOL_ID` | unset | The user pool whose tokens are accepted. With this or the client id unset, nobody can sign in (browsing still works) |
 | `COGNITO_APP_CLIENT_ID` | unset | The app client id: tokens must be issued for it |
@@ -41,6 +47,14 @@ app/
 - **Guest sign-ups** are double opt-in: `POST /events/{id}/signups` always answers `{"status": "check_your_email"}` for a guest and emails a `/confirm?token=` link; only confirmed sign-ups are counted and emailed. Unconfirmed ones carry an `expires_at` (7 days), which is the Signups table's DynamoDB TTL attribute.
 - **Emails** are composed in `app/application/notifications.py` and sent through the `Notifier` port.
 - **Reminders:** `lambda_handler.reminders_handler` runs `SendTodayReminders`. It is a second Lambda function with the same code, started each morning at 07:00 (Europe/London) by a schedule.
+
+## Reports and photos
+
+- **Uploading** is a separate step: `POST /photos` (multipart `file`, signed in) checks the picture by looking at its contents (JPEG, PNG or WebP only, whatever it's called), refuses anything over 16 megapixels (judged from the header, for every format) before decoding it, and re-encodes it with Pillow as a JPEG at most 1600 pixels across. Nothing from the original survives: no EXIF (so no GPS position), XMP, comments or colour profile (tests build a JPEG with GPS data and check it is gone). The result is **staged** at `staged/<photo_id>.jpg`, owned by the uploader and private.
+- **Posting a report** (`POST /reports` with up to 4 `photo_ids`) checks the caller owns each staged photo, then moves it to `photos/<report_id>/<photo_id>.jpg`. That key is the only public address, and it's what the CDN's `photos/*` behaviour serves.
+- **Limits:** 4 MB per upload (Lambda's request limit is 6 MB and a binary body arrives base64-encoded, a third bigger), 20 uploads and 10 reports per account per UTC day (atomic counter items in the Reports table; deleting a report doesn't free a slot). Oversize requests are refused by `BodyLimitMiddleware` from `Content-Length`, or as the bytes arrive when there isn't one. Photos are cached for an hour.
+- **Linking:** `POST /events` can take a `report_id`; the report becomes `planned`, `cleaned` when a moderator completes the event, and `open` again if the event is cancelled or deleted (see `ReportLinks`).
+- Packaging: Pillow ships compiled code, so `scripts/package_lambda.sh` installs `aarch64-manylinux_2_28` wheels (Amazon Linux 2023); the wheels are why the zip is a few tens of MB bigger than before.
 
 ## Running and testing
 

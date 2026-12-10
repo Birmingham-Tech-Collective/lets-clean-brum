@@ -180,3 +180,44 @@ def test_reminders_handler_emails_todays_signups(monkeypatch):
     # EventBridge may retry: the second run sends nothing.
     assert lambda_handler.reminders_handler({}, FakeLambdaContext()) == {"sent": 0}
     assert len(notifier.sent) == 1
+
+
+def multipart_event(path: str, filename: str, content: bytes, headers: dict) -> dict:
+    """API Gateway base64-encodes a binary body, multipart uploads included."""
+    boundary = "----lcbtestboundary"
+    body = (
+        (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            "Content-Type: image/jpeg\r\n\r\n"
+        ).encode()
+        + content
+        + f"\r\n--{boundary}--\r\n".encode()
+    )
+    event = http_api_event("POST", path, headers=headers)
+    event["headers"]["content-type"] = f"multipart/form-data; boundary={boundary}"
+    event["body"] = base64.b64encode(body).decode()
+    event["isBase64Encoded"] = True
+    return event
+
+
+def test_a_photo_upload_arrives_base64_encoded_through_api_gateway(handler):
+    from tests.pictures import jpeg_with_gps
+
+    response = handler(
+        multipart_event("/photos", "p.jpg", jpeg_with_gps(), auth(ORGANISER)), FakeLambdaContext()
+    )
+
+    assert response["statusCode"] == 200
+    assert body_of(response) == {"photo_id": "event-1"}
+
+
+def test_a_too_big_upload_through_api_gateway_is_a_413(handler):
+    from app.application.report_use_cases import MAX_PHOTO_BYTES
+
+    big = b"x" * (MAX_PHOTO_BYTES + 1)
+    response = handler(
+        multipart_event("/photos", "p.jpg", big, auth(ORGANISER)), FakeLambdaContext()
+    )
+
+    assert response["statusCode"] == 413

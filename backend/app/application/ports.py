@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from app.domain import Event, EventStatus, Principal, Signup
+from app.domain import Event, EventStatus, Photo, Principal, Report, ReportStatus, Signup
 
 
 class EventRepository(Protocol):
@@ -36,6 +36,107 @@ class EventRepository(Protocol):
     def anonymise_organiser(self, event_id: str) -> Event | None:
         """Forget who organised the event (id and name). Returns the updated event, or None if it
         doesn't exist."""
+        ...
+
+    def clear_report(self, event_id: str) -> None:
+        """Forget which report the event was organised for (the report has been deleted)."""
+        ...
+
+
+class ReportRepository(Protocol):
+    def add(self, report: Report) -> None: ...
+
+    def get(self, report_id: str) -> Report | None: ...
+
+    def list_all(self) -> list[Report]:
+        """Every report, hidden ones included, in no particular order."""
+        ...
+
+    def list_for_reporter(self, reporter_id: str) -> list[Report]:
+        """Every report this account posted, newest first."""
+        ...
+
+    def update_details(
+        self, report_id: str, title: str, description: str, location: str
+    ) -> Report | None:
+        """Change only the three editable details. None if the report doesn't exist."""
+        ...
+
+    def update_moderation(
+        self,
+        before: Report,
+        hidden: bool | None = None,
+        status: ReportStatus | None = None,
+    ) -> Report | None:
+        """Change only what is given (`None` leaves it alone), and only if the report still has
+        the `hidden`, `status` and `event_id` it had in `before`. Setting the status to open also
+        unlinks the clean-up. Returns None if the report is gone or has changed meanwhile, so a
+        slow moderator can't overwrite someone's claim."""
+        ...
+
+    def set_photos(self, report_id: str, photos: tuple[Photo, ...]) -> Report | None: ...
+
+    def delete(self, report_id: str) -> bool:
+        """Remove the report. Returns False if it didn't exist."""
+        ...
+
+    def claim_for_event(self, report_id: str, event_id: str) -> bool:
+        """Atomically link a clean-up to the report, but only while it is open and not hidden.
+        The report becomes `planned`. Returns False if it wasn't, so two organisers can't both
+        take the same report."""
+        ...
+
+    def update_link(self, report_id: str, event_id: str, status: ReportStatus) -> Report | None:
+        """Change the status of a report that is linked to this event (and only then; otherwise
+        nothing changes and None comes back). `open` also unlinks the event."""
+        ...
+
+    def anonymise_reporter(self, report_id: str) -> Report | None:
+        """Forget who posted the report (id and name). None if it doesn't exist."""
+        ...
+
+
+class DailyQuota(Protocol):
+    """Counts things people do (uploads, reports) per person per day."""
+
+    def try_consume(self, user_id: str, day: str, limit: int) -> bool:
+        """Count one use for this account under `day` (a name plus a UTC date, such as
+        `photos#2027-01-04`). Returns False, and counts nothing, if they've already used `limit`.
+        Atomic, so simultaneous requests can't all slip under the limit. Deleting what was made
+        doesn't give a use back."""
+        ...
+
+
+class ImageProcessor(Protocol):
+    def process(self, data: bytes) -> bytes:
+        """Check that `data` is a JPEG, PNG or WebP picture of a sensible size and return a clean
+        JPEG: re-encoded, at most 1600 pixels either way, with no metadata (no GPS, camera or
+        date details). Raises InvalidEvent (field `file`) if it isn't an acceptable picture."""
+        ...
+
+
+class PhotoStorage(Protocol):
+    """Where pictures live. A new upload is "staged" under its owner's id; attaching it to a
+    report moves it to its permanent key, which is the only place it is ever public."""
+
+    def stage(self, photo_id: str, data: bytes, owner_id: str) -> None: ...
+
+    def staged_owner(self, photo_id: str) -> str | None:
+        """Who uploaded the staged photo, or None if there is no such staged photo."""
+        ...
+
+    def publish(self, photo_id: str, key: str) -> bool:
+        """Move the staged photo to `key`. Returns False if it was no longer staged (already used,
+        or cleared away), so a photo can't end up on two reports."""
+        ...
+
+    def delete(self, key: str) -> None:
+        """Remove a stored picture. Succeeds if it's already gone."""
+        ...
+
+    def read(self, key: str) -> bytes | None:
+        """The bytes of a stored picture, or None. Only the local and in-memory storage serve
+        pictures through the API; in AWS they come straight from the CDN."""
         ...
 
 

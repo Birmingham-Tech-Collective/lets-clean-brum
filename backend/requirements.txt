@@ -30,6 +30,8 @@ mangum==0.22.0
     # via lets-clean-brum-api
 opentelemetry-api==1.46.1
     # via fastapi
+pillow==13.0.0
+    # via lets-clean-brum-api
 pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
     # via cffi
 pydantic==2.14.4
@@ -46,6 +48,8 @@ python-dateutil==2.9.0.post0
     # via botocore
 python-dotenv==1.2.4
     # via pydantic-settings
+python-multipart==0.0.34
+    # via lets-clean-brum-api
 s3transfer==0.19.3
     # via boto3
 six==1.17.0

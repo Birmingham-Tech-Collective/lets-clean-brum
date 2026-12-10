@@ -4,8 +4,15 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.application.permissions import can_edit_details, can_view_attendees
-from app.domain import Event, EventStatus, Principal, Signup
+from app.application.permissions import (
+    can_delete_report,
+    can_edit_details,
+    can_edit_report,
+    can_moderate_report,
+    can_view_attendees,
+)
+from app.application.report_use_cases import ReportView
+from app.domain import Event, EventStatus, Principal, ReportStatus, Signup
 
 
 class EventCreate(BaseModel):
@@ -13,6 +20,8 @@ class EventCreate(BaseModel):
     description: str
     location: str
     date_time: str
+    report_id: str | None = Field(default=None, max_length=100)
+    """Organise this clean-up for a littered-area report (it must be open and not hidden)."""
 
 
 class EventUpdate(BaseModel):
@@ -46,6 +55,8 @@ class EventOut(BaseModel):
     status: EventStatus
     created_at: str
     organiser_name: str | None
+    report_id: str | None
+    """The littered-area report this clean-up was organised for, if any."""
     can_edit: bool
     """Whether the caller may edit this event's details."""
     can_view_attendees: bool
@@ -62,6 +73,7 @@ class EventOut(BaseModel):
             status=event.status,
             created_at=event.created_at,
             organiser_name=event.organiser_name,
+            report_id=event.report_id,
             can_edit=can_edit_details(event, principal),
             can_view_attendees=can_view_attendees(event, principal),
         )
@@ -135,3 +147,98 @@ class TokenRequest(BaseModel):
 class UnsubscribeOut(BaseModel):
     event_id: str
     event_title: str | None
+
+
+class PhotoUploaded(BaseModel):
+    photo_id: str
+    """Send this in `photo_ids` when posting a report. Until then the picture is private."""
+
+
+class ReportCreate(BaseModel):
+    title: str
+    description: str
+    location: str
+    photo_ids: list[str] = Field(default_factory=list, max_length=20)
+
+
+class ReportUpdate(BaseModel):
+    """Details (the reporter, while it's open, or a moderator) and/or `hidden` and `status`
+    (moderators). Anything else is a 422."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = None
+    description: str | None = None
+    location: str | None = None
+    hidden: bool | None = None
+    status: ReportStatus | None = None
+
+    @model_validator(mode="after")
+    def something_to_change(self) -> "ReportUpdate":
+        if all(v is None for v in self.model_dump().values()):
+            raise ValueError("Send at least one thing to change")
+        return self
+
+
+class PhotoOut(BaseModel):
+    photo_id: str
+    url: str
+
+
+class LinkedEventOut(BaseModel):
+    event_id: str
+    title: str
+    date_time: str
+    status: EventStatus
+
+
+class ReportOut(BaseModel):
+    report_id: str
+    title: str
+    description: str
+    location: str
+    status: ReportStatus
+    hidden: bool
+    created_at: str
+    reporter_name: str | None
+    """None once the person has deleted their account: show "a former member"."""
+    photos: list[PhotoOut]
+    event_id: str | None
+    event: LinkedEventOut | None
+    """The clean-up organised for this report, while there is one."""
+    can_edit: bool
+    can_delete: bool
+    """Whether the caller may delete the report or any of its photos."""
+    can_moderate: bool
+    """Whether the caller may hide it or set its status."""
+
+    @classmethod
+    def from_view(
+        cls, view: ReportView, principal: Principal | None, photo_base_url: str
+    ) -> "ReportOut":
+        report, event = view.report, view.event
+        return cls(
+            report_id=report.report_id,
+            title=report.title,
+            description=report.description,
+            location=report.location,
+            status=report.status,
+            hidden=report.hidden,
+            created_at=report.created_at,
+            reporter_name=report.reporter_name,
+            photos=[
+                PhotoOut(photo_id=p.photo_id, url=photo_base_url + p.key) for p in report.photos
+            ],
+            event_id=report.event_id,
+            event=LinkedEventOut(
+                event_id=event.event_id,
+                title=event.title,
+                date_time=event.date_time,
+                status=event.status,
+            )
+            if event
+            else None,
+            can_edit=can_edit_report(report, principal),
+            can_delete=can_delete_report(report, principal),
+            can_moderate=can_moderate_report(principal),
+        )

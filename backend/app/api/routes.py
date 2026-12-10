@@ -2,9 +2,9 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Response, status
+from fastapi import APIRouter, Depends, File, Path, Query, Response, UploadFile, status
 
-from app.api.auth import ModeratorPrincipal, OptionalPrincipal, RequiredPrincipal
+from app.api.auth import ModeratorPrincipal, OptionalPrincipal, RequiredPrincipal, require_principal
 from app.api.container import Container, get_container
 from app.api.schemas import (
     AttendeeOut,
@@ -13,6 +13,10 @@ from app.api.schemas import (
     EventUpdate,
     MeOut,
     MySignupOut,
+    PhotoUploaded,
+    ReportCreate,
+    ReportOut,
+    ReportUpdate,
     SignupCount,
     SignupCreate,
     SignupOut,
@@ -20,12 +24,19 @@ from app.api.schemas import (
     TokenRequest,
     UnsubscribeOut,
 )
+from app.application.report_use_cases import (
+    MAX_PHOTO_BYTES,
+    NewReport,
+    ReportChanges,
+)
 from app.application.use_cases import EventChanges, NewEvent, NewSignup
 
 router = APIRouter()
 ContainerDep = Annotated[Container, Depends(get_container)]
 # UUIDs are 36 characters; the cap keeps oversized keys away from DynamoDB (2048-byte limit).
 EventId = Annotated[str, Path(max_length=100)]
+ReportId = Annotated[str, Path(max_length=100)]
+PhotoId = Annotated[str, Path(max_length=100)]
 
 
 @router.get("/", include_in_schema=False)
@@ -174,3 +185,106 @@ def my_signups(container: ContainerDep, principal: RequiredPrincipal) -> list[My
         )
         for signup, event in container.list_my_signups.execute(principal)
     ]
+
+
+@router.post("/photos", response_model=PhotoUploaded, tags=["reports"])
+def upload_photo(
+    file: Annotated[UploadFile, File(description="A JPEG, PNG or WebP picture, at most 4 MB")],
+    container: ContainerDep,
+    principal: RequiredPrincipal,
+) -> PhotoUploaded:
+    """Upload one picture for a report. It is checked by looking at its contents (not its name),
+    re-encoded as a JPEG at most 1600 pixels across and stripped of all metadata, including where
+    it was taken. It stays private until a report is created with its `photo_id`. Limits: 4 MB
+    (`413`), 20 uploads a day (`429`)."""
+    data = file.file.read(MAX_PHOTO_BYTES + 1)
+    return PhotoUploaded(photo_id=container.upload_photo.execute(data, principal))
+
+
+@router.get("/photos/{path:path}", include_in_schema=False)
+def get_photo(path: str, container: ContainerDep) -> Response:
+    """Serves report pictures when they are stored locally or in memory. In AWS the pictures come
+    straight from the CDN and this answers 404."""
+    data = container.get_photo.execute(f"photos/{path}") if container.get_photo else None
+    if data is None:
+        return Response(status_code=status.HTTP_404_NOT_FOUND)
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@router.post("/reports", response_model=ReportOut, tags=["reports"])
+def create_report(
+    body: ReportCreate, container: ContainerDep, principal: RequiredPrincipal
+) -> ReportOut:
+    """Report a littered area. Needs an account. `photo_ids` (up to 4) come from `POST /photos`
+    and must be your own uploads; they become public with the report. 10 reports a day (`429`)."""
+    report = container.create_report.execute(
+        NewReport(body.title, body.description, body.location, tuple(body.photo_ids)), principal
+    )
+    view = container.get_report.execute(report.report_id, principal)
+    return ReportOut.from_view(view, principal, container.photo_base_url)
+
+
+@router.get("/reports", response_model=list[ReportOut], tags=["reports"])
+def list_reports(
+    container: ContainerDep,
+    principal: OptionalPrincipal,
+    include_hidden: Annotated[bool, Query()] = False,
+) -> list[ReportOut]:
+    """Everyone's reports, newest first. `include_hidden=true` is for moderators only: `401` if
+    you're not signed in, `403` if you're not a moderator."""
+    if include_hidden:
+        principal = require_principal(principal)
+    views = container.list_reports.execute(principal, include_hidden)
+    return [ReportOut.from_view(v, principal, container.photo_base_url) for v in views]
+
+
+@router.get("/reports/{report_id}", response_model=ReportOut, tags=["reports"])
+def get_report(
+    report_id: ReportId, container: ContainerDep, principal: OptionalPrincipal
+) -> ReportOut:
+    """A hidden report is a 404 unless you're a moderator or the person who posted it."""
+    view = container.get_report.execute(report_id, principal)
+    return ReportOut.from_view(view, principal, container.photo_base_url)
+
+
+@router.patch("/reports/{report_id}", response_model=ReportOut, tags=["reports"])
+def update_report(
+    report_id: ReportId, body: ReportUpdate, container: ContainerDep, principal: RequiredPrincipal
+) -> ReportOut:
+    """Change `title`, `description` or `location` (the reporter while it's open, or a moderator),
+    and/or `hidden` or `status` (moderators only)."""
+    view = container.update_report.execute(report_id, ReportChanges(**body.model_dump()), principal)
+    return ReportOut.from_view(view, principal, container.photo_base_url)
+
+
+@router.delete("/reports/{report_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["reports"])
+def delete_report(
+    report_id: ReportId, container: ContainerDep, principal: RequiredPrincipal
+) -> Response:
+    """Delete a report and its pictures: the reporter or a moderator."""
+    container.delete_report.execute(report_id, principal)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/reports/{report_id}/photos/{photo_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["reports"],
+)
+def delete_report_photo(
+    report_id: ReportId, photo_id: PhotoId, container: ContainerDep, principal: RequiredPrincipal
+) -> Response:
+    """Remove one picture from a report: the reporter or a moderator."""
+    container.delete_photo.execute(report_id, photo_id, principal)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/me/reports", response_model=list[ReportOut], tags=["me"])
+def my_reports(container: ContainerDep, principal: RequiredPrincipal) -> list[ReportOut]:
+    """The reports you posted, newest first, including any a moderator has hidden."""
+    views = container.list_my_reports.execute(principal)
+    return [ReportOut.from_view(v, principal, container.photo_base_url) for v in views]
