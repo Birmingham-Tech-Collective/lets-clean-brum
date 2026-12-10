@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/preact'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/preact'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EventsApi } from '../src/api'
@@ -201,7 +201,7 @@ describe('organise', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
     await userEvent.click(await screen.findByRole('link', { name: 'View your clean-up' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Canal pick' })).toBeInTheDocument()
-    await userEvent.click(screen.getAllByRole('link', { name: '← All clean-ups' })[0])
+    await userEvent.click(screen.getAllByRole('link', { name: '← All clean-ups' })[0]!)
     expect(await screen.findByRole('link', { name: /Canal pick/ })).toBeInTheDocument()
   })
 
@@ -268,5 +268,70 @@ describe('malformed addresses', () => {
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: "Let's Clean Brum" })).toBeInTheDocument()
     await waitFor(() => expect(document.title).toContain('Page not found'))
+  })
+})
+
+describe('loading, error and empty states', () => {
+  const never = () => new Promise<never>(() => {})
+  const down = () => new ApiError("Couldn't reach the server.")
+
+  it('home: loading, error with a working retry, and no clean-ups at all', async () => {
+    const loading = makeApi()
+    vi.spyOn(loading, 'list').mockImplementation(never)
+    renderAt('/', loading)
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading clean-ups…')
+    cleanup()
+
+    const api = makeApi()
+    const list = vi.spyOn(api, 'list').mockRejectedValueOnce(down())
+    renderAt('/', api)
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the server.")
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('list')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
+    cleanup()
+
+    renderAt('/', makeApi([]))
+    expect(await screen.findByText(/No clean-ups scheduled yet/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Organise the first one' })).toHaveAttribute('href', '/organise')
+  })
+
+  it('events list: shows a loading message', async () => {
+    const api = makeApi()
+    vi.spyOn(api, 'list').mockImplementation(never)
+    renderAt('/events', api)
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading clean-ups…')
+  })
+
+  it('event page: loading, then an error with a working retry', async () => {
+    const loading = makeApi()
+    vi.spyOn(loading, 'get').mockImplementation(never)
+    renderAt('/events/sample-1', loading)
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading clean-up…')
+    cleanup()
+
+    const api = makeApi()
+    const get = vi.spyOn(api, 'get').mockRejectedValueOnce(down())
+    renderAt('/events/sample-1', api)
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the server.")
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Cannon Hill Park monthly litter pick' })).toBeInTheDocument()
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it('organise: a failed post keeps the form and posting again works', async () => {
+    const api = makeApi([])
+    vi.spyOn(api, 'create').mockRejectedValueOnce(down())
+    renderAt('/organise', api)
+    fireEvent.input(screen.getByLabelText('Name of your clean-up'), { target: { value: 'Canal pick' } })
+    fireEvent.input(screen.getByLabelText('Details & what to bring'), { target: { value: 'Gloves' } })
+    fireEvent.input(screen.getByLabelText('Meeting point'), { target: { value: 'Wharf' } })
+    fireEvent.input(screen.getByLabelText('Date'), { target: { value: '2027-01-16' } })
+    fireEvent.input(screen.getByLabelText('Start time'), { target: { value: '10:00' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the server.")
+    expect(screen.getByLabelText('Name of your clean-up')).toHaveValue('Canal pick')
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    expect(await screen.findByRole('heading', { name: 'Your clean-up is live' })).toBeInTheDocument()
   })
 })

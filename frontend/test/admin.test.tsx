@@ -177,6 +177,30 @@ describe('admin', () => {
   })
 })
 
+describe('admin loading, error and empty states', () => {
+  it('shows a loading message while the list loads', async () => {
+    const api = makeApi()
+    vi.spyOn(api, 'list').mockImplementation(() => new Promise<never>(() => {}))
+    renderAt('/admin', api)
+    expect(await screen.findByText('Loading clean-ups…')).toBeInTheDocument()
+  })
+
+  it('shows an error with a working retry', async () => {
+    const api = makeApi()
+    const list = vi.spyOn(api, 'list').mockRejectedValueOnce(new ApiError("Couldn't reach the server."))
+    renderAt('/admin', api)
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the server.")
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('list')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('says so when no clean-ups have been posted', async () => {
+    renderAt('/admin', makeApi([]))
+    expect(await screen.findByText('No clean-ups have been posted yet.')).toBeInTheDocument()
+  })
+})
+
 describe('admin delete', () => {
   async function openDialog() {
     await screen.findByRole('list')
