@@ -14,6 +14,10 @@ botocore==1.44.22
     # via
     #   boto3
     #   s3transfer
+cffi==2.1.1 ; platform_python_implementation != 'PyPy'
+    # via cryptography
+cryptography==51.0.1
+    # via pyjwt
 fastapi==0.166.0
     # via lets-clean-brum-api
 idna==3.21
@@ -26,6 +30,8 @@ mangum==0.22.0
     # via lets-clean-brum-api
 opentelemetry-api==1.46.1
     # via fastapi
+pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
+    # via cffi
 pydantic==2.14.4
     # via
     #   fastapi
@@ -33,6 +39,8 @@ pydantic==2.14.4
 pydantic-core==2.50.5
     # via pydantic
 pydantic-settings==2.16.4
+    # via lets-clean-brum-api
+pyjwt==2.15.1
     # via lets-clean-brum-api
 python-dateutil==2.9.0.post0
     # via botocore
