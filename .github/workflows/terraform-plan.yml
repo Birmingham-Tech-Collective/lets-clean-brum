@@ -7,8 +7,9 @@
 #   AWS_PLAN_ROLE_ARN  github_actions_plan_role_arn: the read-only role this workflow assumes
 #   TF_STATE_BUCKET    state_bucket_name
 # And these, the same ones terraform-apply.yml uses (see infra/README.md):
-#   NOTIFY_FROM_EMAIL  variable, required: the address notification emails come from
-#   GOOGLE_CLIENT_ID   variable, optional; with the GOOGLE_CLIENT_SECRET secret, turns on Google sign-in
+#   NOTIFY_FROM_EMAIL  variable, required (the plan is skipped without it): the sender address
+#   GOOGLE_CLIENT_ID   variable, optional: turns on Google sign-in (the plan uses a placeholder
+#                      secret; only terraform-apply.yml gets the real GOOGLE_CLIENT_SECRET)
 #
 # The path filter covers all of infra/, but only infra/envs/dev is planned: infra/bootstrap is
 # always applied by hand and never touched by CI.
@@ -22,8 +23,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write # to request the OIDC token that AWS exchanges for temporary credentials
-  pull-requests: write # to post the plan comment
 
 concurrency:
   group: terraform-plan-${{ github.event.pull_request.number }}
@@ -33,17 +32,15 @@ jobs:
   plan:
     name: Plan infra/envs/dev
     # Skipped until AWS is set up. Pull requests from forks get no OIDC token, so skip those too.
-    if: vars.AWS_ROLE_ARN != '' && vars.AWS_PLAN_ROLE_ARN != '' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write # to request the OIDC token that AWS exchanges for temporary credentials
+      pull-requests: write # to post the plan comment
+    if: vars.AWS_ROLE_ARN != '' && vars.AWS_PLAN_ROLE_ARN != '' && vars.NOTIFY_FROM_EMAIL != '' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: infra/envs/dev
-    # Terraform reads TF_VAR_<name> as the variable <name>. The secret is a sensitive variable, so
-    # plans and logs hide it.
-    env:
-      TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}
-      TF_VAR_google_client_secret: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-      TF_VAR_notify_from_email: ${{ vars.NOTIFY_FROM_EMAIL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -62,6 +59,14 @@ jobs:
       - name: terraform plan
         id: plan
         continue-on-error: true # post the output even when the plan fails, then fail below
+        # The plan runs this pull request's own Terraform, so it never gets the real Google secret:
+        # a placeholder satisfies the variable's validation. The plan therefore shows a
+        # client_secret change on the Google identity provider; that is expected, and apply (on
+        # main only) uses the real secret.
+        env:
+          TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}
+          TF_VAR_google_client_secret: ${{ vars.GOOGLE_CLIENT_ID != '' && 'plan-placeholder' || '' }}
+          TF_VAR_notify_from_email: ${{ vars.NOTIFY_FROM_EMAIL }}
         run: |
           set -o pipefail
           terraform plan -input=false -no-color -lock=false 2>&1 | tee plan.txt

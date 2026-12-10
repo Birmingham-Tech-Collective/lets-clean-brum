@@ -116,11 +116,21 @@ data "aws_iam_policy_document" "app_role_boundary" {
   }
 
   # Notification emails. SES identities are named after the address, so they can't be matched
-  # by project prefix; the role policies in envs/dev narrow this to the one sender address.
+  # by project prefix. With notify_from_email set, only that From address is allowed; without
+  # it any identity in the account is (the role policies in envs/dev still narrow it).
   statement {
     sid       = "SendEmail"
     actions   = ["ses:SendEmail"]
     resources = ["arn:aws:ses:${var.aws_region}:${local.account_id}:identity/*"]
+
+    dynamic "condition" {
+      for_each = var.notify_from_email != "" ? [1] : []
+      content {
+        test     = "StringEquals"
+        variable = "ses:FromAddress"
+        values   = [var.notify_from_email]
+      }
+    }
   }
 
   # The scheduler's role may start the app's functions (the daily reminders), nothing else.
@@ -206,10 +216,56 @@ data "aws_iam_policy_document" "github_actions" {
     resources = ["*"]
   }
 
+  # The management calls Terraform makes. No data-plane Admin* actions (creating users, setting
+  # passwords, adding people to groups): those are denied below.
   statement {
-    sid       = "UserPools"
-    actions   = ["cognito-idp:*"]
+    sid = "UserPools"
+    actions = [
+      "cognito-idp:UpdateUserPool",
+      "cognito-idp:DeleteUserPool",
+      "cognito-idp:DescribeUserPool",
+      "cognito-idp:AddCustomAttributes",
+      "cognito-idp:CreateUserPoolClient",
+      "cognito-idp:UpdateUserPoolClient",
+      "cognito-idp:DeleteUserPoolClient",
+      "cognito-idp:DescribeUserPoolClient",
+      "cognito-idp:CreateUserPoolDomain",
+      "cognito-idp:UpdateUserPoolDomain",
+      "cognito-idp:DeleteUserPoolDomain",
+      "cognito-idp:CreateGroup",
+      "cognito-idp:UpdateGroup",
+      "cognito-idp:DeleteGroup",
+      "cognito-idp:GetGroup",
+      "cognito-idp:ListGroups",
+      "cognito-idp:CreateIdentityProvider",
+      "cognito-idp:UpdateIdentityProvider",
+      "cognito-idp:DeleteIdentityProvider",
+      "cognito-idp:DescribeIdentityProvider",
+      "cognito-idp:GetUserPoolMfaConfig",
+      "cognito-idp:SetUserPoolMfaConfig",
+      "cognito-idp:GetUICustomization",
+      "cognito-idp:SetUICustomization",
+      "cognito-idp:GetLogDeliveryConfiguration",
+      "cognito-idp:SetLogDeliveryConfiguration",
+      "cognito-idp:ListTagsForResource",
+      "cognito-idp:TagResource",
+      "cognito-idp:UntagResource",
+    ]
     resources = ["arn:aws:cognito-idp:${var.aws_region}:${local.account_id}:userpool/*"]
+  }
+
+  # Looking up a domain isn't scoped to a user pool, so IAM evaluates it against "*".
+  statement {
+    sid       = "DescribeUserPoolDomain"
+    actions   = ["cognito-idp:DescribeUserPoolDomain"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "NoUserAdministration"
+    effect    = "Deny"
+    actions   = ["cognito-idp:Admin*"]
+    resources = ["*"]
   }
 
   # The daily reminder schedule.
@@ -394,6 +450,12 @@ data "aws_iam_policy_document" "github_actions_plan" {
     sid       = "UserPoolsRead"
     actions   = ["cognito-idp:Describe*", "cognito-idp:Get*", "cognito-idp:List*"]
     resources = ["arn:aws:cognito-idp:${var.aws_region}:${local.account_id}:userpool/*"]
+  }
+
+  statement {
+    sid       = "DescribeUserPoolDomain"
+    actions   = ["cognito-idp:DescribeUserPoolDomain"]
+    resources = ["*"]
   }
 
   statement {

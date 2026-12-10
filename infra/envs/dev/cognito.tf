@@ -81,9 +81,11 @@ resource "aws_cognito_identity_provider" "google" {
   }
 
   attribute_mapping = {
-    email    = "email"
-    name     = "name"
-    username = "sub"
+    email = "email"
+    # Without this, Cognito marks federated emails unverified and the backend rejects the token.
+    email_verified = "email_verified"
+    name           = "name"
+    username       = "sub"
   }
 }
 
@@ -99,8 +101,8 @@ resource "aws_cognito_user_pool_client" "web" {
   allowed_oauth_scopes                 = ["openid", "email", "profile"]
   supported_identity_providers         = concat(["COGNITO"], aws_cognito_identity_provider.google[*].provider_name)
 
-  callback_urls = ["${local.site_url}/auth/callback", "http://localhost:5173/auth/callback"]
-  logout_urls   = ["${local.site_url}/", "http://localhost:5173/"]
+  callback_urls = concat(["${local.site_url}/auth/callback"], [for o in var.cognito_extra_callback_origins : "${o}/auth/callback"])
+  logout_urls   = concat(["${local.site_url}/"], [for o in var.cognito_extra_callback_origins : "${o}/"])
 
   explicit_auth_flows           = ["ALLOW_REFRESH_TOKEN_AUTH", "ALLOW_USER_SRP_AUTH"]
   prevent_user_existence_errors = "ENABLED"

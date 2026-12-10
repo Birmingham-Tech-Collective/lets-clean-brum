@@ -95,16 +95,28 @@ and commit the changed lock file.
 
 ### Accounts, sign-ups and emails
 
-Terraform builds all of this, but a few steps can't be automated.
+Terraform builds all of this, but a few steps can't be automated. Do them in this order.
 
-**1. Settings.** `notify_from_email` has no default: the address emails come from. Use one you can
-read. In GitHub Actions it's the `NOTIFY_FROM_EMAIL` repository variable (Terraform runs get it as
-`TF_VAR_notify_from_email`). Running Terraform by hand? Put it in an untracked
-`infra/envs/dev/terraform.tfvars` (or `export TF_VAR_notify_from_email=...`):
+**0. Re-apply `infra/bootstrap` by hand, first.** The permissions boundary and the CI roles' policies
+now cover Cognito, the scheduler and SES. Until you apply them, the plan and apply workflows fail
+with AccessDenied. In `infra/bootstrap`, optionally set `notify_from_email` in `terraform.tfvars`
+(the same address as below) so the boundary only lets app roles send email from it; empty leaves
+sending open to any SES identity in the account. Then run `terraform apply`.
 
-```hcl
-notify_from_email = "hello@example.org"
-```
+**1. Set the settings before the first plan or apply.**
+- `NOTIFY_FROM_EMAIL` (repository **variable**, required): the address emails come from. Use one
+  you can read. Until it's set, the plan and apply workflows are skipped. Running Terraform by
+  hand? Put it in an untracked `infra/envs/dev/terraform.tfvars` (or `export
+  TF_VAR_notify_from_email=...`): `notify_from_email = "hello@example.org"`.
+- Optional Google sign-in (see step 4 for where the values come from): the repository **variable**
+  `GOOGLE_CLIENT_ID` and the repository **secret** `GOOGLE_CLIENT_SECRET`. By hand, use
+  `TF_VAR_google_client_id` and `TF_VAR_google_client_secret`. Terraform won't accept a client ID
+  without a secret. The secret is only given to `terraform-apply` on `main`; the pull request plan
+  uses a placeholder, so it shows a `client_secret` change on the Google provider, which is expected.
+  Like any Terraform input it ends up in the (encrypted, private) state bucket.
+- `cognito_domain_prefix` (optional): the sign-in address is `<prefix>.auth.eu-west-2.amazoncognito.com`
+  and the prefix is unique across all of AWS. The default, `lets-clean-brum-dev`, fails the first
+  apply if someone else already has it: set another prefix then.
 
 **2. Verify the sender address in SES.** The first apply makes SES email a verification link to
 `notify_from_email`. Click it, or no email can be sent. (Check the spam folder, and
@@ -127,13 +139,11 @@ identity.
    output (e.g. `lets-clean-brum-dev.auth.eu-west-2.amazoncognito.com`). On a first apply it isn't
    known yet, but it's `<project>-<environment>` (or `cognito_domain_prefix`) followed by
    `.auth.eu-west-2.amazoncognito.com`.
-3. Copy the client ID and secret into GitHub: the repository **variable** `GOOGLE_CLIENT_ID` and
-   the repository **secret** `GOOGLE_CLIENT_SECRET`. The secret is never written to a file or
-   the repository. By hand, use `export TF_VAR_google_client_id=...` and
-   `export TF_VAR_google_client_secret=...`. Terraform won't accept a client ID without a secret.
+3. Copy the client ID and secret into the settings from step 1. They're never written to a file
+   or the repository.
 
-**5. Add repository variables and secrets** (Settings → Secrets and variables → Actions), after
-the first apply:
+**5. After the first apply, add the remaining repository variables** (Settings → Secrets and
+variables → Actions). The first three rows should already be set from step 1:
 
 | Name | Kind | Value |
 |---|---|---|
@@ -147,7 +157,9 @@ the first apply:
 The frontend build bakes `COGNITO_DOMAIN` and `COGNITO_CLIENT_ID` in, so re-run the
 **Frontend deploy** workflow after setting them. **Backend deploy** now updates both the API and
 reminders functions. Also run it once after the first apply: both functions start as a stand-in
-that answers 503.
+that answers 503. (A merge that changes `backend/` and `infra/` runs both workflows at once; on
+the very first one the reminders function may not exist yet, so Backend deploy warns and skips
+it. Run Backend deploy again once the apply has finished.)
 
 **6. Make someone a moderator.** Moderators can change the status of and delete any clean-up, and
 use `/admin`. They need an account first (sign in once). Then:
@@ -162,12 +174,20 @@ aws cognito-idp admin-add-user-to-group \
 They sign out and in again to pick the group up. If they signed in with Google, their username is
 a generated one that starts with `google_`: find it with `aws cognito-idp list-users`.
 
+Accounts aren't linked: someone who signs up with a password and later uses "Continue with Google"
+with the same email address becomes a second, separate user. Their sign-ups still match by email,
+but `moderators` membership belongs to one user, so add each of a moderator's accounts to the group.
+
 **Cost.** Cognito's Lite tier is free for the first 10,000 monthly active users signing in
 directly or with Google, and Cognito sends its own verification and password-reset emails for
-free (up to 50 a day). SES is about $0.10 per 1,000 emails. EventBridge Scheduler's free tier
+free, but Cognito's default email sending is capped at 50 a day, so a burst of sign-ups can use it up and delay verification and password-reset emails. For more, point the user pool's email configuration at the SES identity (not set up here). SES is about $0.10 per 1,000 emails. EventBridge Scheduler's free tier
 (14 million invocations a month) covers the one daily run. The user pool and the Signups table have
-deletion protection on; set `cognito_deletion_protection` or `signups_deletion_protection` to
+deletion protection on (the Signups table's point-in-time recovery is billed per GB: pennies at this size); set `cognito_deletion_protection` or `signups_deletion_protection` to
 `false` first to tear them down.
+
+By default the user pool only lets the CloudFront site sign in. Local development uses fake dev
+sign-in, so you only need `cognito_extra_callback_origins = ["http://localhost:5173"]` to try real
+Cognito from a local frontend.
 
 ### Recreating the Events table
 
@@ -306,6 +326,3 @@ pull request. Neither needs AWS credentials. To do the same locally:
 terraform -chdir=infra/envs/dev init -backend=false
 terraform -chdir=infra/envs/dev validate
 ```
-
-The bootstrap's permissions boundary and CI policies changed for accounts and email, so re-run
-`terraform apply` in `infra/bootstrap` (by hand) before the first CI apply of the accounts changes.

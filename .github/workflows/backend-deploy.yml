@@ -74,29 +74,42 @@ jobs:
       # A merge that also changes infra/ runs terraform-apply at the same time, which may be
       # updating the function's settings: wait for any update in progress, and retry if Lambda
       # still reports a conflict.
-      # The API and the daily reminders run the same package, with different handlers.
+      # The API and the daily reminders run the same package, with different handlers. A merge that
+      # also changes infra/ runs terraform-apply at the same time, which may be updating a
+      # function's settings (wait for it, and retry on a conflict) or still creating the reminders
+      # function (warn and carry on; run this workflow again once the apply has finished).
       - name: Update the function code
         run: |
-          for function in "$FUNCTION_NAME" "$REMINDERS_FUNCTION_NAME"; do
-            updated=0
+          update() {
+            function="$1"
             for attempt in 1 2 3 4 5; do
-              aws lambda wait function-updated --function-name "$function"
-              if aws lambda update-function-code \
-                  --function-name "$function" \
-                  --zip-file fileb://backend/dist/lambda.zip \
-                  --query '{function: FunctionName, version: Version, sha256: CodeSha256}' --output table; then
+              if out=$(aws lambda wait function-updated --function-name "$function" 2>&1 \
+                  && aws lambda update-function-code \
+                    --function-name "$function" \
+                    --zip-file fileb://backend/dist/lambda.zip \
+                    --query '{function: FunctionName, version: Version, sha256: CodeSha256}' \
+                    --output table 2>&1); then
+                echo "$out"
                 aws lambda wait function-updated --function-name "$function"
-                updated=1
-                break
+                return 0
               fi
+              echo "$out"
+              if [[ "$out" == *ResourceNotFoundException* ]]; then return 2; fi
               echo "Update of $function failed (attempt $attempt), retrying in 20s"
               sleep 20
             done
-            if [ "$updated" != 1 ]; then
-              echo "::error::Couldn't update $function"
-              exit 1
-            fi
-          done
+            return 1
+          }
+
+          status=0
+          update "$FUNCTION_NAME" || status=1
+          update "$REMINDERS_FUNCTION_NAME" && rc=0 || rc=$?
+          if [ "$rc" = 2 ]; then
+            echo "::warning::$REMINDERS_FUNCTION_NAME doesn't exist yet (has terraform-apply finished?). Its code was not updated: run this workflow again."
+          elif [ "$rc" != 0 ]; then
+            status=1
+          fi
+          exit $status
 
       - name: Check the deployed API answers
         if: vars.API_URL != ''

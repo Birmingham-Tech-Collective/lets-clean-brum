@@ -97,3 +97,9 @@ variable "google_client_secret" {
     error_message = "google_client_secret is required when google_client_id is set. Supply it as TF_VAR_google_client_secret."
   }
 }
+
+variable "cognito_extra_callback_origins" {
+  description = "Extra origins that may sign in through Cognito besides the CloudFront site, e.g. [\"http://localhost:5173\"]. Local development uses fake dev sign-in by default, so you only need this to try real Cognito from a local frontend."
+  type        = list(string)
+  default     = []
+}

@@ -43,3 +43,9 @@ variable "ci_environments" {
   type        = list(string)
   default     = ["dev"]
 }
+
+variable "notify_from_email" {
+  description = "The sender address of the app's notification emails (the same value as envs/dev's notify_from_email). When set, the permissions boundary only lets app roles send email from this address. Empty leaves ses:SendEmail open to any SES identity in the account (the envs/dev role policies still narrow it)."
+  type        = string
+  default     = ""
+}

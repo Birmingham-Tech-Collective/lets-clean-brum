@@ -2,7 +2,7 @@
 # `terraform apply` from a laptop. The plan was already reviewed on the pull request.
 #
 # Uses the same repository variables as terraform-plan.yml (AWS_ROLE_ARN, TF_STATE_BUCKET) and is
-# skipped until they're set.
+# skipped until they're set (and NOTIFY_FROM_EMAIL, below).
 #
 # Also needs NOTIFY_FROM_EMAIL (repository variable: the address notification emails come from) and,
 # for "Continue with Google", GOOGLE_CLIENT_ID (variable) and GOOGLE_CLIENT_SECRET (secret).
@@ -18,7 +18,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 # Never run two applies at once, and never cancel one halfway through.
 concurrency:
@@ -28,18 +27,15 @@ concurrency:
 jobs:
   apply:
     name: Apply infra/envs/dev
-    if: vars.AWS_ROLE_ARN != ''
+    if: vars.AWS_ROLE_ARN != '' && vars.NOTIFY_FROM_EMAIL != ''
+    permissions:
+      contents: read
+      id-token: write # for the OIDC token AWS exchanges for temporary credentials
     timeout-minutes: 30
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: infra/envs/dev
-    # Terraform reads TF_VAR_<name> as the variable <name>. The secret is a sensitive variable, so
-    # plans and logs hide it.
-    env:
-      TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}
-      TF_VAR_google_client_secret: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-      TF_VAR_notify_from_email: ${{ vars.NOTIFY_FROM_EMAIL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -54,7 +50,14 @@ jobs:
           terraform_wrapper: false
 
       - run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
-      - run: terraform apply -input=false -auto-approve -lock-timeout=5m
+      # Terraform reads TF_VAR_<name> as the variable <name>. Only this step gets them; the secret is
+      # a sensitive variable, so plans and logs hide it.
+      - name: terraform apply
+        env:
+          TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}
+          TF_VAR_google_client_secret: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          TF_VAR_notify_from_email: ${{ vars.NOTIFY_FROM_EMAIL }}
+        run: terraform apply -input=false -auto-approve -lock-timeout=5m
 
       - name: Show the outputs
         run: terraform output
