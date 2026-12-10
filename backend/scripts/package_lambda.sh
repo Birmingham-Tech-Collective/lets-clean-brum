@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds dist/lambda.zip: the app plus its runtime dependencies, for Lambda on arm64 (Graviton,
-# cheaper than x86) with Python 3.12. Needs uv. Run from anywhere:
+# cheaper than x86) with Python 3.12. Needs uv. manylinux_2_28 (glibc 2.28+, which the Amazon Linux
+# 2023 runtime has) because Pillow no longer ships manylinux2014 wheels. Run from anywhere:
 #   backend/scripts/package_lambda.sh
 set -euo pipefail
 
@@ -14,7 +15,7 @@ uv pip install \
   --quiet \
   --target build/package \
   --python-version 3.12 \
-  --python-platform aarch64-manylinux2014 \
+  --python-platform aarch64-manylinux_2_28 \
   --only-binary :all: \
   -r build/requirements.txt
 

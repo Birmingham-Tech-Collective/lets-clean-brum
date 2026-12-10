@@ -18,12 +18,16 @@ EMAIL_SHAPE = re.compile(rf"[a-z0-9!#$%&'*+/=?^_`{{|}}~.-]+@{_LABEL}(?:\.{_LABEL
 DATE_TIME_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
 
 
-def check_text(field: str, value: str, errors: list[FieldError]) -> str:
+def check_text(
+    field: str, value: str, errors: list[FieldError], max_length: int | None = None
+) -> str:
+    """`max_length` overrides the usual limit for the field (reports have shorter titles)."""
+    limit = max_length or MAX_LENGTHS[field]
     cleaned = value.strip()
     if not cleaned:
         errors.append(FieldError(field, "This field is required"))
-    elif len(cleaned) > MAX_LENGTHS[field]:
-        errors.append(FieldError(field, f"Must be {MAX_LENGTHS[field]} characters or fewer"))
+    elif len(cleaned) > limit:
+        errors.append(FieldError(field, f"Must be {limit} characters or fewer"))
     return cleaned
 
 

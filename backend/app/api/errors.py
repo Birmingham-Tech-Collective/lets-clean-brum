@@ -9,7 +9,11 @@ from app.domain import (
     EventNotUpcoming,
     InvalidEvent,
     NotAllowed,
+    PhotoNotFound,
+    PhotoTooLarge,
+    ReportNotFound,
     SignupNotFound,
+    TooManyRequests,
 )
 
 
@@ -21,6 +25,22 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(SignupNotFound)
     async def signup_not_found(_: Request, exc: SignupNotFound) -> JSONResponse:
         return JSONResponse(status_code=404, content={"detail": "Sign-up not found"})
+
+    @app.exception_handler(ReportNotFound)
+    async def report_not_found(_: Request, exc: ReportNotFound) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": "Report not found"})
+
+    @app.exception_handler(PhotoNotFound)
+    async def photo_not_found(_: Request, exc: PhotoNotFound) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": "Photo not found"})
+
+    @app.exception_handler(PhotoTooLarge)
+    async def photo_too_large(_: Request, exc: PhotoTooLarge) -> JSONResponse:
+        return JSONResponse(status_code=413, content={"detail": str(exc)})
+
+    @app.exception_handler(TooManyRequests)
+    async def too_many(_: Request, exc: TooManyRequests) -> JSONResponse:
+        return JSONResponse(status_code=429, content={"detail": str(exc)})
 
     @app.exception_handler(EventNotUpcoming)
     async def not_upcoming(_: Request, exc: EventNotUpcoming) -> JSONResponse:

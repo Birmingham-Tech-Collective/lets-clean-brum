@@ -17,6 +17,17 @@ class Settings(BaseSettings):
     seed_sample_data: bool = False
     cors_allow_origins: str = "http://localhost:5173"
     signups_table_name: str = "Signups"
+    reports_table_name: str = "Reports"
+
+    # Where report photos live: "s3" (AWS), "local" (files under PHOTOS_DIR) or "memory" (lost on
+    # restart: mock mode and tests).
+    photo_storage: Literal["s3", "local", "memory"] = "memory"
+    photos_bucket: str | None = None
+    photos_dir: str = ".local/photos"
+    # A photo's public address is this plus its key (`photos/<report_id>/<photo_id>.jpg`). In AWS
+    # that is the CloudFront address, whose `photos/*` behaviour serves the bucket; locally the
+    # API serves `GET /photos/...` itself, and "/" or "/api/" (behind the Vite proxy) reaches it.
+    photo_base_url: str = "/"
 
     # "cognito" checks real ID tokens; "dev" accepts fake ones and is for local development only.
     auth_mode: Literal["cognito", "dev"] = "cognito"

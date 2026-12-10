@@ -5,7 +5,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle'
  * Docs/spec.md and backend/app/application/use_cases.py for the retention rules), in plain
  * English. It is not legal advice. Someone responsible for the Birmingham Tech Collective should
  * read the wording, change anything that isn't right, and update LAST_UPDATED when it changes.
- * If the app starts collecting something new (e.g. photos), this page must change in the same pull
+ * If the app starts collecting something new (e.g. a new kind of upload), this page must change in the same pull
  * request.
  */
 const LAST_UPDATED = '2026-12-10'
@@ -65,6 +65,12 @@ export function PrivacyPage() {
             <li>
               <strong>Your sign-ups:</strong> which clean-ups you've said you're coming to, and when.
             </li>
+            <li>
+              <strong>Reports of littered areas:</strong> what you write (title, description, place), your name as
+              the reporter, and any photos you add. <strong>Photos are public:</strong> anyone with the address can
+              see them, so please don't photograph people or anything private. We remove the information hidden
+              inside a photo, including where it was taken, before storing it, so only the picture itself is kept.
+            </li>
           </ul>
           <p>We don't use advertising or tracking cookies, and we don't sell or share your details for marketing.</p>
         </section>
@@ -84,6 +90,10 @@ export function PrivacyPage() {
           <h2 id="privacy-see">Who can see what</h2>
           <ul>
             <li>Everyone can see clean-ups, including the organiser's name.</li>
+            <li>
+              Everyone can see reports of littered areas, including the reporter's name and the photos. Moderators can
+              hide or delete a report or a photo.
+            </li>
             <li>
               The organiser of a clean-up, and the site's moderators, can see the <strong>names</strong> of the people
               signed up to it (guests are marked as guests), and when they signed up. They can't see email addresses.
@@ -122,6 +132,11 @@ export function PrivacyPage() {
               account. Then ones that haven't happened yet are cancelled, and the rest stay without your name (they
               show "a former organiser").
             </li>
+            <li>
+              <strong>Reports and photos you posted:</strong> kept until you or a moderator delete them. If you delete
+              your account they stay, because they're about places, but without your name (they show "a former
+              member"). To remove a report or a photo of yours, delete it from its page.
+            </li>
           </ul>
           <p>
             <strong>Backups:</strong> the database keeps backups so we can recover from mistakes. When something is
@@ -146,7 +161,8 @@ export function PrivacyPage() {
           <ul>
             <li>
               <strong>With an account:</strong> sign in, go to <a href="/my">My clean-ups</a> and choose "Delete my
-              account". It removes your sign-ups and your sign-in straight away (copies in backups go within 35 days, as above).
+              account". It removes your sign-ups and your sign-in straight away, and takes your name off the clean-ups you
+              organised and the reports you posted (copies in database backups go within 35 days, as above).
             </li>
             <li>
               <strong>As a guest:</strong> use the unsubscribe link in any email we sent you to remove that sign-up, or{' '}

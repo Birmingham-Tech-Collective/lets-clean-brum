@@ -16,8 +16,10 @@ from app.application.ports import (
     Clock,
     EventRepository,
     IdGenerator,
+    ReportRepository,
     SignupRepository,
 )
+from app.application.report_use_cases import ReportLinks
 from app.application.validation import check_email, check_name, check_text, parse_local_date_time
 from app.domain import (
     BIRMINGHAM,
@@ -43,6 +45,8 @@ class NewEvent:
     description: str
     location: str
     date_time: str
+    report_id: str | None = None
+    """Organise this clean-up for a littered-area report, which must be open and not hidden."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,10 +60,13 @@ class EventChanges:
 
 
 class CreateEvent:
-    def __init__(self, repository: EventRepository, clock: Clock, ids: IdGenerator) -> None:
+    def __init__(
+        self, repository: EventRepository, clock: Clock, ids: IdGenerator, links: ReportLinks
+    ) -> None:
         self._repository = repository
         self._clock = clock
         self._ids = ids
+        self._links = links
 
     def execute(self, new: NewEvent, principal: Principal) -> Event:
         errors: list[FieldError] = []
@@ -71,8 +78,13 @@ class CreateEvent:
         if errors:
             raise InvalidEvent(errors)
 
+        event_id = self._ids.new_id()
+        if new.report_id is not None and not self._links.claim(new.report_id, event_id):
+            # Not there, hidden, or already taken: the caller doesn't need to know which.
+            raise InvalidEvent([FieldError("report_id", "This report isn't open for a clean-up")])
+
         event = Event(
-            event_id=self._ids.new_id(),
+            event_id=event_id,
             title=title,
             description=description,
             location=location,
@@ -81,8 +93,14 @@ class CreateEvent:
             created_at=now.astimezone(UTC).isoformat(timespec="seconds"),
             organiser_id=principal.user_id,
             organiser_name=principal.name,
+            report_id=new.report_id,
         )
-        self._repository.add(event)
+        try:
+            self._repository.add(event)
+        except Exception:
+            if new.report_id is not None:
+                self._links.release(new.report_id, event_id)
+            raise
         return event
 
 
@@ -193,9 +211,15 @@ class UpdateEventStatus:
     An organiser can cancel their own event. Anyone signed up is emailed when the status
     changes."""
 
-    def __init__(self, repository: EventRepository, notifications: AttendeeNotifications) -> None:
+    def __init__(
+        self,
+        repository: EventRepository,
+        notifications: AttendeeNotifications,
+        links: ReportLinks,
+    ) -> None:
         self._repository = repository
         self._notifications = notifications
+        self._links = links
 
     def execute(self, event_id: str, status: str, principal: Principal) -> Event:
         try:
@@ -209,10 +233,12 @@ class UpdateEventStatus:
         if not can_set_status(event, principal, new_status):
             raise NotAllowed("You can't change this clean-up's status")
         if event.status is new_status:
+            self._links.event_status_is(event, new_status)  # finish a change that stopped half-way
             return event
         updated = self._repository.update_status(event_id, new_status)
         if updated is None:
             raise EventNotFound(event_id)
+        self._links.event_status_is(updated, new_status)
         if new_status is EventStatus.CANCELLED:
             self._notifications.event_cancelled(updated, self._notifications.attendees(event_id))
         elif new_status is EventStatus.UPCOMING:
@@ -237,10 +263,12 @@ class DeleteEvent:
         repository: EventRepository,
         signups: SignupRepository,
         notifications: AttendeeNotifications,
+        links: ReportLinks,
     ) -> None:
         self._repository = repository
         self._signups = signups
         self._notifications = notifications
+        self._links = links
 
     def execute(self, event_id: str, principal: Principal) -> None:
         require_moderator(principal)
@@ -248,6 +276,9 @@ class DeleteEvent:
         if event is None:
             raise EventNotFound(event_id)
         attendees = self._notifications.attendees(event_id)  # a snapshot, taken before deleting
+        # Its report needs a clean-up again. Before the delete, so a retry after a crash (when the
+        # event would already be gone) can't leave the report stuck as "planned".
+        self._links.event_status_is(event, EventStatus.CANCELLED)
         if not self._repository.delete(event_id):
             raise EventNotFound(event_id)
         self._delete_signups(event_id)
@@ -607,9 +638,10 @@ class DeleteAccount:
     In order: their sign-ups go; the clean-ups they organise are cancelled if still upcoming
     (their attendees get the usual cancellation email, with the reason, sent before the status
     changes: see below) and then lose the
-    organiser's name, so past ones stay on the site as "a former organiser"; last of all the
-    account itself. The account goes last and every step can be repeated, so if something fails
-    part-way the person can simply try again."""
+    organiser's name, so past ones stay on the site as "a former organiser"; the reports they
+    posted lose their name (the report and its pictures stay: they are about places, and show
+    "a former member"); last of all the account itself. The account goes last and every step can
+    be repeated, so if something fails part-way the person can simply try again."""
 
     CANCEL_REASON = "the organiser closed their account"
 
@@ -619,11 +651,15 @@ class DeleteAccount:
         signups: SignupRepository,
         notifications: AttendeeNotifications,
         accounts: AccountDirectory,
+        reports: ReportRepository,
+        links: ReportLinks,
     ) -> None:
         self._repository = repository
         self._signups = signups
         self._notifications = notifications
         self._accounts = accounts
+        self._reports = reports
+        self._links = links
 
     def execute(self, principal: Principal) -> None:
         self._delete_signups(principal)
@@ -637,7 +673,12 @@ class DeleteAccount:
                     event, self._notifications.attendees(event.event_id), self.CANCEL_REASON
                 )
                 self._repository.update_status(event.event_id, EventStatus.CANCELLED)
+            if event.status is not EventStatus.COMPLETED:
+                # Cancelled just now, or earlier by a run that stopped before this step.
+                self._links.event_status_is(event, EventStatus.CANCELLED)
             self._repository.anonymise_organiser(event.event_id)
+        for report in self._reports.list_for_reporter(principal.user_id):
+            self._reports.anonymise_reporter(report.report_id)
         self._accounts.delete_user(principal.account_username)
 
     def _delete_signups(self, principal: Principal) -> None:

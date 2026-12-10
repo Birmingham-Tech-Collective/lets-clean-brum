@@ -59,17 +59,28 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 ### Flow E: Privacy and deleting your account
 1. **Privacy notice:** `/privacy` explains in plain English who is responsible (the Birmingham Tech Collective), what is collected, why, who can see what (organisers and moderators see attendee **names**, never emails), where it's kept (AWS London), how long (confirmed sign-ups are deleted 30 days after the clean-up, unconfirmed guest sign-ups after 7 days, with automatic deletion taking up to about two days to happen, accounts until deleted; backups kept up to 35 days), the person's rights (including complaining to the ICO) and how to delete their details. It shows a "Last updated" date and is linked from the footer, the sign-up panel and the sign-in page. The contact address comes from the optional build setting `VITE_CONTACT_EMAIL` (repository variable `CONTACT_EMAIL`); without it the page points to the collective's GitHub. The wording needs the owner's review: it describes what the app does and isn't legal advice, and it must change whenever the app collects something new.
 2. **Delete my account:** a section at the bottom of `/my`. Its dialog says what will happen (sign-ups removed; upcoming clean-ups you organise are cancelled and everyone signed up is emailed; past ones stay without your name, shown as "a former organiser"; your sign-in is deleted) and only goes ahead once the person types `DELETE`. The field is labelled, a wrong entry gives an error message and returns focus to the field, and cancelling returns focus to the button that opened it.
-3. **What happens on the server** (`DELETE /me`, in this order so a failed attempt can simply be repeated): every sign-up the account made is deleted (found by email and by account id); each clean-up they organise is cancelled if upcoming, using the normal cancellation email with the reason "the organiser closed their account", and then loses its organiser id and name; finally the Cognito user is deleted. Deleting a user that's already gone counts as success.
+3. **What happens on the server** (`DELETE /me`, in this order so a failed attempt can simply be repeated): every sign-up the account made is deleted (found by email and by account id); each clean-up they organise is cancelled if upcoming, using the normal cancellation email with the reason "the organiser closed their account", and then loses its organiser id and name (a report that clean-up was organised for goes back to "needs a clean-up"); each report they posted loses its reporter id and name (the report and its photos stay: they are about places, and show "a former member"); finally the Cognito user is deleted. Deleting a user that's already gone counts as success.
 4. **Afterwards** the browser forgets the session. With Cognito it is sent through Cognito's logout page back to the home page (which only accepts the plain `/` address, so a one-time flag carries the message); elsewhere it goes to `/?account=deleted`. Either way the home page shows a notice in a status region: "Your account and the details we held about you have been deleted." (and removes `?account=deleted` from the address so a reload doesn't show it again). Clean-ups whose organiser has gone show "Organised by a former organiser". The cancellation emails go out before each event is marked cancelled, so a crash and retry can email twice but can't skip anyone.
+
+### Flow F: Report a littered area
+1. Anyone can browse `/reports`: newest first, each with a photo, title, location and a status of "Needs a clean-up", "Clean-up planned" or "Cleaned". Reporting and uploading photos need an account (it keeps spam out).
+2. A signed-in person fills in a title (up to 100 characters), a description, a location (free text, like clean-ups) and adds up to 4 photos. Each photo is uploaded on its own (`POST /photos`) as soon as it's chosen, and the report is then posted with the returned photo ids (`POST /reports`).
+3. **Photos are public** to anyone who has the address, as soon as the report is posted. The server checks each upload by looking at its contents (JPEG, PNG or WebP; a file can't pass as one by being named `.jpg`), refuses absurdly large pictures (over 40 megapixels, before decoding them) and re-encodes it as a JPEG at most 1600 pixels across. **All metadata is removed**: the GPS position, camera, time and any embedded profile or comment never reach storage. The pictures people see show only what the photo itself shows. Up to 4 MB per upload (the web app shrinks pictures first, so real ones are a few hundred KB; Lambda's request limit is 6 MB and a binary upload arrives about a third bigger).
+4. An upload is **staged** (private, tagged with who uploaded it, and cleared out automatically if nobody uses it) until a report is posted with it. Only the uploader can attach a staged photo, and each can be used once; it is then moved to its permanent public address.
+5. **Limits per account:** 20 photo uploads per (UTC) day and 10 reports per rolling 24 hours. Past them the API answers `429`. These are cheap, simple brakes on a mistake or a spammer, not a defence against a determined one.
+6. The reporter can edit the title, description and location while the report is open, delete the report, or delete any of its photos. A **moderator** can also edit, delete, **hide** a report (it disappears from the list and from other people's view, and only moderators and the reporter can open it) and set its status. Hiding does not make the photos private: they stay reachable by their (unguessable) addresses until a moderator deletes the report or the photo. To remove a picture properly, delete it.
+7. **From report to clean-up:** a signed-in person can organise a clean-up from an open report (`POST /events` with `report_id`), with its details pre-filled. The report becomes "planned" and shows a link to the clean-up; when a moderator marks the clean-up completed the report becomes "cleaned"; if the clean-up is cancelled or deleted the report goes back to "needs a clean-up" and can be picked up again. Only one clean-up can have a report at a time, and a hidden, planned or cleaned report can't be taken.
+8. `/my` lists your own reports (including any a moderator has hidden).
+9. **Account deletion** keeps the reports and their photos (they are about places, not people) but removes the reporter's id and name: they show as "a former member".
 
 ### Roles and permissions
 
 | Who | Can do |
 |---|---|
-| **Guest** (not signed in) | Browse events, see attendee counts, sign up with a name and email, unsubscribe from an email link |
-| **Signed-in user** | Everything a guest can, plus post clean-ups, sign up in one click, see their own sign-ups, leave a clean-up, and delete their own account and data |
+| **Guest** (not signed in) | Browse events and reports, see attendee counts, sign up with a name and email, unsubscribe from an email link |
+| **Signed-in user** | Everything a guest can, plus post clean-ups, sign up in one click, see their own sign-ups, leave a clean-up, report a littered area with photos, edit or delete their own reports (and organise a clean-up from an open one), and delete their own account and data |
 | **Organiser** (the account that posted an event) | Edit that event's details and cancel it, while it is still upcoming (not mark it completed or reopen it), and see the names of who's coming |
-| **Moderator** (member of the `moderators` group in Cognito) | Edit any event's details, set any status, delete any event, see who's coming to any event, and use `/admin` |
+| **Moderator** (member of the `moderators` group in Cognito) | Edit any event's details, set any status, delete any event, see who's coming to any event, edit, hide, delete and set the status of any report (and delete any photo), and use `/admin` |
 
 Events created before accounts existed have no organiser, so only moderators can edit them.
 
@@ -118,6 +129,26 @@ DynamoDB is NoSQL, so there's no schema to enforce — but the app should always
 | `expires_at` | Number (Unix time) | when the sign-up is dropped. Unconfirmed sign-ups get 7 days; on confirmation (and for signed-in users, straight away) it becomes **30 days after the clean-up starts**, and it follows the event if an organiser changes its date. It is the table's **TTL** attribute, so DynamoDB deletes lapsed ones (lazily, so the API also ignores them). Sign-ups made before this rule have no expiry and stay until the event is deleted |
 | `confirmation_sent_at` | String (ISO 8601) | when the confirmation email last went out, to limit re-sends |
 
+**Table: `Reports`**
+| Attribute | Type | Notes |
+|---|---|---|
+| `report_id` | String (UUID) | **Partition key** |
+| `title` | String | up to 100 characters |
+| `description` | String | up to 2000 |
+| `location` | String | free text, up to 200 |
+| `status` | String | `open` (needs a clean-up) / `planned` / `cleaned` |
+| `hidden` | Boolean | set by a moderator: hidden from the list and from everyone but moderators and the reporter |
+| `photos` | List of `{photo_id, key}` | 0 to 4. `key` is where the picture is stored: `photos/<report_id>/<photo_id>.jpg` |
+| `created_at` | String (ISO 8601, UTC, to the second) | sort key of the `by_reporter` index, so strings sort in time order |
+| `reporter_id`, `reporter_name` | String | who posted it. Removed (not blanked) when that account is deleted, which also drops the report from `by_reporter` |
+| `event_id` | String | the clean-up organised for it, while there is one |
+
+The same table holds one small counter item per account per day, `quota#<user_id>#<yyyy-mm-dd>` (`uses` and an `expires_at` TTL), bumped with a conditional write to enforce the 20 uploads a day. They are skipped when listing reports and aren't in `by_reporter`. `Events` gains an optional `report_id`.
+
+`by_reporter` (partition key `reporter_id`, sort key `created_at`) answers "my reports" and "how many has this person posted in 24 hours". Listing all reports is a scan, like events: fine at this scale.
+
+**Photos** are not in DynamoDB: a private S3 bucket holds `staged/<photo_id>.jpg` (an upload nobody has used yet; the uploader's id is in the object metadata) and `photos/<report_id>/<photo_id>.jpg` (attached to a report). CloudFront serves `photos/*` from the bucket (nothing else is public), so a photo's address is the site's address plus its key, e.g. `https://<site>/photos/<report_id>/<photo_id>.jpg`. Locally the files live in a folder or in memory and the API serves `GET /photos/...` itself. Photo ids are never reused and a photo never changes, so they're cached for a year.
+
 Two global secondary indexes (GSIs), both on-demand: `by_email` (partition key `email`) finds one person's sign-ups and spots duplicates, and `by_token` (partition key `unsubscribe_token`) looks up an unsubscribe link. Both are good small lessons in modelling for the questions you ask, not just the data you store.
 
 **Why a UUID instead of an auto-increment ID:** DynamoDB doesn't do auto-increment natively — generating a UUID in the FastAPI backend on create is the standard, simplest approach, and it's a good early lesson in why NoSQL primary keys work differently from SQL ones.
@@ -129,7 +160,7 @@ All bodies are JSON. Send `Authorization: Bearer <Cognito ID token>` where an ac
 | Method and path | Who | What |
 |---|---|---|
 | `GET /events`, `GET /events/{id}` | anyone | Read. Each event has `organiser_name`, `can_edit` (whether *you* may edit it) and `can_view_attendees` (whether you may see who's coming: the organiser at any status, or a moderator) |
-| `POST /events` | signed in | Post a clean-up; you become the organiser |
+| `POST /events` | signed in | Post a clean-up; you become the organiser. Optionally send a `report_id` to organise it for an open, visible report (`422` if it isn't): the report becomes planned. Events have a `report_id` in responses |
 | `PATCH /events/{id}` | organiser or moderator | Send **either** `{status}` **or** any of `title`, `description`, `location`, `date_time` (not both). Organisers can only set status to `cancelled` |
 | `DELETE /events/{id}` | moderator | Delete |
 | `POST /events/{id}/signups` | anyone | Sign up. Guests send `{name, email}` and always get `{"status": "check_your_email"}`; signed-in users can send nothing and get their own sign-up back |
@@ -140,10 +171,18 @@ All bodies are JSON. Send `Authorization: Bearer <Cognito ID token>` where an ac
 | `POST /unsubscribe` | anyone with the token | `{token}` cancels that sign-up |
 | `GET /me` | signed in | Who you are, and whether you're a moderator |
 | `GET /me/events` | signed in | The clean-ups you organised, soonest first |
-| `DELETE /me` | signed in | Delete your account and data (Flow E): your sign-ups go, upcoming clean-ups you organise are cancelled (attendees emailed) and every clean-up you organised loses your name, then your Cognito user is deleted. `204`; safe to repeat |
+| `DELETE /me` | signed in | Delete your account and data (Flow E): your sign-ups go, upcoming clean-ups you organise are cancelled (attendees emailed) and every clean-up you organised loses your name, the reports you posted lose your name (the reports and photos stay), then your Cognito user is deleted. `204`; safe to repeat |
+| `POST /photos` | signed in | Upload one picture (multipart form field `file`; JPEG, PNG or WebP, up to 4 MB) for a report. Returns `{photo_id}`; the picture is private until a report is posted with it. `413` too big, `422` not an acceptable picture, `429` over 20 a day |
+| `POST /reports` | signed in | `{title, description, location, photo_ids: [up to 4]}`. The photos must be your own staged uploads (otherwise `422`); they become public. `429` over 10 reports in 24 hours |
+| `GET /reports`, `GET /reports/{id}` | anyone | Reports, newest first, with `photos` (`{photo_id, url}`), `reporter_name` (null for a deleted account), `status`, `event` (the linked clean-up, if any) and `can_edit` / `can_delete` / `can_moderate`. Hidden reports are left out and `GET`ting one is a `404`, except for moderators and its reporter. `?include_hidden=true` (moderators, else `403`) lists them too |
+| `PATCH /reports/{id}` | reporter or moderator | Any of `title`, `description`, `location` (the reporter only while the report is open; moderators any time), and `hidden` and `status` (moderators only). Setting the status to `open` also unlinks any clean-up |
+| `DELETE /reports/{id}` | reporter or moderator | Delete a report and its photos. `204` |
+| `DELETE /reports/{id}/photos/{photo_id}` | reporter or moderator | Remove one photo. `204`; `404` if it isn't on the report |
+| `GET /me/reports` | signed in | Your reports, newest first, including any a moderator has hidden |
+| `GET /photos/{report_id}/{photo_id}.jpg` | anyone | Local development only: the API serves stored pictures itself. In AWS this is a `404` and CloudFront serves them |
 | `GET /me/signups` | signed in | The clean-ups you've confirmed you're going to (each has `event_id` and its `event`, including `status`, so the UI knows whether you can still leave) |
 
-Errors keep one shape: `404 {"detail": "Event not found"}`, `422` with a list of field errors, `401` (with `WWW-Authenticate: Bearer`), `403` and `409` (the action doesn't fit the event's state, e.g. leaving a clean-up that has finished).
+Errors keep one shape: `404 {"detail": "Event not found"}`, `422` with a list of field errors, `401` (with `WWW-Authenticate: Bearer`), `403`, `409` (the action doesn't fit the event's state, e.g. leaving a clean-up that has finished), `413` (a photo over 4 MB) and `429` (a daily limit reached).
 
 ### Accounts
 
@@ -180,8 +219,9 @@ Accounts are [Amazon Cognito](https://aws.amazon.com/cognito/): a user pool with
     ▼
  Lambda (FastAPI app via Mangum)
     │
-    ▼
- DynamoDB (Events + Signups tables, on-demand billing)
+    ├──▶ DynamoDB (Events, Signups + Reports tables, on-demand billing)
+    └──▶ S3 photos bucket (private; report photos, which CloudFront serves
+         at /photos/* so the browser fetches them straight from the CDN)
 
  Beside it: Cognito (sign-in), SES (email), and a second small Lambda that
  EventBridge Scheduler runs at 07:00 each morning to send "happening today" emails

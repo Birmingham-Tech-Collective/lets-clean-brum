@@ -59,3 +59,6 @@ crash.*.log
 
 # Lambda packaging output
 backend/build/
+
+# Report photos written by the backend when run with PHOTO_STORAGE=local (Aspire, Docker mode)
+.local/

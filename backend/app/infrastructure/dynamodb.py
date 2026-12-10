@@ -21,9 +21,14 @@ def dynamodb_resource(settings: Settings) -> Any:
     return boto3.resource("dynamodb", **kwargs)
 
 
-def ensure_table(resource: Any, table_name: str, signups_table_name: str | None = None) -> None:
-    """Create the events table (and the signups table, if a name is given) when they don't exist.
-    Local development only: Terraform owns them in AWS."""
+def ensure_table(
+    resource: Any,
+    table_name: str,
+    signups_table_name: str | None = None,
+    reports_table_name: str | None = None,
+) -> None:
+    """Create the events table (and the signups and reports tables, if names are given) when they
+    don't exist. Local development only: Terraform owns them in AWS."""
     existing = _list_tables_when_ready(resource)
     if table_name not in existing:
         table = resource.create_table(
@@ -64,6 +69,33 @@ def ensure_table(resource: Any, table_name: str, signups_table_name: str | None 
         # Unconfirmed sign-ups carry an expires_at time and DynamoDB deletes them after it.
         resource.meta.client.update_time_to_live(
             TableName=signups_table_name,
+            TimeToLiveSpecification={"Enabled": True, "AttributeName": "expires_at"},
+        )
+    if reports_table_name is not None and reports_table_name not in existing:
+        reports = resource.create_table(
+            TableName=reports_table_name,
+            KeySchema=[{"AttributeName": "report_id", "KeyType": "HASH"}],
+            AttributeDefinitions=[
+                {"AttributeName": "report_id", "AttributeType": "S"},
+                {"AttributeName": "reporter_id", "AttributeType": "S"},
+                {"AttributeName": "created_at", "AttributeType": "S"},
+            ],
+            GlobalSecondaryIndexes=[
+                {
+                    "IndexName": "by_reporter",
+                    "KeySchema": [
+                        {"AttributeName": "reporter_id", "KeyType": "HASH"},
+                        {"AttributeName": "created_at", "KeyType": "RANGE"},
+                    ],
+                    "Projection": {"ProjectionType": "ALL"},
+                }
+            ],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        reports.wait_until_exists()
+        # Only the daily photo-upload counters carry expires_at; DynamoDB sweeps them up.
+        resource.meta.client.update_time_to_live(
+            TableName=reports_table_name,
             TimeToLiveSpecification={"Enabled": True, "AttributeName": "expires_at"},
         )
 

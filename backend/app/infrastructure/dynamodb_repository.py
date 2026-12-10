@@ -22,6 +22,8 @@ def to_item(event: Event) -> dict[str, str]:
         item["organiser_id"] = event.organiser_id
     if event.organiser_name is not None:
         item["organiser_name"] = event.organiser_name
+    if event.report_id is not None:
+        item["report_id"] = event.report_id
     return item
 
 
@@ -36,6 +38,7 @@ def from_item(item: dict[str, Any]) -> Event:
         created_at=item.get("created_at", ""),
         organiser_id=item.get("organiser_id"),
         organiser_name=item.get("organiser_name"),
+        report_id=item.get("report_id"),
     )
 
 
@@ -132,3 +135,14 @@ class DynamoDbEventRepository:
                 return None
             raise
         return from_item(response["Attributes"])
+
+    def clear_report(self, event_id: str) -> None:
+        try:
+            self._table.update_item(
+                Key={"event_id": event_id},
+                UpdateExpression="REMOVE report_id",
+                ConditionExpression="attribute_exists(event_id)",
+            )
+        except ClientError as error:
+            if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise

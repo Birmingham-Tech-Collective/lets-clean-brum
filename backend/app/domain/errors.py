@@ -44,3 +44,19 @@ class SignupNotFound(DomainError):
 
 class EventNotUpcoming(DomainError):
     """The action only makes sense for an upcoming clean-up. The API answers 409."""
+
+
+class ReportNotFound(DomainError):
+    pass
+
+
+class PhotoNotFound(DomainError):
+    pass
+
+
+class PhotoTooLarge(DomainError):
+    """The upload is bigger than we accept. The API answers 413."""
+
+
+class TooManyRequests(DomainError):
+    """A per-person limit has been reached. The API answers 429."""

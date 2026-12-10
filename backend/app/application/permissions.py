@@ -1,6 +1,6 @@
 """Who may do what to an event. The one place these rules live."""
 
-from app.domain import Event, EventStatus, NotAllowed, Principal
+from app.domain import Event, EventStatus, NotAllowed, Principal, Report, ReportStatus
 
 
 def is_organiser(event: Event, principal: Principal | None) -> bool:
@@ -42,3 +42,38 @@ def can_view_attendees(event: Event, principal: Principal | None) -> bool:
 def require_moderator(principal: Principal) -> None:
     if not principal.is_moderator:
         raise NotAllowed("Only moderators can do this")
+
+
+def is_reporter(report: Report, principal: Principal | None) -> bool:
+    return (
+        principal is not None
+        and report.reporter_id is not None
+        and report.reporter_id == principal.user_id
+    )
+
+
+def can_view_report(report: Report, principal: Principal | None) -> bool:
+    """Everyone can see a report, unless a moderator has hidden it: then only moderators and the
+    person who posted it can."""
+    if not report.hidden:
+        return True
+    return principal is not None and (principal.is_moderator or is_reporter(report, principal))
+
+
+def can_edit_report(report: Report, principal: Principal | None) -> bool:
+    """A moderator, or the reporter while it still needs a clean-up (once a clean-up is planned
+    the details are what people agreed to turn up for)."""
+    if principal is None:
+        return False
+    if principal.is_moderator:
+        return True
+    return is_reporter(report, principal) and report.status is ReportStatus.OPEN
+
+
+def can_delete_report(report: Report, principal: Principal | None) -> bool:
+    """The reporter or a moderator; the same people can remove a single photo."""
+    return principal is not None and (principal.is_moderator or is_reporter(report, principal))
+
+
+def can_moderate_report(principal: Principal | None) -> bool:
+    return principal is not None and principal.is_moderator

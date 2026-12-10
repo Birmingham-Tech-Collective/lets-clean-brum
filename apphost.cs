@@ -10,6 +10,10 @@
 // apphost.run.json. The backend then uses its in-memory repository with sample clean-ups, and
 // writes emails to its log instead of sending them.
 //
+// Report photos: mock mode keeps them in memory (gone on restart); Docker mode writes them to
+// .local/photos (git-ignored) and the API serves them back at /photos/... (the Vite proxy
+// reaches that as /api/photos/...). The Reports table is created in DynamoDB Local like the rest.
+//
 // Both modes use AUTH_MODE=dev: fake sign-in tokens, never real Cognito. The backend refuses
 // that setting when it's pointed at real AWS.
 
@@ -19,6 +23,9 @@ var useMocks = IsTrue(builder.Configuration["UseMocks"]) || IsTrue(builder.Confi
 Console.WriteLine(useMocks
     ? "Mock mode: in-memory backend with sample data, no Docker."
     : "DynamoDB Local and Mailpit in Docker. No Docker? Run with LCB_USE_MOCKS=true.");
+
+// A photo's address is this plus its key, e.g. /api/photos/<report>/<photo>.jpg in the browser.
+const string photoBaseUrl = "/api/";
 
 var api = builder.AddUvicornApp("api", "./backend", "app.main:app")
     .WithUv()
@@ -32,6 +39,8 @@ var api = builder.AddUvicornApp("api", "./backend", "app.main:app")
 if (useMocks)
 {
     api.WithEnvironment("REPOSITORY_BACKEND", "memory")
+        .WithEnvironment("PHOTO_STORAGE", "memory")
+        .WithEnvironment("PHOTO_BASE_URL", photoBaseUrl)
         .WithEnvironment("SEED_SAMPLE_DATA", "true")
         .WithEnvironment("AUTH_MODE", "dev")
         .WithEnvironment("NOTIFIER", "log");
@@ -51,6 +60,9 @@ else
     api.WithEnvironment("REPOSITORY_BACKEND", "dynamodb")
         .WithEnvironment("DYNAMODB_ENDPOINT", dynamo.GetEndpoint("http"))
         .WithEnvironment("AUTO_CREATE_TABLE", "true")
+        .WithEnvironment("PHOTO_STORAGE", "local")
+        .WithEnvironment("PHOTOS_DIR", Path.Combine(builder.AppHostDirectory, ".local", "photos"))
+        .WithEnvironment("PHOTO_BASE_URL", photoBaseUrl)
         .WithEnvironment("AUTH_MODE", "dev")
         .WithEnvironment("NOTIFIER", "smtp")
         .WithEnvironment("SMTP_HOST", mailpit.GetEndpoint("smtp").Property(EndpointProperty.Host))

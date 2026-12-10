@@ -5,9 +5,10 @@ import pytest
 from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 
-from app.domain import EventStatus, Principal
+from app.domain import EventStatus, Principal, ReportStatus
 from app.infrastructure.auth import CognitoAccountDirectory
 from tests.fakes import MODERATOR, ORGANISER, OTHER_USER, auth
+from tests.test_reports_api import make_report
 
 GUEST = {"name": "Gail Guest", "email": "gail@example.org"}
 
@@ -246,6 +247,104 @@ def test_the_cognito_username_is_what_gets_deleted(container, accounts):
         Principal("sub-1", "a@example.org", "Ann", username="google_9")
     )
     assert accounts.deleted == ["google_9"]
+
+
+# --- reports ------------------------------------------------------------------------------
+
+
+def test_the_users_reports_lose_their_name_but_keep_their_photos(
+    client, organiser, moderator, reports, photo_storage
+):
+    mine = make_report(client, organiser, photos=2)
+    hidden = make_report(client, organiser)
+    client.patch(f"/reports/{hidden['report_id']}", json={"hidden": True}, headers=moderator)
+    theirs = make_report(client, auth(OTHER_USER), photos=1)
+    photos_before = photo_storage.keys()
+
+    assert delete_me(client, organiser).status_code == 204
+
+    for report_id in (mine["report_id"], hidden["report_id"]):
+        stored = reports.get(report_id)
+        assert stored.reporter_id is None
+        assert stored.reporter_name is None
+    shown = client.get(f"/reports/{mine['report_id']}").json()
+    assert shown["reporter_name"] is None
+    assert shown["title"] == mine["title"]
+    assert [p["url"] for p in shown["photos"]] == [p["url"] for p in mine["photos"]]
+    assert photo_storage.keys() == photos_before  # pictures are of places, so they stay
+    assert reports.get(theirs["report_id"]).reporter_id == OTHER_USER.user_id
+    assert reports.get(theirs["report_id"]).reporter_name == OTHER_USER.name
+    assert client.get("/me/reports", headers=organiser).json() == []
+    assert (
+        "olivia"
+        not in str(client.get("/reports?include_hidden=true", headers=moderator).json()).lower()
+    )
+
+
+def test_nobody_can_edit_an_anonymised_report_except_moderators(client, organiser, moderator):
+    mine = make_report(client, organiser)
+    delete_me(client, organiser)
+    url = f"/reports/{mine['report_id']}"
+
+    assert client.patch(url, json={"title": "x"}, headers=auth(OTHER_USER)).status_code == 403
+    assert client.delete(url, headers=auth(OTHER_USER)).status_code == 403
+    assert client.delete(url, headers=moderator).status_code == 204
+
+
+def test_a_clean_up_planned_from_a_report_hands_the_report_back_when_its_organiser_leaves(
+    client, valid_body, organiser, reports
+):
+    report = make_report(client, auth(OTHER_USER))
+    event = post_event(client, valid_body, organiser, report_id=report["report_id"])
+    assert reports.get(report["report_id"]).status is ReportStatus.PLANNED
+
+    delete_me(client, organiser)
+
+    assert reports.get(report["report_id"]).status is ReportStatus.OPEN
+    assert reports.get(report["report_id"]).event_id is None
+    assert event["report_id"] == report["report_id"]
+
+
+def test_a_completed_clean_ups_report_stays_cleaned(
+    client, valid_body, organiser, moderator, reports
+):
+    report = make_report(client, auth(OTHER_USER))
+    event = post_event(client, valid_body, organiser, report_id=report["report_id"])
+    client.patch(f"/events/{event['event_id']}", json={"status": "completed"}, headers=moderator)
+
+    delete_me(client, organiser)
+
+    assert reports.get(report["report_id"]).status is ReportStatus.CLEANED
+
+
+def test_a_retry_after_a_crash_while_anonymising_reports_finishes_the_job(
+    client, container, organiser, reports, accounts, monkeypatch
+):
+    first = make_report(client, organiser)["report_id"]
+    second = make_report(client, organiser)["report_id"]
+    real = reports.anonymise_reporter
+    calls = []
+
+    def flaky(report_id):
+        calls.append(report_id)
+        if len(calls) == 2:
+            raise RuntimeError("DynamoDB hiccup")
+        return real(report_id)
+
+    monkeypatch.setattr(reports, "anonymise_reporter", flaky)
+    with pytest.raises(RuntimeError):
+        container.delete_account.execute(ORGANISER)
+    assert accounts.deleted == []  # the sign-in is still there to retry with
+
+    assert delete_me(client, organiser).status_code == 204
+
+    assert reports.get(first).reporter_id is None
+    assert reports.get(second).reporter_id is None
+    assert accounts.deleted == [ORGANISER.user_id]
+
+
+def test_deleting_an_account_with_no_reports_is_fine(client, organiser):
+    assert delete_me(client, organiser).status_code == 204
 
 
 # --- the Cognito adapter ------------------------------------------------------------------

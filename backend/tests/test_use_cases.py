@@ -3,6 +3,7 @@ from dataclasses import replace
 import pytest
 
 from app.application.notifications import AttendeeNotifications
+from app.application.report_use_cases import ReportLinks
 from app.application.use_cases import (
     CreateEvent,
     DeleteEvent,
@@ -14,7 +15,7 @@ from app.application.use_cases import (
     UpdateEventStatus,
 )
 from app.domain import EventNotFound, EventStatus, InvalidEvent, NotAllowed
-from app.infrastructure.memory_repository import InMemoryEventRepository
+from app.infrastructure.memory_repository import InMemoryEventRepository, InMemoryReportRepository
 from tests.fakes import MODERATOR, NOW, ORGANISER, OTHER_USER, FakeClock, SequentialIds
 
 
@@ -36,7 +37,7 @@ def notifications(signups, notifier) -> AttendeeNotifications:
 
 @pytest.fixture
 def update_status(repository, notifications) -> UpdateEventStatus:
-    return UpdateEventStatus(repository, notifications)
+    return UpdateEventStatus(repository, notifications, ReportLinks(InMemoryReportRepository()))
 
 
 @pytest.fixture
@@ -46,7 +47,7 @@ def update_details(repository, signups, notifications, clock) -> UpdateEventDeta
 
 @pytest.fixture
 def create(repository: InMemoryEventRepository, clock: FakeClock) -> CreateEvent:
-    return CreateEvent(repository, clock, SequentialIds())
+    return CreateEvent(repository, clock, SequentialIds(), ReportLinks(InMemoryReportRepository()))
 
 
 def test_create_saves_an_upcoming_event(create, repository):
@@ -131,9 +132,9 @@ def test_create_drops_seconds_and_rejects_the_current_minute(create):
 
 def test_created_at_is_utc_in_summer(repository):
     clock = FakeClock(NOW.replace(month=7, day=5))  # 09:00 BST is 08:00 UTC
-    event = CreateEvent(repository, clock, SequentialIds()).execute(
-        new_event(date_time="2027-07-10T10:00"), ORGANISER
-    )
+    event = CreateEvent(
+        repository, clock, SequentialIds(), ReportLinks(InMemoryReportRepository())
+    ).execute(new_event(date_time="2027-07-10T10:00"), ORGANISER)
     assert event.created_at == "2027-07-05T08:00:00+00:00"
 
 
@@ -247,7 +248,9 @@ def test_delete_removes_the_event_and_its_signups(create, repository, signups, n
 
     created = create.execute(new_event(), ORGANISER)
     signups.add(make_signup(created.event_id))
-    delete = DeleteEvent(repository, signups, notifications)
+    delete = DeleteEvent(
+        repository, signups, notifications, ReportLinks(InMemoryReportRepository())
+    )
 
     delete.execute(created.event_id, MODERATOR)
 
@@ -259,7 +262,9 @@ def test_delete_removes_the_event_and_its_signups(create, repository, signups, n
 
 def test_only_moderators_delete(create, repository, signups, notifications):
     created = create.execute(new_event(), ORGANISER)
-    delete = DeleteEvent(repository, signups, notifications)
+    delete = DeleteEvent(
+        repository, signups, notifications, ReportLinks(InMemoryReportRepository())
+    )
     for user in (ORGANISER, OTHER_USER):
         with pytest.raises(NotAllowed):
             delete.execute(created.event_id, user)

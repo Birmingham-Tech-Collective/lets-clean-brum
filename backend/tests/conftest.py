@@ -11,6 +11,11 @@ SETTING_VARS = (
     "SEED_SAMPLE_DATA",
     "CORS_ALLOW_ORIGINS",
     "SIGNUPS_TABLE_NAME",
+    "REPORTS_TABLE_NAME",
+    "PHOTO_STORAGE",
+    "PHOTOS_BUCKET",
+    "PHOTOS_DIR",
+    "PHOTO_BASE_URL",
     "AUTH_MODE",
     "COGNITO_USER_POOL_ID",
     "COGNITO_APP_CLIENT_ID",
@@ -33,8 +38,13 @@ from fastapi.testclient import TestClient
 from app.api.container import Container
 from app.config import Settings, get_settings
 from app.infrastructure.auth import DevTokenVerifier, InMemoryAccountDirectory
-from app.infrastructure.memory_repository import InMemoryEventRepository, InMemorySignupRepository
+from app.infrastructure.memory_repository import (
+    InMemoryEventRepository,
+    InMemoryReportRepository,
+    InMemorySignupRepository,
+)
 from app.infrastructure.notifiers import InMemoryNotifier
+from app.infrastructure.photo_storage import InMemoryPhotoStorage
 from app.main import create_app
 from tests.fakes import MODERATOR, ORGANISER, OTHER_USER, FakeClock, SequentialIds, auth
 
@@ -75,7 +85,17 @@ def accounts() -> InMemoryAccountDirectory:
 
 
 @pytest.fixture
-def container(repository, signups, notifier, clock, accounts) -> Container:
+def reports() -> InMemoryReportRepository:
+    return InMemoryReportRepository()
+
+
+@pytest.fixture
+def photo_storage() -> InMemoryPhotoStorage:
+    return InMemoryPhotoStorage()
+
+
+@pytest.fixture
+def container(repository, signups, notifier, clock, accounts, reports, photo_storage) -> Container:
     return Container.build(
         repository,
         signups,
@@ -85,6 +105,9 @@ def container(repository, signups, notifier, clock, accounts) -> Container:
         SequentialIds(),
         site_url="https://clean.example",
         accounts=accounts,
+        reports=reports,
+        photos=photo_storage,
+        photo_base_url="https://cdn.example/",
     )
 
 
