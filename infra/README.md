@@ -506,7 +506,9 @@ gh api repos/Birmingham-Tech-Collective/lets-clean-brum/actions/oidc/customizati
 ```
 
 A fork or a copy of this repository has different IDs: set `github_oidc_subject_prefix` in
-`terraform.tfvars` (or `repo:<owner>/<name>` if that command prints nothing) and apply the bootstrap.
+`terraform.tfvars` to whatever that command prints (with immutable subjects off it's
+`repo:<owner>/<name>`), along with `github_repository`, and apply the bootstrap. Renaming the
+repository or its owner changes the prefix too, so CI can't sign in until you update it and re-apply.
 
 To switch them on:
 
