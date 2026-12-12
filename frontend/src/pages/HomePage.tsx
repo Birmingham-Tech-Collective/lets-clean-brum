@@ -43,9 +43,6 @@ export function HomePage() {
           <a class="button button--primary hero__organise" href="/organise">
             Organise a clean-up
           </a>
-          <a class="button button--secondary hero__browse" href="/events">
-            Browse all clean-ups
-          </a>
           <a class="button button--secondary hero__report" href="/reports/new">
             Report litter
           </a>

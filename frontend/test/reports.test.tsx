@@ -25,12 +25,13 @@ async function fillIn(title = 'Dumped sofa', where = 'Digbeth High Street', what
 }
 
 describe('navigation', () => {
-  it('has Reports and Report litter in the header, and a call to action on the home page', async () => {
+  it('has Reports in the header, and Report litter as a call to action on the home page', async () => {
     renderAt('/')
     const nav = screen.getByRole('navigation', { name: 'Main' })
     expect(within(nav).getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports')
-    expect(within(nav).getByRole('link', { name: 'Report litter' })).toHaveAttribute('href', '/reports/new')
-    expect(screen.getAllByRole('link', { name: 'Report litter' })).toHaveLength(2)
+    expect(within(nav).queryByRole('link', { name: 'Report litter' })).toBeNull()
+    expect(screen.getAllByRole('link', { name: 'Report litter' })).toHaveLength(1)
+    expect(screen.getByRole('link', { name: 'Report litter' })).toHaveAttribute('href', '/reports/new')
   })
 })
 
