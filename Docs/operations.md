@@ -295,8 +295,11 @@ aws sesv2 list-suppressed-destinations --query 'SuppressedDestinationSummaries[]
 ```
 
 Both are **account-wide** for `eu-west-2`, so they include anything deaf-social sends from that
-region. While `production` is `false`, SES only delivers to addresses that are verified in SES, so
-"I never got the confirmation email" is expected for everyone else (see issue #46).
+region. **While `production` is `false`, the app can't send any email at all**, not even to
+addresses verified in SES. In the sandbox, SES also checks the sending role's permission against
+each *recipient's* address, and the API's role may only send as `notify_from_email`. Each attempt
+logs `Couldn't email …` with `AccessDeniedException … ses:SendEmail … identity/<recipient>`.
+Production access fixes it with no code change (see issue #46).
 
 ## Deploys
 

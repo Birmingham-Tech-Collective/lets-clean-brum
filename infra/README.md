@@ -187,12 +187,15 @@ sending open to any SES identity in the account. Then run `terraform apply`.
 `notify_from_email`. Click it, or no email can be sent. (Check the spam folder, and
 **Amazon SES → Configuration → Identities** shows its status.)
 
-**3. Move SES out of the sandbox.** A new SES account is in the *sandbox*: it can only email
-addresses that are verified too (up to 200 a day), so sign-up confirmations and reminders to
-anyone else are rejected. To email the public, open **Amazon SES → Account dashboard → Request
-production access** in `eu-west-2` and explain the use (community clean-up notifications to people
-who signed up, with unsubscribe links). Until it's granted, add each tester's address as an SES
-identity.
+**3. Move SES out of the sandbox.** A new SES account is in the *sandbox*. There SES also checks
+the sending role's permission against each recipient's address, and the app's roles may only send
+as `notify_from_email`, so **no app email is sent at all until production access is granted**:
+sign-up confirmations, change and cancellation notices and reminders all fail with
+`AccessDeniedException` in the logs. (Adding testers as SES identities doesn't help, because the
+role's permissions still block them.) Open **Amazon SES → Account dashboard → Request production
+access** in `eu-west-2` and explain the use (community clean-up notifications to people who
+signed up, with unsubscribe links). Cognito's own account emails don't go through SES, so sign-up
+verification and password resets work either way.
 
 **4. (Optional) Google sign-in.** Without it people can still use email and password.
 1. In the [Google Cloud console](https://console.cloud.google.com/), open **APIs & Services →
