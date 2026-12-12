@@ -230,9 +230,18 @@ data "aws_iam_policy_document" "github_actions" {
   }
 
   # API Gateway resource ARNs use generated IDs, not names, so this can't be narrowed further.
+  # Tagging is its own action: creating a stage with tags (envs/dev's default_tags) needs TagResource.
   statement {
-    sid       = "HttpApis"
-    actions   = ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"]
+    sid = "HttpApis"
+    actions = [
+      "apigateway:GET",
+      "apigateway:POST",
+      "apigateway:PUT",
+      "apigateway:PATCH",
+      "apigateway:DELETE",
+      "apigateway:TagResource",
+      "apigateway:UntagResource",
+    ]
     resources = ["arn:aws:apigateway:${var.aws_region}::/*"]
   }
 
