@@ -5,3 +5,8 @@ budget_limit_usd    = 5
 # The address the app sends notification emails from (same as envs/dev's notify_from_email).
 # Optional: it limits what CI-created roles may send as. Leave empty to allow any SES identity.
 # notify_from_email = "hello@example.org"
+
+# Only for a fork or copy of this repository: who may deploy. Set both together. Read the prefix with
+#   gh api repos/<owner>/<name>/actions/oidc/customization/sub --jq .sub_claim_prefix
+# github_repository          = "<owner>/<name>"
+# github_oidc_subject_prefix = "repo:<owner>@<owner id>/<name>@<repo id>"

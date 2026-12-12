@@ -32,6 +32,25 @@ variable "github_repository" {
   default     = "Birmingham-Tech-Collective/lets-clean-brum"
 }
 
+variable "github_oidc_subject_prefix" {
+  description = <<-EOT
+    How GitHub names this repository in its OIDC tokens' `sub` claim, up to the colon before the
+    branch or event. This repository uses immutable subjects, which carry the owner's and the
+    repository's numeric IDs, so a renamed or re-created repository with the same name can't
+    assume the roles. Read it with:
+      gh api repos/<owner>/<name>/actions/oidc/customization/sub --jq .sub_claim_prefix
+    With immutable subjects off it prints "repo:<owner>/<name>"; use whichever it prints.
+    Renaming the repository or its owner changes it: update this and re-apply, or CI can't sign in.
+  EOT
+  type        = string
+  default     = "repo:Birmingham-Tech-Collective@282366098/lets-clean-brum@1367287576"
+
+  validation {
+    condition     = startswith(var.github_oidc_subject_prefix, "repo:") && !strcontains(var.github_oidc_subject_prefix, "*") && !strcontains(var.github_oidc_subject_prefix, "?")
+    error_message = "Start with \"repo:\" and don't use wildcards (* or ?)."
+  }
+}
+
 variable "create_github_oidc_provider" {
   description = "Create GitHub's OIDC identity provider. Set false if the account already has one."
   type        = bool
