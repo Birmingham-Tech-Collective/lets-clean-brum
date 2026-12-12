@@ -161,10 +161,12 @@ People can delete their own account from `/my`. That removes their sign-ups, **c
 clean-ups they're organising that haven't happened yet** (their attendees get a cancellation
 email), and takes their name off past clean-ups and their reports. **Prefer that.** If you have
 to do it for them,
-`admin-delete-user` only removes the Cognito account, not their data in the tables. Clear that
-up first with the commands in the next section, and see
-[infra/README.md → Delete a guest's data on request](../infra/README.md#delete-a-guests-data-on-request)
-for sign-ups.
+`admin-delete-user` only removes the Cognito account. **None of the rest happens:** their sign-ups
+stay, their upcoming clean-ups aren't cancelled and nobody is emailed, and their account ID stays on
+what they posted. There's no supported way to do those steps by hand. Ask the person to use `/my`
+if at all possible. If you can't, use the commands in the next section to see what they had,
+cancel or delete their upcoming clean-ups in `/admin`, and delete their sign-ups as in
+[infra/README.md → Delete a guest's data on request](../infra/README.md#delete-a-guests-data-on-request).
 
 ```bash
 aws cognito-idp admin-delete-user --user-pool-id "$POOL" --username "$USERNAME"
@@ -258,10 +260,22 @@ aws logs filter-log-events --log-group-name /aws/lambda/lets-clean-brum-dev-api 
   --query 'events[].message' --output text
 ```
 
-Did this morning's reminders go out?
+Did this morning's reminders go out? The log only shows that the function ran (its START, END and
+REPORT lines) and any errors. Its "Sent N reminder emails" line is an info message, so it isn't
+logged:
 
 ```bash
 aws logs tail /aws/lambda/lets-clean-brum-dev-reminders --since 24h --format short
+```
+
+To see who was actually reminded, look for today's date in `reminded_on`, which is set on each
+sign-up as its reminder is sent:
+
+```bash
+aws dynamodb scan --table-name "$SIGNUPS" \
+  --filter-expression "reminded_on = :d" \
+  --expression-attribute-values "{\":d\":{\"S\":\"$(TZ=Europe/London date +%F)\"}}" \
+  --projection-expression "event_id, email" --query 'Items' --output json
 ```
 
 Slow or failing requests also show in the console under **Lambda → lets-clean-brum-dev-api →
@@ -280,7 +294,8 @@ aws sesv2 get-account --query '{production: ProductionAccessEnabled, sentLast24h
 aws sesv2 list-suppressed-destinations --query 'SuppressedDestinationSummaries[].[EmailAddress, Reason, LastUpdateTime]' --output text
 ```
 
-While `production` is `false`, SES only delivers to addresses that are verified in SES, so
+Both are **account-wide** for `eu-west-2`, so they include anything deaf-social sends from that
+region. While `production` is `false`, SES only delivers to addresses that are verified in SES, so
 "I never got the confirmation email" is expected for everyone else (see issue #46).
 
 ## Deploys
