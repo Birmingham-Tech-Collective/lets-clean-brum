@@ -363,12 +363,24 @@ data "aws_iam_policy_document" "github_actions" {
     actions = [
       "acm:DescribeCertificate",
       "acm:GetCertificate",
-      "acm:DeleteCertificate",
       "acm:ListTagsForCertificate",
       "acm:AddTagsToCertificate",
-      "acm:RemoveTagsFromCertificate",
     ]
     resources = ["arn:aws:acm:us-east-1:${local.account_id}:certificate/*"]
+  }
+
+  # The account may hold other projects' certificates (it's shared with deaf-social), so deleting
+  # or untagging one needs this project's Project tag, which envs/dev's default_tags put on it.
+  statement {
+    sid       = "OwnCertificates"
+    actions   = ["acm:DeleteCertificate", "acm:RemoveTagsFromCertificate"]
+    resources = ["arn:aws:acm:us-east-1:${local.account_id}:certificate/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Project"
+      values   = [var.project]
+    }
   }
 
   statement {

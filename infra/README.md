@@ -32,6 +32,17 @@ terraform init
 terraform apply
 ```
 
+**Sharing an account with another project** (this app uses the same account as
+[deaf-social](https://github.com/Birmingham-Tech-Collective/deaf-social)): nothing here clashes
+with it by name, since everything is called `lets-clean-brum-...`. Two settings in
+`terraform.tfvars` matter:
+
+- `create_github_oidc_provider = false`: an account has only one GitHub identity provider, and
+  deaf-social's bootstrap already made it. Without this the apply fails with *EntityAlreadyExists*.
+- `budget_limit_usd`: the budget counts **the whole account's** spend, deaf-social's included, so
+  set it above what the account already costs a month (see **Billing → Bills**) or it alerts
+  straight away.
+
 This creates:
 
 - **The state bucket** `lets-clean-brum-tfstate-<account id>`: private, versioned, encrypted,
