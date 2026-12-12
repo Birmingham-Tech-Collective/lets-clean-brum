@@ -19,7 +19,7 @@ Moderators can already manage clean-ups and reports in the app at `/admin`. Ever
 
 ## Before you start
 
-You need the AWS CLI signed in to the project's account (`159749281219`, shared with deaf-social)
+You need the AWS CLI signed in to the project's AWS account (shared with deaf-social)
 with a role that can read Cognito, DynamoDB and CloudWatch Logs. The GitHub Actions roles can't do
 these things on purpose: they're denied `cognito-idp:Admin*`.
 
@@ -27,17 +27,17 @@ these things on purpose: they're denied `cognito-idp:Admin*`.
 aws sso login --profile <your profile>      # if you sign in through SSO
 export AWS_PROFILE=<your profile>
 export AWS_REGION=eu-west-2
-aws sts get-caller-identity                 # check the account is 159749281219
+aws sts get-caller-identity                 # check it's the project's account
 ```
 
 **Only touch resources named `lets-clean-brum-*`.** The account also holds deaf-social's.
 
 Set these once per terminal. The values come from Terraform's outputs (run
-`terraform -chdir=infra/envs/dev init -backend-config="bucket=lets-clean-brum-tfstate-159749281219"`
+`terraform -chdir=infra/envs/dev init -backend-config="bucket=lets-clean-brum-tfstate-<account id>"`
 first if you haven't):
 
 ```bash
-POOL=$(terraform -chdir=infra/envs/dev output -raw cognito_user_pool_id)   # eu-west-2_CQwEBrtRJ
+POOL=$(terraform -chdir=infra/envs/dev output -raw cognito_user_pool_id)   # eu-west-2_…
 EVENTS=lets-clean-brum-dev-events
 SIGNUPS=lets-clean-brum-dev-signups
 REPORTS=lets-clean-brum-dev-reports
@@ -315,11 +315,15 @@ curl -s "$(terraform -chdir=infra/envs/dev output -raw api_url)health"          
 curl -sI https://letscleanbrum.birminghamtechcollective.org/ | head -1           # HTTP/2 200
 ```
 
-`infra/bootstrap` is never deployed by CI: apply it by hand (infra/README.md, steps 1 and 2).
+**Terraform changes to `infra/envs/dev` go through the Terraform apply workflow on `main` only.**
+Don't apply it from your machine unless the site is down and CI can't fix it, and then follow
+[infra/README.md → Where Terraform runs](../infra/README.md#where-terraform-runs). `infra/bootstrap` is
+the exception: CI never deploys it, so apply it by hand from a clean checkout of `main`
+(infra/README.md, steps 1 and 2).
 
 ## Costs
 
-The budget `lets-clean-brum-monthly` emails `birminghamtechcollective@gmail.com` at 80% of $20 and
+The budget `lets-clean-brum-monthly` emails the addresses in `budget_alert_emails` at 80% of `budget_limit_usd` (both set in the bootstrap's `terraform.tfvars`) and
 when the forecast passes 100%. It counts the **whole account**, deaf-social included. To see what
 this project costs on its own, open **Billing → Cost Explorer** and group by service. Grouping by
 the `Project` tag needs the tag activated first under **Billing → Cost allocation tags**.
