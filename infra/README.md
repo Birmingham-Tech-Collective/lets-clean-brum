@@ -495,6 +495,19 @@ bootstrap:
 | `lets-clean-brum-github-actions` | apply | runs on `main` only | manage `lets-clean-brum-dev-*` resources |
 | `lets-clean-brum-github-actions-plan` | plan | pull requests in this repository (no forks) | read-only |
 
+The roles recognise this repository by the `sub` claim in GitHub's token. The repository uses
+GitHub's *immutable* subjects, `repo:<owner>@<owner id>/<name>@<repo id>:…`, so a renamed or
+re-created repository can't take its place. The bootstrap's `github_oidc_subject_prefix` holds that
+prefix. If a run fails with *Not authorized to perform sts:AssumeRoleWithWebIdentity*, compare it
+with what GitHub sends:
+
+```bash
+gh api repos/Birmingham-Tech-Collective/lets-clean-brum/actions/oidc/customization/sub --jq .sub_claim_prefix
+```
+
+A fork or a copy of this repository has different IDs: set `github_oidc_subject_prefix` in
+`terraform.tfvars` (or `repo:<owner>/<name>` if that command prints nothing) and apply the bootstrap.
+
 To switch them on:
 
 1. Apply the bootstrap by hand (step 1). It also creates GitHub's identity provider in your
