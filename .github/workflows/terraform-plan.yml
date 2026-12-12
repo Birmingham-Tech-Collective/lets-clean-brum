@@ -1,5 +1,10 @@
 # On every pull request that changes the dev environment's Terraform, run `terraform plan` against
-# the real AWS account and post the result as a comment, so reviewers see exactly what will change.
+# the real AWS account and post a summary as a comment, so reviewers see what will change.
+#
+# The repository is public, so the comment lists only the resources that change and the "Plan:"
+# line, with the AWS account ID and the sender address replaced by placeholders. The full plan is in
+# the workflow run's log, filtered the same way (see "Running Terraform from GitHub Actions" in
+# infra/README.md).
 #
 # Needs these repository variables (Settings → Secrets and variables → Actions → Variables), all
 # printed by `terraform output` in infra/bootstrap. Until they're set this workflow is skipped.
@@ -46,10 +51,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Variables aren't secret, so GitHub prints them as they are. Mask the account ID (taken from
+      # the role's ARN) and the sender address first, so every later step, Terraform's output
+      # included, shows *** instead. This step's own (collapsed) header is the one place they show.
+      - name: Mask account details
+        env:
+          ROLE_ARN: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          FROM_EMAIL: ${{ vars.NOTIFY_FROM_EMAIL }}
+        run: |
+          account_id=$(cut -d: -f5 <<<"$ROLE_ARN")
+          if ! [[ $account_id =~ ^[0-9]{12}$ ]]; then echo "AWS_PLAN_ROLE_ARN isn't a role ARN"; exit 1; fi
+          echo "::add-mask::$account_id"
+          echo "::add-mask::$FROM_EMAIL"
+          echo "::add-mask::${FROM_EMAIL,,}"
+          # For the redact filter (.github/scripts/redact.sh) and "Post the plan on the pull request".
+          echo "ACCOUNT_ID=$account_id" >> "$GITHUB_ENV"
+          echo "FROM_EMAIL=$FROM_EMAIL" >> "$GITHUB_ENV"
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
           aws-region: eu-west-2
+          mask-aws-account-id: true
 
       - uses: hashicorp/setup-terraform@v3
         with:
@@ -73,7 +96,7 @@ jobs:
           TF_VAR_use_site_domain: ${{ vars.USE_SITE_DOMAIN == 'true' }}
         run: |
           set -o pipefail
-          terraform plan -input=false -no-color -lock=false 2>&1 | tee plan.txt
+          terraform plan -input=false -no-color -lock=false 2>&1 | bash "$GITHUB_WORKSPACE/.github/scripts/redact.sh" | tee plan.txt
 
       - name: Post the plan on the pull request
         uses: actions/github-script@v7
@@ -83,24 +106,39 @@ jobs:
           script: |
             const fs = require('fs')
             const marker = '<!-- terraform-plan:infra/envs/dev -->'
-            let plan = fs.readFileSync('infra/envs/dev/plan.txt', 'utf8')
-            const summary = (plan.match(/^(Plan:.*|No changes\..*|.*Error:.*)$/m) || ['See the log'])[0]
-            const limit = 60000 // GitHub comments max out at 65,536 characters
-            if (plan.length > limit) plan = '…(start trimmed, see the workflow log)\n' + plan.slice(-limit)
+            const plan = fs.readFileSync('infra/envs/dev/plan.txt', 'utf8')
+            // GitHub masks logs, not comments, so redact before posting: the account ID and sender
+            // address by value, then (as a safety net) any account ID in an ARN and any email address.
+            const accountId = process.env.ACCOUNT_ID || ''
+            const fromEmail = process.env.FROM_EMAIL || ''
+            if (!/^\d{12}$/.test(accountId) || !fromEmail) throw new Error('Nothing to redact with: see "Mask account details"')
+            const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            const redact = (text) => text
+              .replace(new RegExp(escape(accountId), 'g'), '<account-id>')
+              .replace(new RegExp(escape(fromEmail), 'gi'), '<notify-from-email>')
+              .replace(/(arn:aws[\w-]*:[\w-]*:[\w-]*:)\d{12}/g, '$1<account-id>')
+              .replace(/[\w.%+-]+@[\w-]+(\.[\w-]+)+/g, '<email>')
             const ok = process.env.OUTCOME === 'success'
-            const body = [
+            const lines = plan.split('\n')
+            // Only the resource lines ("# aws_x.y will be updated in-place", "must be replaced",
+            // "has changed" for drift, …), not their attributes. On failure, the errors instead.
+            const firstError = lines.findIndex((l) => /^Error: /.test(l))
+            let details = ok
+              ? lines.filter((l) => /^\s*# [^\s(]\S* (will|must|has|is) /.test(l)).map((l) => l.trim())
+              : firstError < 0 ? [] : lines.slice(firstError, firstError + 80)
+            while (details.length && !details.at(-1).trim()) details.pop()
+            if (details.length > 500)details = [...details.slice(0, 500), `…and ${details.length - 500} more`]
+            const summary = (plan.match(/^(Plan:.*|No changes\..*)$/m) || [ok ? 'See the log' : 'The plan failed'])[0]
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            const body = redact([
               marker,
               `### Terraform plan for \`infra/envs/dev\` ${ok ? '✅' : '❌'}`,
               `**${summary}**`,
-              '<details><summary>Full plan</summary>',
+              ...(details.length ? ['', '```', ...details, '```'] : []),
               '',
-              '```',
-              plan,
-              '```',
-              '</details>',
-              '',
-              `Commit ${context.payload.pull_request.head.sha.slice(0, 7)} · [workflow run](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`,
-            ].join('\n')
+              `The full plan is in the [workflow run's log](${run}), with the account ID and sender address hidden.`,
+              `Commit ${context.payload.pull_request.head.sha.slice(0, 7)}`,
+            ].join('\n'))
             // Update the previous plan comment rather than adding a new one on every push.
             const comments = await github.paginate(github.rest.issues.listComments, {
               ...context.repo, issue_number: context.issue.number, per_page: 100,

@@ -535,10 +535,29 @@ After the steps above, changes to `infra/envs/dev` don't need a laptop, and shou
 (see "Where Terraform runs"):
 
 - **`terraform-plan.yml`** runs `terraform plan -lock=false` on every pull request that touches
-  `infra/` and posts the plan as a comment (updated on each push). It only ever plans
+  `infra/` and posts a summary as a comment (updated on each push). It only ever plans
   `infra/envs/dev`; `infra/bootstrap` stays manual.
 - **`terraform-apply.yml`** runs `terraform apply` when a change to `infra/envs/dev` is merged to
   `main`.
+
+**What they show in public.** The repository is public, and so are its pull request comments and
+Actions logs. The AWS account ID and the sender address (`NOTIFY_FROM_EMAIL`) aren't secret, but the
+workflows don't advertise them:
+
+- The plan comment lists only the resources that change (`# aws_… will be updated in-place`) and
+  the `Plan:` line, or the errors if the plan failed, never their attributes. The full plan is in
+  the run's log.
+- Each job first masks the account ID (from the role ARN) and the sender address, so GitHub shows
+  them as `***` in every later step. The plan, the apply and `terraform output` also go through
+  [`.github/scripts/redact.sh`](../.github/scripts/redact.sh), which swaps them for `<account-id>`
+  and `<notify-from-email>`, plus any other account ID in an ARN and any email address. The comment
+  is redacted the same way before it's posted (GitHub masks logs, not comments).
+- One place still shows them: the header of the *Mask account details* step itself, because GitHub
+  prints repository variables as they are. To hide that too, the role ARNs and the address would
+  have to be secrets rather than variables.
+
+Other IDs in the plan (CloudFront, API Gateway, Cognito) are left alone: the site's own code
+contains them anyway.
 
 They sign in to AWS with **OIDC**: GitHub gives each run a short-lived token, which AWS exchanges
 for temporary credentials. No AWS keys are stored in GitHub. There are two roles, both made by the
