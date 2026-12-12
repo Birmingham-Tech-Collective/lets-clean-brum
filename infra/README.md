@@ -10,6 +10,9 @@ infra/
   envs/dev/    The app's environment, with its state stored in that bucket.
 ```
 
+Once it's deployed, [Docs/operations.md](../Docs/operations.md) covers looking after it: accounts,
+what someone has done on the site, logs, email and deploys.
+
 The layout follows the bootstrap + `envs/<name>` pattern from
 [deaf-social](https://github.com/Birmingham-Tech-Collective/deaf-social/tree/main/infra).
 

@@ -8,6 +8,8 @@ The project is deliberately kept small — CRUD, accounts, a simple sign-up list
 
 Full spec: [Docs/spec.md](Docs/spec.md)
 
+Running the live site (accounts, logs, email, deploys): [Docs/operations.md](Docs/operations.md)
+
 ## Stack
 
 - **Frontend:** Preact + TypeScript on Vite
