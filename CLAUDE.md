@@ -18,4 +18,5 @@ None of these exist yet at repo creation — they're created as part of working 
 ## Conventions
 
 - Keep each issue's PR scoped to that issue only.
+- Never run `terraform apply`/`destroy` (or other state-changing commands) against `infra/envs/dev` locally: it's applied only by the Terraform apply workflow from a commit on `main`. Read-only `init`, `output` and `plan -lock=false` are fine. The only exception is an emergency the user explicitly asks for: follow [infra/README.md → Where Terraform runs](infra/README.md#where-terraform-runs). `infra/bootstrap` is applied by hand, from a clean `main`, and only with the user's go-ahead.
 - Prefer the AWS Free Tier / lowest-cost option at every infra decision (see [Docs/spec.md § 6](Docs/spec.md#6-aws-architecture-cost-optimised)) — no EC2, no RDS, no NAT Gateway.

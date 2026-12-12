@@ -10,8 +10,54 @@ infra/
   envs/dev/    The app's environment, with its state stored in that bucket.
 ```
 
+Once it's deployed, [Docs/operations.md](../Docs/operations.md) covers looking after it: accounts,
+what someone has done on the site, logs, email and deploys.
+
 The layout follows the bootstrap + `envs/<name>` pattern from
 [deaf-social](https://github.com/Birmingham-Tech-Collective/deaf-social/tree/main/infra).
+
+## Where Terraform runs
+
+**`infra/envs/dev` is applied only by the Terraform apply workflow, from a commit on `main`**:
+either by merging a pull request or with **Run workflow** on `main` in the Actions tab. Don't run
+`terraform apply` (or `destroy`, `import`, `state rm`…) against it from your own machine, except in
+an emergency (below). Reading is fine: `terraform init`, `output` and `plan -lock=false` change
+nothing.
+
+Why:
+
+- **What's applied is what's on `main`.** Its plan was reviewed on the pull request, and the state
+  always matches code anyone can read. A laptop can be on an unmerged branch or have local edits.
+- **A local run has different inputs.** CI passes settings that live only in GitHub:
+  `NOTIFY_FROM_EMAIL`, `SITE_DOMAIN`, `USE_SITE_DOMAIN`, `GOOGLE_CLIENT_ID` and the
+  `GOOGLE_CLIENT_SECRET` secret. Applying without them takes the custom domain off CloudFront and
+  removes Google sign-in.
+- **One writer, one record.** Every change is in the Actions log, with the same Terraform and
+  provider versions each time.
+
+`infra/bootstrap` is the exception: CI never touches it, so it's always applied by hand (steps 1
+and 2). Even so, apply it from an up-to-date, clean checkout of `main`.
+
+### In an emergency
+
+Only when the live site is broken, the fix can't wait, and the workflow can't do it (GitHub
+Actions is down, or the CI role itself is what's broken):
+
+1. Say so first, in an issue or wherever the team talks, and say what you're about to change.
+2. Work from `main` exactly: `git fetch && git switch --detach origin/main`, with a clean tree.
+3. Give Terraform the same inputs as CI, for example `TF_VAR_notify_from_email`, `TF_VAR_site_domain`,
+   `TF_VAR_use_site_domain=true`, `TF_VAR_google_client_id` and `TF_VAR_google_client_secret`
+   (the secret is in the Google Cloud console: GitHub won't show it back). Then plan to a file,
+   check it changes only what you meant to change, and apply exactly that plan:
+
+   ```bash
+   cd infra/envs/dev
+   terraform init -backend-config="bucket=lets-clean-brum-tfstate-<account id>"
+   terraform plan -out=emergency.tfplan
+   terraform apply emergency.tfplan
+   ```
+4. Afterwards, land any code change through a pull request. Then run **Terraform apply** from the
+   Actions tab and check that it reports no changes, so CI and the state agree again.
 
 ## 1. Bootstrap the account (once)
 
@@ -81,10 +127,15 @@ rm terraform.tfstate terraform.tfstate.backup
 
 ## 3. Initialise an environment
 
+`infra/envs/dev` is created by CI, not from your machine (see "Where Terraform runs" above). Set
+the repository variables in "Running Terraform from GitHub Actions" and "Accounts, sign-ups and
+emails" below, then run **Terraform apply** from the Actions tab on `main`. To read its outputs
+locally afterwards:
+
 ```bash
 cd ../envs/dev
 terraform init -backend-config="bucket=$BUCKET"
-terraform apply      # creates the resources listed below
+terraform output                                    # read-only
 aws s3 ls "s3://$BUCKET/envs/dev/"                  # terraform.tfstate should be listed
 ```
 
@@ -120,7 +171,7 @@ sending open to any SES identity in the account. Then run `terraform apply`.
 **1. Set the settings before the first plan or apply.**
 - `NOTIFY_FROM_EMAIL` (repository **variable**, required): the address emails come from. Use one
   you can read. Until it's set, the plan and apply workflows are skipped. Running Terraform by
-  hand? Put it in an untracked `infra/envs/dev/terraform.tfvars` (or `export
+  hand (only in an emergency, see "Where Terraform runs")? Put it in an untracked `infra/envs/dev/terraform.tfvars` (or `export
   TF_VAR_notify_from_email=...`): `notify_from_email = "hello@example.org"`.
 - Optional Google sign-in (see step 4 for where the values come from): the repository **variable**
   `GOOGLE_CLIENT_ID` and the repository **secret** `GOOGLE_CLIENT_SECRET`. By hand, use
@@ -340,7 +391,9 @@ account can delete everything themselves from `/my`.
 ### Recreating the Events table
 
 To prove the table is fully defined in code (issue #8), turn deletion protection off, destroy just
-the table, and create it again. This deletes every event in it.
+the table, and create it again. This deletes every event in it. It needs `-target`, which the
+workflow doesn't do, so it's a local run: follow "Where Terraform runs → In an emergency" (same
+inputs as CI), and only do it when there's a real reason to.
 
 ```bash
 cd infra/envs/dev
@@ -478,7 +531,8 @@ To stop using the domain, set `USE_SITE_DOMAIN` back to `false` and apply. Clear
 
 ## Running Terraform from GitHub Actions
 
-After the steps above, changes to `infra/envs/dev` don't need a laptop:
+After the steps above, changes to `infra/envs/dev` don't need a laptop, and shouldn't use one
+(see "Where Terraform runs"):
 
 - **`terraform-plan.yml`** runs `terraform plan -lock=false` on every pull request that touches
   `infra/` and posts the plan as a comment (updated on each push). It only ever plans
