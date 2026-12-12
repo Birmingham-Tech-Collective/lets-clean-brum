@@ -35,6 +35,7 @@ function AccountLink() {
       class="site-nav__link site-nav__account"
       href="/my"
       aria-label={`My account (${user.name})`}
+      title={user.name}
       aria-current={current(url.split(/[?#]/)[0] === '/my')}
     >
       <span class="site-nav__account-name">{user.name}</span>
@@ -61,8 +62,10 @@ export function Header() {
     const onPointer = (e: Event) => !root.current?.contains(e.target as Node) && setOpen(false)
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        // Only take focus back if it was in the menu: someone who has tabbed on keeps their place.
+        const inside = root.current?.contains(document.activeElement)
         setOpen(false)
-        button.current?.focus()
+        if (inside) button.current?.focus()
       }
     }
     document.addEventListener('pointerdown', onPointer)
@@ -100,7 +103,7 @@ export function Header() {
           </svg>
           Menu
         </button>
-        <nav id={navId} class={open ? 'site-nav site-nav--open' : 'site-nav'} aria-label="Main">
+        <nav id={navId} class={open ? 'site-nav site-nav--open' : 'site-nav'} aria-label="Main" onClick={() => setOpen(false)}>
           <a class="site-nav__link" href="/events" aria-current={current(path.startsWith('/events'))}>
             Clean-ups
           </a>

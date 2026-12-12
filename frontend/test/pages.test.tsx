@@ -286,7 +286,7 @@ describe('navigation', () => {
 
   it('moves focus to the main content after following a link', async () => {
     renderAt('/')
-    await userEvent.click(screen.getByRole('link', { name: 'Browse all clean-ups' }))
+    await userEvent.click(screen.getByRole('link', { name: 'See all clean-ups' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Clean-ups' })).toBeInTheDocument()
     expect(document.getElementById('main')).toHaveFocus()
   })

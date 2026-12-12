@@ -65,6 +65,15 @@ describe('the account link in the header', () => {
     expect(screen.queryByRole('link', { name: 'Admin' })).toBeNull()
   })
 
+  it('puts an Admin link in the footer for moderators on any page', async () => {
+    renderAs(MO, '/events')
+    const footer = screen.getByRole('contentinfo')
+    expect(within(footer).getByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin')
+    cleanup()
+    renderAs(OLIVIA, '/events')
+    expect(within(screen.getByRole('contentinfo')).queryByRole('link', { name: 'Admin' })).toBeNull()
+  })
+
   it('signs out from /my, leaving without bouncing to sign-in', async () => {
     const { auth } = renderAs(OLIVIA, '/my')
     await screen.findByRole('heading', { name: 'My clean-ups' })
@@ -76,6 +85,8 @@ describe('the account link in the header', () => {
   })
 })
 
+// jsdom doesn't load the stylesheet, so these check the state (aria-expanded and the open class);
+// the closed menu being display:none is checked in a real browser (see the PR).
 describe('the menu on small screens', () => {
   const menuButton = () => screen.getByRole('button', { name: 'Menu' })
 
@@ -114,6 +125,28 @@ describe('the menu on small screens', () => {
     expect(await screen.findByRole('heading', { name: 'Reported litter' })).toBeInTheDocument()
     expect(menuButton()).toHaveAttribute('aria-expanded', 'false')
     expect(document.getElementById('main')).toHaveFocus()
+  })
+
+  it('closes when you tap the link for the page you are already on', async () => {
+    renderAt('/events')
+    await userEvent.click(menuButton())
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Clean-ups' }))
+    expect(menuButton()).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('leaves focus alone on Escape when it is not in the menu', async () => {
+    renderAt('/')
+    await userEvent.click(menuButton())
+    const main = document.getElementById('main')!
+    main.focus()
+    await userEvent.keyboard('{Escape}')
+    expect(menuButton()).toHaveAttribute('aria-expanded', 'false')
+    expect(menuButton()).not.toHaveFocus()
+  })
+
+  it('shows the full name as a tooltip on the account link', async () => {
+    renderAs(OLIVIA, '/')
+    expect(screen.getByRole('link', { name: /My account/ })).toHaveAttribute('title', 'Olivia Organiser')
   })
 
   it('has the links, one button and the account, and no Report litter button', async () => {
