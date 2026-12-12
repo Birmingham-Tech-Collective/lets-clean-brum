@@ -11,9 +11,10 @@
 # letscleanbrum.birminghamtechcollective.org), then USE_SITE_DOMAIN = true once its certificate is
 # issued. Changing a variable doesn't start a run: start one from the Actions tab (Run workflow).
 #
-# The repository is public, so its Actions logs are too: the AWS account ID and the sender address
-# are masked (shown as ***), and the apply and its outputs are also filtered to placeholders in case
-# a value slips past the mask. See "Running Terraform from GitHub Actions" in infra/README.md.
+# The repository is public, so its Actions logs are too. Two repository secrets, AWS_ACCOUNT_ID and
+# NOTIFY_FROM_EMAIL (copies of values the variables hold), make GitHub mask the account ID and the
+# sender address as ***; the apply and its outputs are also filtered to placeholders in case a value
+# slips past the mask. See "Running Terraform from GitHub Actions" in infra/README.md.
 name: Terraform apply
 
 on:
@@ -40,6 +41,11 @@ jobs:
       contents: read
       id-token: write # for the OIDC token AWS exchanges for temporary credentials
     timeout-minutes: 30
+    # Copies of the account ID and sender address, kept as secrets so GitHub masks them in this
+    # job's log (see "What they show in public" in infra/README.md). Also read by redact.sh.
+    env:
+      MASK_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+      MASK_FROM_EMAIL: ${{ secrets.NOTIFY_FROM_EMAIL }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -47,22 +53,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Variables aren't secret, so GitHub prints them as they are. Mask the account ID (taken from
-      # the role's ARN) and the sender address first, so every later step, Terraform's output
-      # included, shows *** instead. This step's own (collapsed) header is the one place they show.
-      - name: Mask account details
+      # GitHub masks secrets everywhere in a job's log, step headers included, so the job-level
+      # MASK_* values (the AWS_ACCOUNT_ID and NOTIFY_FROM_EMAIL secrets, copies of what the variables
+      # hold) hide the account ID in the role ARN and the sender address. If they went missing or
+      # out of step with the variables, the log would show both again, so stop here.
+      - name: Check the masking secrets
         env:
           ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
           FROM_EMAIL: ${{ vars.NOTIFY_FROM_EMAIL }}
         run: |
-          account_id=$(cut -d: -f5 <<<"$ROLE_ARN")
-          if ! [[ $account_id =~ ^[0-9]{12}$ ]]; then echo "AWS_ROLE_ARN isn't a role ARN"; exit 1; fi
-          echo "::add-mask::$account_id"
-          echo "::add-mask::$FROM_EMAIL"
-          echo "::add-mask::${FROM_EMAIL,,}"
-          # For the redact filter below.
-          echo "ACCOUNT_ID=$account_id" >> "$GITHUB_ENV"
-          echo "FROM_EMAIL=$FROM_EMAIL" >> "$GITHUB_ENV"
+          if [[ ! $MASK_ACCOUNT_ID =~ ^[0-9]{12}$ || $ROLE_ARN != arn:aws:iam::$MASK_ACCOUNT_ID:* ]]; then
+            echo "::error::Set the AWS_ACCOUNT_ID repository secret to the account ID in AWS_ROLE_ARN"; exit 1
+          fi
+          if [[ -z $MASK_FROM_EMAIL || $FROM_EMAIL != "$MASK_FROM_EMAIL" ]]; then
+            echo "::error::Set the NOTIFY_FROM_EMAIL repository secret to the NOTIFY_FROM_EMAIL variable's value"; exit 1
+          fi
+          echo "::add-mask::${MASK_FROM_EMAIL,,}" # Terraform may show it lower-cased
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:

@@ -216,6 +216,7 @@ variables → Actions). The first three rows should already be set from step 1:
 | Name | Kind | Value |
 |---|---|---|
 | `NOTIFY_FROM_EMAIL` | variable | the sender address (needed before the first plan or apply) |
+| `NOTIFY_FROM_EMAIL` | **secret** | the same address again, so logs mask it (see "What they show in public" below) |
 | `GOOGLE_CLIENT_ID` | variable | from the Google Cloud console (optional) |
 | `GOOGLE_CLIENT_SECRET` | **secret** | from the Google Cloud console (optional) |
 | `COGNITO_DOMAIN` | variable | `terraform -chdir=infra/envs/dev output -raw cognito_domain` |
@@ -550,14 +551,28 @@ workflows don't advertise them:
 - The plan comment lists only the resources that change (`# aws_… will be updated in-place`) and
   the `Plan:` line, or the errors if the plan failed, never their attributes. The full plan is in
   the run's log.
-- Each job first masks the account ID (from the role ARN) and the sender address, so GitHub shows
-  them as `***` in every later step. The plan, the apply and `terraform output` also go through
+- GitHub prints repository *variables* as they are, but masks *secrets* (as `***`) everywhere in
+  a job's log, step headers included. So the account ID and the address are also kept in two
+  repository **secrets**, `AWS_ACCOUNT_ID` and `NOTIFY_FROM_EMAIL`, and every workflow job that
+  signs in to AWS (Terraform plan and apply, backend and frontend deploy) reads them as
+  `MASK_ACCOUNT_ID` / `MASK_FROM_EMAIL`. That hides the account ID inside the role ARN and bucket
+  names, and the address wherever it's printed. `configure-aws-credentials` also has
+  `mask-aws-account-id: true`.
+- The plan, the apply and `terraform output` also go through
   [`.github/scripts/redact.sh`](../.github/scripts/redact.sh), which swaps them for `<account-id>`
-  and `<notify-from-email>`, plus any other account ID in an ARN and any email address. The comment
-  is redacted the same way before it's posted (GitHub masks logs, not comments).
-- One place still shows them: the header of the *Mask account details* step itself, because GitHub
-  prints repository variables as they are. To hide that too, the role ARNs and the address would
-  have to be secrets rather than variables.
+  and `<notify-from-email>`, plus any other account ID in an ARN and any email address, in case
+  something slips past the exact-match masking. The comment is redacted the same way before it's
+  posted (GitHub masks logs, not comments).
+
+The variables stay too: the workflows' `if:` switches and `TF_VAR_notify_from_email` read them, and
+secrets can't be used in an `if:`. Keep the secrets in step with them: the Terraform workflows'
+*Check the masking secrets* step fails the run if a secret is missing or no longer matches. To set
+them from the variables without printing either value:
+
+```bash
+gh variable get AWS_ROLE_ARN | cut -d: -f5 | gh secret set AWS_ACCOUNT_ID
+gh variable get NOTIFY_FROM_EMAIL | gh secret set NOTIFY_FROM_EMAIL
+```
 
 Other IDs in the plan (CloudFront, API Gateway, Cognito) are left alone: the site's own code
 contains them anyway.
@@ -604,6 +619,8 @@ To switch them on:
 
    Then the account variables and secrets in "Accounts, sign-ups and emails" above and, if you
    want the site on its own domain, `SITE_DOMAIN` and `USE_SITE_DOMAIN` ("Custom domain" above).
+4. Add the two masking **secrets**, `AWS_ACCOUNT_ID` and `NOTIFY_FROM_EMAIL`, with the commands in
+   "What they show in public" above. The Terraform workflows fail without them.
 
 Until `AWS_ROLE_ARN` and `AWS_PLAN_ROLE_ARN` are set, the AWS workflows are skipped, so the
 repository works without an AWS account.
