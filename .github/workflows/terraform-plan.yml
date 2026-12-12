@@ -10,6 +10,8 @@
 #   NOTIFY_FROM_EMAIL  variable, required (the plan is skipped without it): the sender address
 #   GOOGLE_CLIENT_ID   variable, optional: turns on Google sign-in (the plan uses a placeholder
 #                      secret; only terraform-apply.yml gets the real GOOGLE_CLIENT_SECRET)
+#   SITE_DOMAIN        variable, optional: the site's own domain (infra/README.md, "Custom domain")
+#   USE_SITE_DOMAIN    variable, optional: true to serve the site on SITE_DOMAIN
 #
 # The path filter covers all of infra/, but only infra/envs/dev is planned: infra/bootstrap is
 # always applied by hand and never touched by CI.
@@ -67,6 +69,8 @@ jobs:
           TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}
           TF_VAR_google_client_secret: ${{ vars.GOOGLE_CLIENT_ID != '' && 'plan-placeholder' || '' }}
           TF_VAR_notify_from_email: ${{ vars.NOTIFY_FROM_EMAIL }}
+          TF_VAR_site_domain: ${{ vars.SITE_DOMAIN }}
+          TF_VAR_use_site_domain: ${{ vars.USE_SITE_DOMAIN == 'true' }}
         run: |
           set -o pipefail
           terraform plan -input=false -no-color -lock=false 2>&1 | tee plan.txt

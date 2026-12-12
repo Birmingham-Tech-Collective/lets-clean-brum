@@ -101,8 +101,9 @@ resource "aws_cognito_user_pool_client" "web" {
   allowed_oauth_scopes                 = ["openid", "email", "profile"]
   supported_identity_providers         = concat(["COGNITO"], aws_cognito_identity_provider.google[*].provider_name)
 
-  callback_urls = concat(["${local.site_url}/auth/callback"], [for o in var.cognito_extra_callback_origins : "${o}/auth/callback"])
-  logout_urls   = concat(["${local.site_url}/"], [for o in var.cognito_extra_callback_origins : "${o}/"])
+  # Both the custom domain (once in use) and the *.cloudfront.net address may sign in.
+  callback_urls = [for o in concat(local.site_origins, var.cognito_extra_callback_origins) : "${o}/auth/callback"]
+  logout_urls   = [for o in concat(local.site_origins, var.cognito_extra_callback_origins) : "${o}/"]
 
   explicit_auth_flows           = ["ALLOW_REFRESH_TOKEN_AUTH", "ALLOW_USER_SRP_AUTH"]
   prevent_user_existence_errors = "ENABLED"

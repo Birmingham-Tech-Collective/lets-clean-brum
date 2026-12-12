@@ -28,6 +28,34 @@ output "site_url" {
   value       = local.site_url
 }
 
+output "cloudfront_url" {
+  description = "The generated *.cloudfront.net address. It keeps working after the switch to site_domain."
+  value       = local.cloudfront_url
+}
+
+output "site_domain_certificate_status" {
+  description = "The site_domain certificate's status: PENDING_VALIDATION until the certificate-check record is found, then ISSUED (time to set use_site_domain). Null without site_domain."
+  value       = var.site_domain == "" ? null : aws_acm_certificate.site[0].status
+}
+
+output "site_domain_dns_records" {
+  description = "The DNS records to add for site_domain, wherever the domain's DNS is managed. Names end in a dot: most DNS providers want just the part before the domain (e.g. letscleanbrum)."
+  value = var.site_domain == "" ? [] : concat(
+    [for o in aws_acm_certificate.site[0].domain_validation_options : {
+      purpose = "Certificate check: lets AWS issue the certificate and renew it each year. Leave it in place."
+      type    = o.resource_record_type
+      name    = o.resource_record_name
+      value   = o.resource_record_value
+    }],
+    [{
+      purpose = "The site: points the domain at CloudFront."
+      type    = "CNAME"
+      name    = "${var.site_domain}."
+      value   = "${aws_cloudfront_distribution.web.domain_name}."
+    }],
+  )
+}
+
 output "web_bucket_name" {
   description = "Where the frontend build is uploaded (frontend/scripts/deploy.sh)."
   value       = aws_s3_bucket.web.bucket
