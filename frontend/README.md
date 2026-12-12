@@ -9,7 +9,7 @@ src/
   domain/      Types, status labels, en-GB date formatting, weekend grouping, form rules. No UI.
   api/         EventsApi interface, HttpEventsApi (the real backend), InMemoryEventsApi (the mock).
   auth/        AuthClient interface, CognitoAuthClient (Hosted UI + PKCE), DevAuthClient (fake users).
-  components/  Layout, account menu, event form, sign-up panel, event rows, status pills, states.
+  components/  Layout (header with a Menu button on phones), event form, sign-up panel, event rows, status pills, states.
   pages/       Home, Clean-ups list, Detail, Organise, Edit, Sign in, Callback, My, Confirm,
                Unsubscribe, Admin, Not found.
   hooks/       Small helpers: data loading, document title, the clock.

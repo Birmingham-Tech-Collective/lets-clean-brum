@@ -29,11 +29,7 @@ const mine = (overrides: Partial<StoredEvent> = {}) =>
 
 const path = () => window.location.pathname + window.location.search
 
-async function openMenu() {
-  await userEvent.click(screen.getByRole('button', { name: /Account menu for/ }))
-}
-
-describe('the account menu in the header', () => {
+describe('the account link in the header', () => {
   it('offers "Sign in" to guests, remembering where they were', async () => {
     renderAt('/events')
     const link = screen.getByRole('link', { name: 'Sign in' })
@@ -41,64 +37,90 @@ describe('the account menu in the header', () => {
     expect(screen.queryByRole('button', { name: /Account menu/ })).toBeNull()
   })
 
-  it('shows the name with My clean-ups and Sign out, and no Admin for non-moderators', async () => {
+  it('is a plain link to /my with the name, not a dropdown', async () => {
     renderAs(OLIVIA, '/')
-    const button = screen.getByRole('button', { name: 'Account menu for Olivia Organiser' })
-    expect(button).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('link', { name: 'My clean-ups' })).toBeNull() // closed: hidden
-    await userEvent.click(button)
-    expect(button).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByRole('link', { name: 'My clean-ups' })).toHaveAttribute('href', '/my')
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
-    expect(screen.getByText('olivia@example.com')).toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    const link = within(nav).getByRole('link', { name: 'My account (Olivia Organiser)' })
+    expect(link).toHaveAttribute('href', '/my')
+    expect(link).toHaveTextContent('Olivia Organiser')
+    expect(screen.queryByRole('button', { name: /Account menu/ })).toBeNull()
+    expect(within(nav).queryByRole('button', { name: 'Sign out' })).toBeNull()
+    expect(within(nav).queryByRole('link', { name: 'Sign in' })).toBeNull()
+    expect(within(nav).queryByRole('link', { name: 'Admin' })).toBeNull()
+  })
+
+  it('marks it as the current page on /my', async () => {
+    renderAs(OLIVIA, '/my')
+    await screen.findByRole('heading', { name: 'My clean-ups' })
+    expect(screen.getByRole('link', { name: /My account/ })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('has Admin for moderators on /my and in the footer, and not for others', async () => {
+    renderAs(MO, '/my')
+    await screen.findByRole('heading', { name: 'My clean-ups' })
+    expect(screen.getAllByRole('link', { name: 'Admin' }).map((l) => l.getAttribute('href'))).toEqual(['/admin', '/admin'])
+    cleanup()
+    renderAs(OLIVIA, '/my')
+    await screen.findByRole('heading', { name: 'My clean-ups' })
     expect(screen.queryByRole('link', { name: 'Admin' })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
   })
 
-  it('adds Admin for moderators', async () => {
-    renderAs(MO, '/')
-    await openMenu()
-    expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin')
-  })
-
-  it('closes with Escape and gives focus back to the button', async () => {
-    renderAs(OLIVIA, '/')
-    await openMenu()
-    await userEvent.keyboard('{Escape}')
-    const button = screen.getByRole('button', { name: /Account menu/ })
-    expect(button).toHaveAttribute('aria-expanded', 'false')
-    expect(button).toHaveFocus()
-  })
-
-  it('closes when you click elsewhere or tab away', async () => {
-    renderAs(OLIVIA, '/')
-    await openMenu()
-    await userEvent.click(document.body)
-    expect(screen.getByRole('button', { name: /Account menu/ })).toHaveAttribute('aria-expanded', 'false')
-    await openMenu()
-    await userEvent.tab() // My clean-ups
-    await userEvent.tab() // Sign out
-    await userEvent.tab() // off the end of the menu
-    expect(screen.getByRole('button', { name: /Account menu/ })).toHaveAttribute('aria-expanded', 'false')
-  })
-
-  it('signs out, and leaves a page that needs an account without bouncing to sign-in', async () => {
+  it('signs out from /my, leaving without bouncing to sign-in', async () => {
     const { auth } = renderAs(OLIVIA, '/my')
     await screen.findByRole('heading', { name: 'My clean-ups' })
-    await openMenu()
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     await waitFor(() => expect(auth.currentUser()).toBeNull())
     expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument()
     expect(path()).toBe('/')
     expect(document.getElementById('main')).toHaveFocus()
   })
+})
 
-  it('closes after following a link', async () => {
-    renderAs(OLIVIA, '/')
-    await openMenu()
-    await userEvent.click(screen.getByRole('link', { name: 'My clean-ups' }))
-    expect(await screen.findByRole('heading', { name: 'My clean-ups' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Account menu/ })).toHaveAttribute('aria-expanded', 'false')
+describe('the menu on small screens', () => {
+  const menuButton = () => screen.getByRole('button', { name: 'Menu' })
+
+  it('is a disclosure button that controls the main navigation', async () => {
+    renderAt('/')
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    expect(menuButton()).toHaveAttribute('aria-expanded', 'false')
+    expect(menuButton()).toHaveAttribute('aria-controls', nav.id)
+    expect(nav).not.toHaveClass('site-nav--open')
+    await userEvent.click(menuButton())
+    expect(menuButton()).toHaveAttribute('aria-expanded', 'true')
+    expect(nav).toHaveClass('site-nav--open')
+    await userEvent.click(menuButton())
+    expect(menuButton()).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('closes with Escape and gives focus back to the button', async () => {
+    renderAt('/')
+    await userEvent.click(menuButton())
+    await userEvent.keyboard('{Escape}')
+    expect(menuButton()).toHaveAttribute('aria-expanded', 'false')
+    expect(menuButton()).toHaveFocus()
+  })
+
+  it('closes when you click elsewhere', async () => {
+    renderAt('/')
+    await userEvent.click(menuButton())
+    await userEvent.click(document.body)
+    expect(menuButton()).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('closes after following a link, and the page gets the focus', async () => {
+    renderAt('/')
+    await userEvent.click(menuButton())
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Reports' }))
+    expect(await screen.findByRole('heading', { name: 'Reported litter' })).toBeInTheDocument()
+    expect(menuButton()).toHaveAttribute('aria-expanded', 'false')
+    expect(document.getElementById('main')).toHaveFocus()
+  })
+
+  it('has the links, one button and the account, and no Report litter button', async () => {
+    renderAt('/')
+    const nav = within(screen.getByRole('navigation', { name: 'Main' }))
+    expect(nav.getAllByRole('link').map((l) => l.textContent)).toEqual(['Clean-ups', 'Reports', 'Organise a clean-up', 'Sign in'])
+    expect(nav.queryByRole('link', { name: 'Report litter' })).toBeNull()
   })
 })
 
@@ -106,15 +128,14 @@ describe('sign-in page (dev)', () => {
   it('lets you pick a demo user, then goes back where you were', async () => {
     renderAt('/signin?next=%2Fevents%2Fsample-1')
     await userEvent.click(screen.getByRole('button', { name: /Sign in as Olivia Organiser/ }))
-    expect(await screen.findByRole('button', { name: 'Account menu for Olivia Organiser' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'My account (Olivia Organiser)' })).toBeInTheDocument()
     expect(path()).toBe('/events/sample-1')
   })
 
   it('can sign in as the moderator', async () => {
     renderAt('/signin')
     await userEvent.click(screen.getByRole('button', { name: /Sign in as Mo Moderator/ }))
-    await openMenu()
-    expect(screen.getByRole('link', { name: 'Admin' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin')
   })
 
   it('lets you make someone up, checking the name and email first', async () => {
@@ -130,7 +151,7 @@ describe('sign-in page (dev)', () => {
     await userEvent.clear(screen.getByLabelText('Email address'))
     await userEvent.type(screen.getByLabelText('Email address'), 'ann@example.com')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    expect(await screen.findByRole('button', { name: 'Account menu for Ann Other' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'My account (Ann Other)' })).toBeInTheDocument()
   })
 
   it('explains why, when you were sent from /organise, and offers the clean-ups to a guest', async () => {
@@ -150,7 +171,7 @@ describe('sign-in page (dev)', () => {
       renderAt(`/signin?next=${next}`)
       expect(screen.getByRole('link', { name: 'Continue as a guest' })).toHaveAttribute('href', '/')
       await userEvent.click(screen.getByRole('button', { name: /Sign in as Olivia/ }))
-      await screen.findByRole('button', { name: /Account menu/ })
+      await screen.findByRole('link', { name: /My account/ })
       expect(path()).toBe('/')
     },
   )
@@ -159,7 +180,7 @@ describe('sign-in page (dev)', () => {
     renderAt('/signin?next=https%3A%2F%2Fevil.example')
     expect(screen.getByRole('link', { name: 'Continue as a guest' })).toHaveAttribute('href', '/')
     await userEvent.click(screen.getByRole('button', { name: /Sign in as Olivia/ }))
-    await screen.findByRole('button', { name: /Account menu/ })
+    await screen.findByRole('link', { name: /My account/ })
     expect(path()).toBe('/')
   })
 
@@ -283,7 +304,7 @@ describe('the callback page', () => {
     renderAt(`/auth/callback?code=abc&state=${state}`, undefined, auth)
     expect(await screen.findByRole('heading', { name: 'My clean-ups' })).toBeInTheDocument()
     expect(path()).toBe('/my')
-    expect(screen.getByRole('button', { name: 'Account menu for Zoë' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'My account (Zoë)' })).toBeInTheDocument()
   })
 
   it('explains what went wrong, with a way to try again or carry on as a guest', async () => {

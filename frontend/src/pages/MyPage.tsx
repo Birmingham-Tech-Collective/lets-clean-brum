@@ -13,6 +13,7 @@ import { useEventsApi } from '../hooks/useEventsApi'
 import { useLoad } from '../hooks/useLoad'
 import { useLocalNow } from '../hooks/useNow'
 import { useRequireSignIn } from '../hooks/useRequireSignIn'
+import { useSignOut } from '../hooks/useSignOut'
 import type { AuthUser } from '../domain/account'
 
 function Section({
@@ -172,13 +173,24 @@ function DeleteAccountSection() {
 /** /my: the clean-ups you've posted and the ones you're going to. */
 export function MyPage() {
   const user = useRequireSignIn()
+  const signOut = useSignOut()
   useDocumentTitle('My clean-ups')
   if (!user) return <Loading label="Taking you to sign in…" />
   return (
     <div class="container">
       <div class="admin-head">
         <h1 class="page-title">My clean-ups</h1>
-        <p class="muted">Signed in as {user.name} ({user.email}).</p>
+        <p class="muted account-line">Signed in as {user.name} ({user.email}).</p>
+        <div class="account-actions">
+          {user.is_moderator && (
+            <a class="button button--secondary" href="/admin">
+              Admin
+            </a>
+          )}
+          <button type="button" class="button button--secondary" onClick={signOut}>
+            Sign out
+          </button>
+        </div>
       </div>
       <Lists user={user} />
       <MyReports user={user} />
