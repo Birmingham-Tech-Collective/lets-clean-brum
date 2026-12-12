@@ -47,8 +47,15 @@ Actions is down, or the CI role itself is what's broken):
 2. Work from `main` exactly: `git fetch && git switch --detach origin/main`, with a clean tree.
 3. Give Terraform the same inputs as CI, for example `TF_VAR_notify_from_email`, `TF_VAR_site_domain`,
    `TF_VAR_use_site_domain=true`, `TF_VAR_google_client_id` and `TF_VAR_google_client_secret`
-   (the secret is in the Google Cloud console: GitHub won't show it back). Run `terraform plan`
-   first and make sure it changes only what you meant to change.
+   (the secret is in the Google Cloud console: GitHub won't show it back). Then plan to a file,
+   check it changes only what you meant to change, and apply exactly that plan:
+
+   ```bash
+   cd infra/envs/dev
+   terraform init -backend-config="bucket=lets-clean-brum-tfstate-<account id>"
+   terraform plan -out=emergency.tfplan
+   terraform apply emergency.tfplan
+   ```
 4. Afterwards, land any code change through a pull request. Then run **Terraform apply** from the
    Actions tab and check that it reports no changes, so CI and the state agree again.
 
