@@ -200,7 +200,7 @@ Accounts are [Amazon Cognito](https://aws.amazon.com/cognito/): a user pool with
 - **Email:** Amazon SES, with a scheduled Lambda (EventBridge Scheduler) for the morning reminders
 - **Database:** Amazon DynamoDB (NoSQL, serverless, generous always-free tier — see cost notes below)
 - **Backend hosting:** AWS Lambda (via [Mangum](https://mangum.io/) to wrap the FastAPI app) + API Gateway
-- **Frontend hosting:** Amazon S3 (static site) + CloudFront (CDN + HTTPS)
+- **Frontend hosting:** Amazon S3 (static site) + CloudFront (CDN + HTTPS), at letscleanbrum.birminghamtechcollective.org with a free ACM certificate (the DNS stays with the domain's current provider, so no Route 53 cost)
 - **Infrastructure as code:** AWS SAM or the CDK (Python) — optional for v1, but a good habit to build; makes teardown/rebuild trivial
 
 ## 6. AWS architecture (cost-optimised)

@@ -121,9 +121,17 @@ resource "aws_cloudfront_distribution" "web" {
     }
   }
 
-  # The free *.cloudfront.net certificate. A custom domain is a later, optional step.
+  # The site's own domain, once use_site_domain is on (domain.tf). The *.cloudfront.net address
+  # keeps working either way.
+  aliases = var.use_site_domain ? [var.site_domain] : []
+
+  # The free *.cloudfront.net certificate, or the domain's ACM certificate. SNI is free (a
+  # dedicated IP costs $600 a month), and every browser in use supports it.
   viewer_certificate {
-    cloudfront_default_certificate = true
+    cloudfront_default_certificate = var.use_site_domain ? null : true
+    acm_certificate_arn            = var.use_site_domain ? aws_acm_certificate_validation.site[0].certificate_arn : null
+    ssl_support_method             = var.use_site_domain ? "sni-only" : null
+    minimum_protocol_version       = var.use_site_domain ? "TLSv1.2_2021" : null
   }
 }
 

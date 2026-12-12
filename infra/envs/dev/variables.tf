@@ -121,3 +121,25 @@ variable "photos_force_destroy" {
   type        = bool
   default     = false
 }
+
+variable "site_domain" {
+  description = "The site's own address, e.g. letscleanbrum.birminghamtechcollective.org (no https://). Setting it requests a certificate; the site keeps using the *.cloudfront.net address until use_site_domain is true. Leave empty for no custom domain. See \"Custom domain\" in infra/README.md."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.site_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", var.site_domain))
+    error_message = "site_domain must be a lower-case hostname, e.g. letscleanbrum.example.org (no https:// or trailing slash)."
+  }
+}
+
+variable "use_site_domain" {
+  description = "Serve the site on site_domain and use it as the site's address (email links, photo URLs, sign-in). Only set true once the DNS records from the site_domain_dns_records output are in place and the certificate shows as Issued."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.use_site_domain || var.site_domain != ""
+    error_message = "use_site_domain needs site_domain to be set."
+  }
+}

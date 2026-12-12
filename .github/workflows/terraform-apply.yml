@@ -6,6 +6,10 @@
 #
 # Also needs NOTIFY_FROM_EMAIL (repository variable: the address notification emails come from) and,
 # for "Continue with Google", GOOGLE_CLIENT_ID (variable) and GOOGLE_CLIENT_SECRET (secret).
+#
+# Optional, for the site's own domain (see "Custom domain" in infra/README.md): SITE_DOMAIN (e.g.
+# letscleanbrum.birminghamtechcollective.org), then USE_SITE_DOMAIN = true once its certificate is
+# issued. Changing a variable doesn't start a run: start one from the Actions tab (Run workflow).
 name: Terraform apply
 
 on:
@@ -57,6 +61,8 @@ jobs:
           TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}
           TF_VAR_google_client_secret: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           TF_VAR_notify_from_email: ${{ vars.NOTIFY_FROM_EMAIL }}
+          TF_VAR_site_domain: ${{ vars.SITE_DOMAIN }}
+          TF_VAR_use_site_domain: ${{ vars.USE_SITE_DOMAIN == 'true' }}
         run: terraform apply -input=false -auto-approve -lock-timeout=5m
 
       - name: Show the outputs

@@ -32,6 +32,17 @@ terraform init
 terraform apply
 ```
 
+**Sharing an account with another project** (this app uses the same account as
+[deaf-social](https://github.com/Birmingham-Tech-Collective/deaf-social)): nothing here clashes
+with it by name, since everything is called `lets-clean-brum-...`. Two settings in
+`terraform.tfvars` matter:
+
+- `create_github_oidc_provider = false`: an account has only one GitHub identity provider, and
+  deaf-social's bootstrap already made it. Without this the apply fails with *EntityAlreadyExists*.
+- `budget_limit_usd`: the budget counts **the whole account's** spend, deaf-social's included, so
+  set it above what the account already costs a month (see **Billing → Bills**) or it alerts
+  straight away.
+
 This creates:
 
 - **The state bucket** `lets-clean-brum-tfstate-<account id>`: private, versioned, encrypted,
@@ -86,7 +97,7 @@ and commit the changed lock file.
 | File | Resources |
 |---|---|
 | `dynamodb.tf` | The `lets-clean-brum-dev-events` table: partition key `event_id`, on-demand billing, point-in-time recovery on. Deletion protection is on; set `events_deletion_protection = false` before destroying it. |
-| `frontend.tf` | A private S3 bucket for the built frontend, and a CloudFront distribution in front of it: HTTPS on the free `*.cloudfront.net` address, origin access control (only CloudFront can read the bucket), long caching for hashed files, security headers, and every app route (`/events/…`, `/admin`) answered with `index.html`. Cheapest price class (Europe and North America). |
+| `frontend.tf` | A private S3 bucket for the built frontend, and a CloudFront distribution in front of it: HTTPS on the free `*.cloudfront.net` address (and the site's own domain once it's switched on, see `domain.tf`), origin access control (only CloudFront can read the bucket), long caching for hashed files, security headers, and every app route (`/events/…`, `/admin`) answered with `index.html`. Cheapest price class (Europe and North America). |
 | `lambda.tf` | The `lets-clean-brum-dev-api` Lambda (Python 3.12, arm64) running FastAPI through Mangum; its log group (14 days); a role that can only use the events, signups and reports tables, read and write report photos in the photos bucket, delete users from the user pool (account deletion), send email from the verified address and write its own logs; and an API Gateway **HTTP API** with CORS and throttling (10 requests/second, bursts of 20) in front of it. |
 | `dynamodb.tf` (continued) | The `lets-clean-brum-dev-signups` table: partition key `event_id`, sort key `signup_id`, indexes `by_email` and `by_token`, on-demand, point-in-time recovery and deletion protection on, and a time-to-live on `expires_at` so unconfirmed sign-ups clear themselves. |
 | `cognito.tf` | Accounts: a Cognito user pool (Lite tier) with email as the username, self sign-up and a `moderators` group; the hosted sign-in page at `<prefix>.auth.eu-west-2.amazoncognito.com`; a public app client for the frontend (authorization code flow with PKCE); and, once `google_client_id` is set, Google as an identity provider. |
@@ -94,6 +105,7 @@ and commit the changed lock file.
 | `photos.tf` | The private `lets-clean-brum-dev-photos-<account id>` bucket for report photos: all public access blocked, owner-enforced, SSE-S3, **no versioning**, uploads under `staged/` expire after a day (24 to 48 hours in practice: S3 lifecycle rules run once a day at midnight UTC), incomplete multipart uploads are aborted, and a bucket policy that lets only the CloudFront distribution read `photos/*`. Its own origin access control. `frontend.tf` adds the bucket as a second origin and a `photos/*` behaviour (GET/HEAD, the managed caching policy; the SPA rewrite is not attached). |
 | `ses.tf` | The verified sender address for notification emails (`notify_from_email`). |
 | `reminders.tf` | The `lets-clean-brum-dev-reminders` Lambda (same code as the API, handler `reminders_handler`) with its own role and log group, and an EventBridge Scheduler schedule that runs it at 07:00 Europe/London every day. |
+| `domain.tf` | Optional: a free ACM certificate in `us-east-1` for the site's own domain (`site_domain`), and a check that it's issued before CloudFront uses it (`use_site_domain`). A second AWS provider, `aws.us_east_1` in `versions.tf`, is used for nothing else. See "Custom domain" below. |
 
 ### Accounts, sign-ups and emails
 
@@ -395,6 +407,75 @@ curl -sI "$SITE/events/anything" | head -1     # HTTP/2 200: app routes open the
 curl -sI "https://$BUCKET.s3.amazonaws.com/index.html" | head -1   # 403: S3 itself refuses
 ```
 
+### Custom domain
+
+The site can live at its own address, e.g. **https://letscleanbrum.birminghamtechcollective.org**,
+as well as the generated `*.cloudfront.net` one. The domain's DNS stays wherever it's managed now
+(Cloudflare, the registrar, ...): there's no Route 53 hosted zone, so nothing extra to pay. The
+certificate is free and AWS renews it each year by itself.
+
+It's switched on in two steps, so an apply never sits waiting for DNS. In CI both settings are
+repository variables (**Settings → Secrets and variables → Actions → Variables**). Changing a
+variable doesn't start a run, so after each step run **Terraform apply** from the Actions tab
+(**Run workflow**). Locally, put them in `terraform.tfvars` or pass `-var` instead.
+
+0. **Re-apply the bootstrap by hand** (`cd infra/bootstrap && terraform apply`). The CI roles need
+   permission to request and read the certificate, which earlier bootstraps didn't give them.
+
+1. **Request the certificate.** Set `SITE_DOMAIN` to `letscleanbrum.birminghamtechcollective.org`
+   (Terraform variable `site_domain`) and run the apply. Nothing visible changes yet. The
+   `site_domain_dns_records` output, printed at the end of the apply's log, lists two CNAME
+   records:
+
+   | Purpose | Name (most DNS providers want just this part) | Value |
+   |---|---|---|
+   | Certificate check: AWS looks for it to issue the certificate, and again at each renewal. **Leave it in place.** | `_<random>.letscleanbrum` | `_<random>.acm-validations.aws.` |
+   | The site | `letscleanbrum` | `d<id>.cloudfront.net.` |
+
+   Add both where the domain's DNS is managed. The names end in the domain
+   (`...birminghamtechcollective.org.`); most providers add that part themselves, so type only
+   what comes before it. Some notes:
+
+   - **Cloudflare:** set both records to **DNS only** (grey cloud), not Proxied. CloudFront has
+     to see the requests itself, and ACM has to see the real record.
+   - **CAA records:** if the domain has any (they say which authorities may issue certificates
+     for it), one must allow Amazon: `0 issue "amazon.com"`. With no CAA records at all there's
+     nothing to do.
+   - Until step 2 the site's record leads to an error page from CloudFront. That's expected.
+
+2. **Switch it on.** Within a few minutes to an hour of adding the records, the certificate is
+   issued. Check with either of these:
+
+   ```bash
+   terraform -chdir=infra/envs/dev output -raw site_domain_certificate_status   # after an apply or refresh: ISSUED
+   aws acm list-certificates --region us-east-1 \
+     --query "CertificateSummaryList[?DomainName=='letscleanbrum.birminghamtechcollective.org'].Status"
+   ```
+
+   Then set `USE_SITE_DOMAIN` to `true` (Terraform variable `use_site_domain`) and run the apply.
+   CloudFront answers on the domain with the certificate (TLS 1.2 or later, SNI), and the domain
+   becomes the site's address: links in emails, photo addresses, CORS and the sign-in page's
+   allowed return addresses. The `*.cloudfront.net` address keeps working (and can still sign in)
+   so links already shared don't break. Distribution changes take a few minutes to reach every
+   CloudFront edge. If the certificate isn't issued yet, the apply fails after 10 minutes and
+   changes nothing: check the records and run it again.
+
+Nothing in the frontend changes: it works out its own address from the browser, so there's no
+need to rebuild it. Google sign-in doesn't change either (its redirect goes to the Cognito domain,
+not the site), though you may want to update the home page and privacy policy links on Google's
+consent screen to the new address.
+
+Check it:
+
+```bash
+SITE=$(terraform -chdir=infra/envs/dev output -raw site_url)   # https://letscleanbrum.birminghamtechcollective.org
+curl -sI "$SITE/" | head -1                  # HTTP/2 200
+curl -sI "$SITE/events/anything" | head -1   # HTTP/2 200
+```
+
+To stop using the domain, set `USE_SITE_DOMAIN` back to `false` and apply. Clear `SITE_DOMAIN` too
+(and apply again) to delete the certificate, then remove the two DNS records.
+
 ## Running Terraform from GitHub Actions
 
 After the steps above, changes to `infra/envs/dev` don't need a laptop:
@@ -430,7 +511,8 @@ To switch them on:
    | `AWS_PLAN_ROLE_ARN` | `terraform -chdir=infra/bootstrap output -raw github_actions_plan_role_arn` |
    | `TF_STATE_BUCKET` | `terraform -chdir=infra/bootstrap output -raw state_bucket_name` |
 
-   Then the account variables and secrets in "Accounts, sign-ups and emails" above.
+   Then the account variables and secrets in "Accounts, sign-ups and emails" above and, if you
+   want the site on its own domain, `SITE_DOMAIN` and `USE_SITE_DOMAIN` ("Custom domain" above).
 
 Until `AWS_ROLE_ARN` and `AWS_PLAN_ROLE_ARN` are set, the AWS workflows are skipped, so the
 repository works without an AWS account.
@@ -438,7 +520,7 @@ repository works without an AWS account.
 **What the apply role can do.** Only manage resources named `lets-clean-brum-dev-*`, read and write
 `envs/` state in the state bucket, and manage CloudFront, API Gateway and Cognito user pools (their
 IDs are generated, so they can't be narrowed by name), plus SES email identities (named after the
-address). It can only create IAM roles that carry the
+address) and ACM certificates in `us-east-1`, for the site's own domain. It can only create IAM roles that carry the
 `lets-clean-brum-app-role-boundary` permissions boundary, which allows nothing beyond the app's
 tables, sending email, starting the app's functions and writing logs, so a workflow can't hand itself more power. It can attach that boundary to an
 existing app role, but never remove it or use a different one.

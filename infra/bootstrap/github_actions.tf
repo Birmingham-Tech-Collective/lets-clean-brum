@@ -342,6 +342,53 @@ data "aws_iam_policy_document" "github_actions" {
     resources = ["*"]
   }
 
+  # The site's own domain: a certificate in us-east-1, the only region CloudFront takes them from.
+  # Requesting one can't be narrowed to a resource (the ARN doesn't exist yet), only to the region.
+  statement {
+    sid       = "RequestCertificates"
+    actions   = ["acm:RequestCertificate"]
+    resources = ["*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = ["us-east-1"]
+    }
+  }
+
+  # Certificate ARNs use generated IDs too. Listing is account-wide; CloudFront checks the caller
+  # can see the certificate when it's attached to the distribution.
+  statement {
+    sid = "Certificates"
+    actions = [
+      "acm:DescribeCertificate",
+      "acm:GetCertificate",
+      "acm:ListTagsForCertificate",
+      "acm:AddTagsToCertificate",
+    ]
+    resources = ["arn:aws:acm:us-east-1:${local.account_id}:certificate/*"]
+  }
+
+  # The account may hold other projects' certificates (it's shared with deaf-social), so deleting
+  # or untagging one needs this project's Project tag, which envs/dev's default_tags put on it.
+  statement {
+    sid       = "OwnCertificates"
+    actions   = ["acm:DeleteCertificate", "acm:RemoveTagsFromCertificate"]
+    resources = ["arn:aws:acm:us-east-1:${local.account_id}:certificate/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Project"
+      values   = [var.project]
+    }
+  }
+
+  statement {
+    sid       = "ListCertificates"
+    actions   = ["acm:ListCertificates"]
+    resources = ["*"]
+  }
+
   statement {
     sid = "AppRolesRead"
     actions = [
@@ -511,6 +558,12 @@ data "aws_iam_policy_document" "github_actions_plan" {
     sid       = "CloudFrontRead"
     actions   = ["cloudfront:Get*", "cloudfront:List*", "cloudfront:Describe*"]
     resources = ["*"]
+  }
+
+  statement {
+    sid       = "CertificatesRead"
+    actions   = ["acm:DescribeCertificate", "acm:GetCertificate", "acm:ListTagsForCertificate"]
+    resources = ["arn:aws:acm:us-east-1:${local.account_id}:certificate/*"]
   }
 
   statement {
