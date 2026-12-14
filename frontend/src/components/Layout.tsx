@@ -110,6 +110,9 @@ export function Header() {
           <a class="site-nav__link" href="/reports" aria-current={current(path.startsWith('/reports'))}>
             Reports
           </a>
+          <a class="site-nav__link" href="/our-work" aria-current={current(path.startsWith('/our-work'))}>
+            Our work
+          </a>
           <a class="button button--primary site-nav__cta" href="/organise" aria-current={current(path === '/organise')}>
             Organise a clean-up
           </a>

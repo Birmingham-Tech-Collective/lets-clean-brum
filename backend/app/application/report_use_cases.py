@@ -9,7 +9,9 @@ from app.application.permissions import (
     can_delete_report,
     can_edit_report,
     can_moderate_report,
+    can_unresolve_report,
     can_view_report,
+    is_reporter,
 )
 from app.application.ports import (
     Clock,
@@ -20,7 +22,7 @@ from app.application.ports import (
     PhotoStorage,
     ReportRepository,
 )
-from app.application.validation import check_place_id, check_text
+from app.application.validation import check_optional_text, check_place_id, check_text
 from app.domain import (
     REPORT_ID_SHAPE,
     Event,
@@ -371,6 +373,107 @@ class UpdateReport(_ReportReader):
         raise ReportConflict(report.report_id)
 
 
+@dataclass(frozen=True, slots=True)
+class NewResolution:
+    photo_ids: tuple[str, ...]
+    note: str | None = None
+
+
+class ResolveReport(_ReportReader):
+    """The person who reported litter (or a moderator) marks it cleaned, with a new photo of the
+    spot (up to 4, uploaded first like a report's) and an optional note. It goes live at once; a
+    moderator can hide it. Any clean-up organised for the report is let go (it carries on as its
+    own clean-up), so cancelling it later can't reopen a report that has been cleaned."""
+
+    def __init__(
+        self,
+        reports: ReportRepository,
+        events: EventRepository,
+        storage: PhotoStorage,
+        clock: Clock,
+    ) -> None:
+        super().__init__(reports, events)
+        self._storage = storage
+        self._clock = clock
+
+    def execute(self, report_id: str, new: NewResolution, principal: Principal) -> ReportView:
+        report = self.visible(report_id, principal)
+        if not (principal.is_moderator or is_reporter(report, principal)):
+            raise NotAllowed(
+                "Only the person who reported this, or a moderator, can mark it cleaned"
+            )
+        if report.status is ReportStatus.CLEANED:
+            raise InvalidEvent([FieldError("status", "This report is already marked as cleaned")])
+
+        errors: list[FieldError] = []
+        note = check_optional_text("note", new.note or "", errors) or None
+        photo_ids = list(dict.fromkeys(new.photo_ids))
+        if not photo_ids:
+            errors.append(FieldError("photo_ids", "Add a photo of the spot as it is now"))
+        elif len(photo_ids) > MAX_PHOTOS_PER_REPORT:
+            errors.append(
+                FieldError("photo_ids", f"At most {MAX_PHOTOS_PER_REPORT} pictures per report")
+            )
+        elif any(
+            not PHOTO_ID_SHAPE.fullmatch(p) or self._storage.staged_owner(p) != principal.user_id
+            for p in photo_ids
+        ):
+            errors.append(FieldError("photo_ids", "A picture wasn't found: upload it again"))
+        if errors:
+            raise InvalidEvent(errors)
+
+        photos: list[Photo] = []
+        try:
+            for photo_id in photo_ids:
+                key = photo_key(report_id, photo_id)
+                if not self._storage.publish(photo_id, key):
+                    raise PhotoInUse(photo_id)
+                photos.append(Photo(photo_id, key))
+            updated = self._reports.set_resolution(
+                report,
+                ReportStatus.CLEANED,
+                tuple(photos),
+                note,
+                _stamp(self._clock.now()),
+            )
+            if updated is None:  # changed, or deleted, while we were working
+                raise ReportConflict(report_id)
+        except Exception:
+            for photo in photos:  # don't leave public pictures that belong to nothing
+                self._storage.delete(photo.key)
+            raise
+        if report.event_id:
+            self._events.clear_report(report.event_id)
+        return self.view(updated)
+
+
+class UnresolveReport(_ReportReader):
+    """Take it back: the reporter or a moderator marks a cleaned report as not cleaned. The after
+    photos are deleted and it goes back to needing a clean-up. (The pictures go first: if
+    something fails part-way it can simply be repeated.)"""
+
+    def __init__(
+        self, reports: ReportRepository, events: EventRepository, storage: PhotoStorage
+    ) -> None:
+        super().__init__(reports, events)
+        self._storage = storage
+
+    def execute(self, report_id: str, principal: Principal) -> ReportView:
+        report = self.visible(report_id, principal)
+        if not can_unresolve_report(report, principal):
+            if report.status is not ReportStatus.CLEANED:
+                raise InvalidEvent([FieldError("status", "This report isn't marked as cleaned")])
+            raise NotAllowed("Only the person who reported this, or a moderator, can undo it")
+        for photo in report.after_photos:
+            self._storage.delete(photo.key)
+        updated = self._reports.set_resolution(report, ReportStatus.OPEN, (), None, None)
+        if updated is None:
+            raise ReportConflict(report_id)
+        if report.event_id:
+            self._events.clear_report(report.event_id)
+        return self.view(updated)
+
+
 class DeleteReport(_ReportReader):
     """Remove a report and its pictures. The pictures go first: if something fails part-way the
     report is still there to try again, whereas pictures left behind would be lost track of."""
@@ -385,7 +488,7 @@ class DeleteReport(_ReportReader):
         report = self.visible(report_id, principal)
         if not can_delete_report(report, principal):
             raise NotAllowed("You can't delete this report")
-        for photo in report.photos:
+        for photo in (*report.photos, *report.after_photos):
             self._storage.delete(photo.key)
         self._reports.delete(report_id)
         if report.event_id:
@@ -403,12 +506,18 @@ class DeletePhoto(_ReportReader):
         report = self.visible(report_id, principal)
         if not can_delete_report(report, principal):
             raise NotAllowed("You can't remove this picture")
-        photo = next((p for p in report.photos if p.photo_id == photo_id), None)
+        photo = next(
+            (p for p in (*report.photos, *report.after_photos) if p.photo_id == photo_id), None
+        )
         if photo is None:
             raise PhotoNotFound(photo_id)
         self._storage.delete(photo.key)  # first, so a failure can simply be repeated
-        remaining = tuple(p for p in report.photos if p.photo_id != photo_id)
-        updated = self._reports.set_photos(report_id, remaining)
+        if any(p.photo_id == photo_id for p in report.after_photos):
+            kept_after = tuple(p for p in report.after_photos if p.photo_id != photo_id)
+            updated = self._reports.set_after_photos(report_id, kept_after)
+        else:
+            remaining = tuple(p for p in report.photos if p.photo_id != photo_id)
+            updated = self._reports.set_photos(report_id, remaining)
         if updated is None:
             raise ReportNotFound(report_id)
         return self.view(updated)

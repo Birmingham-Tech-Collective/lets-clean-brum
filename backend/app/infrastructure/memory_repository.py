@@ -225,6 +225,35 @@ class InMemoryReportRepository:
     def set_photos(self, report_id: str, photos: tuple[Photo, ...]) -> Report | None:
         return self._change(report_id, photos=photos)
 
+    def set_after_photos(self, report_id: str, photos: tuple[Photo, ...]) -> Report | None:
+        return self._change(report_id, after_photos=photos)
+
+    def set_resolution(
+        self,
+        before: Report,
+        status: ReportStatus,
+        after_photos: tuple[Photo, ...],
+        note: str | None,
+        resolved_at: str | None,
+    ) -> Report | None:
+        with self._lock:
+            report = self._reports.get(before.report_id)
+            if report is None or (report.status, report.event_id) != (
+                before.status,
+                before.event_id,
+            ):
+                return None
+            updated = replace(
+                report,
+                status=status,
+                event_id=None,
+                after_photos=after_photos,
+                resolution_note=note if after_photos else None,
+                resolved_at=resolved_at if after_photos else None,
+            )
+            self._reports[before.report_id] = updated
+            return updated
+
     def delete(self, report_id: str) -> bool:
         with self._lock:
             return self._reports.pop(report_id, None) is not None

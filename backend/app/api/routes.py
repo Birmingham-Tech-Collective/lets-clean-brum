@@ -17,6 +17,7 @@ from app.api.schemas import (
     PlaceSuggestionOut,
     ReportCreate,
     ReportOut,
+    ReportResolve,
     ReportUpdate,
     SignupAccepted,
     SignupCount,
@@ -29,6 +30,7 @@ from app.api.schemas import (
 from app.application.report_use_cases import (
     MAX_PHOTO_BYTES,
     NewReport,
+    NewResolution,
     ReportChanges,
 )
 from app.application.use_cases import EventChanges, NewEvent, NewSignup
@@ -285,6 +287,32 @@ def update_report(
     """Change `title`, `description` or `location` (the reporter while it's open, or a moderator),
     and/or `hidden` or `status` (moderators only)."""
     view = container.update_report.execute(report_id, ReportChanges(**body.model_dump()), principal)
+    return ReportOut.from_view(view, principal, container.photo_base_url)
+
+
+@router.post("/reports/{report_id}/resolve", response_model=ReportOut, tags=["reports"])
+def resolve_report(
+    report_id: ReportId,
+    body: ReportResolve,
+    container: ContainerDep,
+    principal: RequiredPrincipal,
+) -> ReportOut:
+    """Mark a report cleaned, with new pictures of the spot (`photo_ids` from `POST /photos`, 1 to
+    4) and an optional `note`: the person who reported it, or a moderator. `422` without a photo
+    or if it is already cleaned."""
+    view = container.resolve_report.execute(
+        report_id, NewResolution(tuple(body.photo_ids), body.note), principal
+    )
+    return ReportOut.from_view(view, principal, container.photo_base_url)
+
+
+@router.post("/reports/{report_id}/unresolve", response_model=ReportOut, tags=["reports"])
+def unresolve_report(
+    report_id: ReportId, container: ContainerDep, principal: RequiredPrincipal
+) -> ReportOut:
+    """Take "cleaned" back: the after pictures are deleted and the report needs a clean-up again.
+    The person who reported it, or a moderator."""
+    view = container.unresolve_report.execute(report_id, principal)
     return ReportOut.from_view(view, principal, container.photo_base_url)
 
 

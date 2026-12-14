@@ -129,5 +129,21 @@ export function sampleReports(now: Date = new Date()): StoredReport[] {
       photos: [],
       event_id: null,
     },
+    {
+      report_id: 'sample-report-4',
+      title: 'Overflowing bins at the Cannon Hill Park gate',
+      description: 'Bin bags piled up beside the bins and blowing across the path.',
+      location: 'Cannon Hill Park, main gate',
+      status: 'cleaned',
+      hidden: false,
+      created_at: stamp(9),
+      reporter_id: 'dev-olivia',
+      reporter_name: 'Olivia Organiser',
+      photos: [{ photo_id: 'sample-photo-4', url: placeholderPhoto('#6b705c', 'Before (sample photo)') }],
+      after_photos: [{ photo_id: 'sample-photo-5', url: placeholderPhoto('#52796f', 'After (sample photo)') }],
+      resolved_at: stamp(2),
+      resolution_note: 'Two of us, about an hour. Bags taken to the council bins.',
+      event_id: null,
+    },
   ]
 }

@@ -18,6 +18,7 @@ import { HomePage } from './pages/HomePage'
 import { AdminPage } from './pages/AdminPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { OrganisePage } from './pages/OrganisePage'
+import { OurWorkPage } from './pages/OurWorkPage'
 import { PrivacyPage } from './pages/PrivacyPage'
 import { NewReportPage } from './pages/NewReportPage'
 import { ReportDetailPage } from './pages/ReportDetailPage'
@@ -80,6 +81,7 @@ function Routes() {
       <Route path="/events/:id/edit" component={EditEventPage} />
       <Route path="/organise" component={OrganisePage} />
       <Route path="/reports" component={ReportsPage} />
+      <Route path="/our-work" component={OurWorkPage} />
       <Route path="/reports/new" component={NewReportPage} />
       <Route path="/reports/:id" component={ReportDetailPage} />
       <Route path="/admin" component={AdminPage} />

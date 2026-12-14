@@ -112,6 +112,18 @@ export function daysBetween(from: LocalDateTime, to: LocalDateTime): number {
   return Math.round((end - start) / 86_400_000)
 }
 
+/**
+ * The moment a Birmingham wall-clock time is, as a real instant. London is an hour ahead of UTC in
+ * summer, so this looks at the offset at the time asked for (twice, in case that moves it across
+ * the clocks changing).
+ */
+export function londonToUtc(d: LocalDateTime): Date {
+  const wall = asUtc(d).getTime()
+  const offsetAt = (instant: number) => asUtc(localNow(new Date(instant))).getTime() - instant
+  const first = wall - offsetAt(wall)
+  return new Date(wall - offsetAt(first))
+}
+
 /** Minutes from `from` to `to` (negative if `to` is earlier). Wall-clock: DST can make it an hour out. */
 export function minutesBetween(from: LocalDateTime, to: LocalDateTime): number {
   return Math.round((asUtc(to).getTime() - asUtc(from).getTime()) / 60_000)

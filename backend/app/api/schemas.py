@@ -9,6 +9,8 @@ from app.application.permissions import (
     can_edit_details,
     can_edit_report,
     can_moderate_report,
+    can_resolve_report,
+    can_unresolve_report,
     can_view_attendees,
 )
 from app.application.ports import PlaceSuggestion
@@ -234,6 +236,14 @@ class ReportUpdate(BaseModel):
         return self
 
 
+class ReportResolve(BaseModel):
+    """Mark a report cleaned: pictures of the spot as it is now (uploaded first with
+    `POST /photos`, at least one, up to 4) and an optional note."""
+
+    photo_ids: list[str] = Field(default_factory=list, max_length=20)
+    note: str | None = Field(default=None, max_length=1000)
+
+
 class PhotoOut(BaseModel):
     photo_id: str
     url: str
@@ -259,10 +269,18 @@ class ReportOut(BaseModel):
     reporter_name: str | None
     """None once the person has deleted their account: show "a former member"."""
     photos: list[PhotoOut]
+    after_photos: list[PhotoOut]
+    """Pictures of the spot after it was cleaned, when it was marked cleaned with a new photo."""
+    resolved_at: str | None
+    resolution_note: str | None
     event_id: str | None
     event: LinkedEventOut | None
     """The clean-up organised for this report, while there is one."""
     can_edit: bool
+    can_resolve: bool
+    """Whether the caller may mark it cleaned (the reporter or a moderator, while it isn't)."""
+    can_unresolve: bool
+    """Whether the caller may take "cleaned" back."""
     can_delete: bool
     """Whether the caller may delete the report or any of its photos."""
     can_moderate: bool
@@ -286,6 +304,12 @@ class ReportOut(BaseModel):
             photos=[
                 PhotoOut(photo_id=p.photo_id, url=photo_base_url + p.key) for p in report.photos
             ],
+            after_photos=[
+                PhotoOut(photo_id=p.photo_id, url=photo_base_url + p.key)
+                for p in report.after_photos
+            ],
+            resolved_at=report.resolved_at,
+            resolution_note=report.resolution_note,
             event_id=report.event_id,
             event=LinkedEventOut(
                 event_id=event.event_id,
@@ -296,6 +320,8 @@ class ReportOut(BaseModel):
             if event
             else None,
             can_edit=can_edit_report(report, principal),
+            can_resolve=can_resolve_report(report, principal),
+            can_unresolve=can_unresolve_report(report, principal),
             can_delete=can_delete_report(report, principal),
             can_moderate=can_moderate_report(principal),
         )

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { ApiError } from '../api'
 import { failure } from '../api/failure'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { MarkCleaned } from '../components/MarkCleaned'
 import { ReportEditForm } from '../components/ReportEditForm'
 import { ReportStatusPill } from '../components/ReportStatusPill'
 import { LoadError, Loading } from '../components/States'
@@ -22,7 +23,7 @@ function BackLink() {
   )
 }
 
-type Confirming = { kind: 'delete' } | { kind: 'photo'; photoId: string; number: number }
+type Confirming = { kind: 'delete' } | { kind: 'unresolve' } | { kind: 'photo'; photoId: string; number: number; after: boolean }
 
 /** /reports/:id: the photos, the details, and what the person looking is allowed to do about it. */
 export function ReportDetailPage({ id }: { id: string }) {
@@ -109,6 +110,7 @@ export function ReportDetailPage({ id }: { id: string }) {
   const current = report
   const encoded = encodeURIComponent(current.report_id)
   const photos = safePhotos(current.photos)
+  const afterPhotos = safePhotos(current.after_photos)
   const linked = current.event
   const linkedWhen = linked ? parseLocal(linked.date_time) : null
 
@@ -137,14 +139,24 @@ export function ReportDetailPage({ id }: { id: string }) {
         await api.deleteReport(current.report_id).catch(ignoreGone)
         setConfirming(null)
         setDeleted(`Deleted: ${current.title}. Its photos have been removed too.`)
+      } else if (confirming.kind === 'unresolve') {
+        setChanged(await api.unresolveReport(current.report_id))
+        setConfirming(null)
+        setNotice({ text: 'This report is back to needing a clean-up, and the new photos have been removed.', focus: true })
       } else {
         await api.deleteReportPhoto(current.report_id, confirming.photoId).catch(ignoreGone)
-        setChanged({ ...current, photos: current.photos.filter((p) => p.photo_id !== confirming.photoId) })
+        setChanged(
+          confirming.after
+            ? { ...current, after_photos: current.after_photos.filter((p) => p.photo_id !== confirming.photoId) }
+            : { ...current, photos: current.photos.filter((p) => p.photo_id !== confirming.photoId) },
+        )
         setConfirming(null)
         setNotice({ text: `Photo ${confirming.number} has been deleted.`, focus: true })
       }
     } catch (error) {
-      setDialogError(failure(confirming.kind === 'delete' ? 'delete it' : 'delete the photo', error))
+      setDialogError(
+        failure(confirming.kind === 'delete' ? 'delete it' : confirming.kind === 'unresolve' ? 'undo it' : 'delete the photo', error),
+      )
     } finally {
       setBusy(false)
     }
@@ -179,30 +191,31 @@ export function ReportDetailPage({ id }: { id: string }) {
         </div>
 
         {photos.length > 0 && (
-          <section aria-labelledby="photos-heading">
-            <h2 id="photos-heading" class="visually-hidden">
-              Photos
-            </h2>
-            <ul class="gallery">
-              {photos.map((photo, index) => (
-                <li key={photo.photo_id} class="gallery__item">
-                  <a href={photo.url} target="_blank" rel="noopener">
-                    <img class="gallery__image" src={photo.url} alt={photoAlt(index, current.title)} />
-                    <span class="visually-hidden"> (opens the full photo in a new tab)</span>
-                  </a>
-                  {current.can_delete && (
-                    <button
-                      type="button"
-                      class="button button--secondary button--small"
-                      aria-label={`Delete photo ${index + 1} of ${current.title}`}
-                      onClick={openDialog({ kind: 'photo', photoId: photo.photo_id, number: index + 1 })}
-                    >
-                      Delete photo
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
+          <PhotoGallery
+            id="photos-heading"
+            heading={afterPhotos.length > 0 ? 'Before' : 'Photos'}
+            visibleHeading={afterPhotos.length > 0}
+            photos={photos}
+            title={current.title}
+            deletable={current.can_delete}
+            onDelete={(photo, index) => openDialog({ kind: 'photo', photoId: photo.photo_id, number: index + 1, after: false })}
+          />
+        )}
+        {afterPhotos.length > 0 && (
+          <PhotoGallery
+            id="after-photos-heading"
+            heading="After"
+            visibleHeading
+            photos={afterPhotos}
+            title={`${current.title}, after it was cleaned`}
+            deletable={current.can_delete}
+            onDelete={(photo, index) => openDialog({ kind: 'photo', photoId: photo.photo_id, number: index + 1, after: true })}
+          />
+        )}
+        {current.status === 'cleaned' && (current.resolved_at || current.resolution_note) && (
+          <section class="detail__section">
+            {current.resolved_at && <p class="muted">Cleaned on {postedDate(current.resolved_at)}</p>}
+            {current.resolution_note && <blockquote class="detail__quote pre-line">{current.resolution_note}</blockquote>}
           </section>
         )}
 
@@ -256,6 +269,20 @@ export function ReportDetailPage({ id }: { id: string }) {
               Organise a clean-up here
             </a>
           )}
+          {current.can_resolve && !editing && (
+            <MarkCleaned
+              report={current}
+              onResolved={(done) => {
+                setChanged(done)
+                setNotice({ text: 'Marked as cleaned. Thank you! It is now on the Our work page.', focus: true })
+              }}
+            />
+          )}
+          {current.can_unresolve && (
+            <button type="button" class="button button--secondary" onClick={openDialog({ kind: 'unresolve' })}>
+              Mark as not cleaned
+            </button>
+          )}
           {current.can_edit && !editing && (
             <button ref={editButton} type="button" class="button button--secondary" onClick={() => setEditing(true)}>
               Edit details
@@ -277,6 +304,11 @@ export function ReportDetailPage({ id }: { id: string }) {
             </button>
           )}
         </div>
+        {current.status === 'cleaned' && (
+          <p>
+            <a href="/our-work">See more of our work →</a>
+          </p>
+        )}
         {actionError && (
           <p class="field__error" role="alert">
             {actionError}
@@ -287,10 +319,22 @@ export function ReportDetailPage({ id }: { id: string }) {
 
       {confirming && (
         <ConfirmDialog
-          title={confirming.kind === 'delete' ? 'Delete this report?' : `Delete photo ${confirming.number}?`}
-          confirmLabel={confirming.kind === 'delete' ? 'Yes, delete the report' : 'Yes, delete the photo'}
+          title={
+            confirming.kind === 'delete'
+              ? 'Delete this report?'
+              : confirming.kind === 'unresolve'
+                ? 'Mark as not cleaned?'
+                : `Delete photo ${confirming.number}?`
+          }
+          confirmLabel={
+            confirming.kind === 'delete'
+              ? 'Yes, delete the report'
+              : confirming.kind === 'unresolve'
+                ? 'Yes, mark as not cleaned'
+                : 'Yes, delete the photo'
+          }
           cancelLabel="Keep it"
-          busyLabel="Deleting…"
+          busyLabel={confirming.kind === 'unresolve' ? 'Saving…' : 'Deleting…'}
           busy={busy}
           error={dialogError}
           returnFocusTo={opener.current}
@@ -300,6 +344,11 @@ export function ReportDetailPage({ id }: { id: string }) {
           {confirming.kind === 'delete' ? (
             <p>
               <strong>{current.title}</strong> and all of its photos will be removed. This can't be undone.
+            </p>
+          ) : confirming.kind === 'unresolve' ? (
+            <p>
+              <strong>{current.title}</strong> goes back to needing a clean-up, and the photos you added of it cleaned will be
+              removed. It leaves the Our work page.
             </p>
           ) : (
             <p>
@@ -316,4 +365,51 @@ export function ReportDetailPage({ id }: { id: string }) {
 function ignoreGone(error: unknown): void {
   if (error instanceof ApiError && error.status === 404) return
   throw error
+}
+
+/** One row of photos (the report's own, or the after ones), each opening full size. */
+function PhotoGallery({
+  id,
+  heading,
+  visibleHeading,
+  photos,
+  title,
+  deletable,
+  onDelete,
+}: {
+  id: string
+  heading: string
+  visibleHeading: boolean
+  photos: { photo_id: string; url: string }[]
+  title: string
+  deletable: boolean
+  onDelete: (photo: { photo_id: string; url: string }, index: number) => (e: Event) => void
+}) {
+  return (
+    <section aria-labelledby={id}>
+      <h2 id={id} class={visibleHeading ? undefined : 'visually-hidden'}>
+        {heading}
+      </h2>
+      <ul class="gallery">
+        {photos.map((photo, index) => (
+          <li key={photo.photo_id} class="gallery__item">
+            <a href={photo.url} target="_blank" rel="noopener">
+              <img class="gallery__image" src={photo.url} alt={photoAlt(index, title)} />
+              <span class="visually-hidden"> (opens the full photo in a new tab)</span>
+            </a>
+            {deletable && (
+              <button
+                type="button"
+                class="button button--secondary button--small"
+                aria-label={`Delete photo ${index + 1} of ${title}`}
+                onClick={onDelete(photo, index)}
+              >
+                Delete photo
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }

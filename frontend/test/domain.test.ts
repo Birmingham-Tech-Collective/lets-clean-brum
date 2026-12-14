@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   localNow,
+  londonToUtc,
   longDateTime,
   parseLocal,
   postedDate,
@@ -10,6 +11,7 @@ import {
 } from '../src/domain/dates'
 import { groupByWeekend, isExpired, isOverdue, matchesSearch, splitEvents, splitForListing } from '../src/domain/listing'
 import { validateOrganise } from '../src/domain/validation'
+import { buildIcs, calendarFileName, googleCalendarUrl } from '../src/domain/calendar'
 import { mapsUrl } from '../src/domain/places'
 import { cleanWhatsAppUrl } from '../src/domain/whatsapp'
 import { event, NOW } from './helpers'
@@ -192,5 +194,90 @@ describe('mapsUrl', () => {
     const url = new URL(mapsUrl('https://evil.example/?x=1&query_place_id=zzz'))
     expect(url.origin).toBe('https://www.google.com')
     expect(url.searchParams.get('query_place_id')).toBeNull()
+  })
+})
+
+describe('londonToUtc', () => {
+  it('is the same as UTC in winter and an hour earlier in summer', () => {
+    expect(londonToUtc(parseLocal('2027-01-09T10:00')!).toISOString()).toBe('2027-01-09T10:00:00.000Z')
+    expect(londonToUtc(parseLocal('2027-07-10T10:00')!).toISOString()).toBe('2027-07-10T09:00:00.000Z')
+  })
+
+  it('gets the days the clocks change right', () => {
+    // Clocks go forward at 01:00 on 28 March 2027 and back at 02:00 on 31 October 2027.
+    expect(londonToUtc(parseLocal('2027-03-28T12:00')!).toISOString()).toBe('2027-03-28T11:00:00.000Z')
+    expect(londonToUtc(parseLocal('2027-03-27T12:00')!).toISOString()).toBe('2027-03-27T12:00:00.000Z')
+    expect(londonToUtc(parseLocal('2027-10-31T12:00')!).toISOString()).toBe('2027-10-31T12:00:00.000Z')
+    expect(londonToUtc(parseLocal('2027-10-30T12:00')!).toISOString()).toBe('2027-10-30T11:00:00.000Z')
+  })
+})
+
+describe('calendar entries', () => {
+  const url = 'https://letscleanbrum.example/events/e1'
+  const at = new Date('2027-01-04T09:00:00Z')
+  const lines = (ics: string) => ics.split('\r\n')
+
+  it('builds an .ics file with the time in UTC and a two-hour end', () => {
+    const ics = buildIcs(event({ event_id: 'e1', date_time: '2027-07-10T10:00' }), url, at)!
+    expect(ics.endsWith('\r\n')).toBe(true)
+    const l = lines(ics)
+    expect(l.slice(0, 3)).toEqual(['BEGIN:VCALENDAR', 'VERSION:2.0', "PRODID:-//Let's Clean Brum//Clean-ups//EN"])
+    expect(l).toContain('DTSTART:20270710T090000Z') // 10:00 in Birmingham in summer
+    expect(l).toContain('DTEND:20270710T110000Z')
+    expect(l).toContain('DTSTAMP:20270104T090000Z')
+    expect(l).toContain('UID:e1@letscleanbrum.example')
+    expect(l).toContain('SUMMARY:Cannon Hill Park litter pick')
+    expect(l).toContain('LOCATION:Cannon Hill Park\\, main gate')
+    expect(l).toContain('URL:https://letscleanbrum.example/events/e1')
+    expect(l.filter((x) => x.startsWith('END:')).length).toBe(2)
+  })
+
+  it('puts the details and the address in the description', () => {
+    const ics = buildIcs(event({ description: 'Gloves provided.\nBring a hat; wear boots.' }), url, at)!.replace(/\r\n /g, '')
+    expect(ics).toContain('DESCRIPTION:Gloves provided.\\nBring a hat\\; wear boots.\\n\\nMore: https://letscleanbrum.example/events/e1')
+  })
+
+  it('has no details line to speak of when there are none', () => {
+    const ics = buildIcs(event({ description: '' }), url, at)!
+    expect(ics).toContain('DESCRIPTION:More: https://letscleanbrum.example/events/e1')
+  })
+
+  it('escapes special characters, and a title cannot add lines or properties', () => {
+    const ics = buildIcs(event({ title: 'Tidy, sweep; \\ done\r\nEND:VEVENT\r\nATTENDEE:x' }), url, at)!
+    const summary = lines(ics).find((x) => x.startsWith('SUMMARY:'))!
+    expect(summary).toBe('SUMMARY:Tidy\\, sweep\\; \\\\ done\\nEND:VEVENT\\nATTENDEE:x')
+    expect(lines(ics).filter((x) => x.startsWith('END:VEVENT'))).toHaveLength(1)
+    expect(ics).not.toContain('\r\nATTENDEE')
+    const control = buildIcs(event({ title: 'a\u0007b\u0000c' }), url, at)!
+    expect(control).toContain('SUMMARY:abc')
+  })
+
+  it('folds long lines at 75 bytes, never inside a character', () => {
+    const ics = buildIcs(event({ description: 'é'.repeat(200) }), url, at)!
+    for (const line of lines(ics)) expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75)
+    // Unfolding gives the original text back.
+    const unfolded = ics.replace(/\r\n /g, '')
+    expect(unfolded).toContain('é'.repeat(200))
+  })
+
+  it('has nothing to give for a time that cannot be read', () => {
+    expect(buildIcs(event({ date_time: 'soon' }), url, at)).toBeNull()
+    expect(googleCalendarUrl(event({ date_time: 'soon' }), url)).toBeNull()
+  })
+
+  it('builds a Google Calendar link with the same times', () => {
+    const link = new URL(googleCalendarUrl(event({ date_time: '2027-07-10T10:00' }), url)!)
+    expect(link.origin + link.pathname).toBe('https://calendar.google.com/calendar/render')
+    expect(link.searchParams.get('action')).toBe('TEMPLATE')
+    expect(link.searchParams.get('text')).toBe('Cannon Hill Park litter pick')
+    expect(link.searchParams.get('dates')).toBe('20270710T090000Z/20270710T110000Z')
+    expect(link.searchParams.get('location')).toBe('Cannon Hill Park, main gate')
+    expect(link.searchParams.get('details')).toContain(url)
+  })
+
+  it('names the file after the clean-up', () => {
+    expect(calendarFileName(event({ title: "Cannon Hill Park: litter pick!" }))).toBe('clean-up-cannon-hill-park-litter-pick.ics')
+    expect(calendarFileName(event({ title: '???' }))).toBe('clean-up-event.ics')
+    expect(calendarFileName(event({ title: 'x'.repeat(100) })).length).toBeLessThanOrEqual(55)
   })
 })

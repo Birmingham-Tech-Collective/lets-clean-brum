@@ -76,5 +76,24 @@ def can_delete_report(report: Report, principal: Principal | None) -> bool:
     return principal is not None and (principal.is_moderator or is_reporter(report, principal))
 
 
+def can_resolve_report(report: Report, principal: Principal | None) -> bool:
+    """Marking a report cleaned, with a new photo: the person who reported it, or a moderator,
+    while it still needs cleaning (open, or planned because a clean-up was organised)."""
+    return (
+        principal is not None
+        and report.status is not ReportStatus.CLEANED
+        and (principal.is_moderator or is_reporter(report, principal))
+    )
+
+
+def can_unresolve_report(report: Report, principal: Principal | None) -> bool:
+    """Taking it back (a mistake, or the litter returned): the same people, once it is cleaned."""
+    return (
+        principal is not None
+        and report.status is ReportStatus.CLEANED
+        and (principal.is_moderator or is_reporter(report, principal))
+    )
+
+
 def can_moderate_report(principal: Principal | None) -> bool:
     return principal is not None and principal.is_moderator

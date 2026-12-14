@@ -141,6 +141,9 @@ def test_a_report_without_photos(client, organiser):
         "report_id": "event-1",
         **BODY,
         "place_id": None,
+        "after_photos": [],
+        "resolved_at": None,
+        "resolution_note": None,
         "status": "open",
         "hidden": False,
         "created_at": "2027-01-04T09:00:00+00:00",
@@ -149,6 +152,8 @@ def test_a_report_without_photos(client, organiser):
         "event_id": None,
         "event": None,
         "can_edit": True,
+        "can_resolve": True,
+        "can_unresolve": False,
         "can_delete": True,
         "can_moderate": False,
     }
@@ -817,3 +822,173 @@ def test_a_report_location_can_be_changed_with_its_place(client, organiser):
     assert (picked.json()["location"], picked.json()["place_id"]) == ("Sutton Park", "ChIJ-sutton")
     cleared = client.patch("/reports/event-1", json={"place_id": ""}, headers=organiser)
     assert cleared.json()["place_id"] is None
+
+
+# --- marking a report cleaned, with a new photo ---------------------------------------------
+
+
+def public_keys(storage, prefix="photos/"):
+    keys = storage.keys()
+    return [k for k in keys if k.startswith(prefix)]
+
+
+def resolve(client, headers, report_id="event-1", photos=1, note=None, ids=None):
+    ids = ids if ids is not None else [photo_id(client, headers) for _ in range(photos)]
+    body = {"photo_ids": ids}
+    if note is not None:
+        body["note"] = note
+    return client.post(f"/reports/{report_id}/resolve", json=body, headers=headers)
+
+
+def test_the_reporter_can_mark_it_cleaned_with_a_photo_and_a_note(client, organiser, photo_storage):
+    rid = make_report(client, organiser, photos=1)["report_id"]
+    response = resolve(client, organiser, rid, note="  Two of us, about an hour  ")
+
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["status"] == "cleaned"
+    assert report["resolved_at"] == "2027-01-04T09:00:00+00:00"
+    assert report["resolution_note"] == "Two of us, about an hour"
+    assert len(report["after_photos"]) == 1
+    assert len(report["photos"]) == 1  # the original is kept for the "before"
+    assert report["after_photos"][0]["url"].startswith(f"https://cdn.example/photos/{rid}/")
+    assert report["can_resolve"] is False
+    assert report["can_unresolve"] is True
+    # Public: anyone sees it, and the after photo is now a public key.
+    guest = client.get(f"/reports/{rid}").json()
+    assert guest["status"] == "cleaned"
+    assert guest["can_unresolve"] is False
+    assert not public_keys(photo_storage, "staged/")
+
+
+def test_the_note_is_optional(client, organiser):
+    make_report(client, organiser)
+    report = resolve(client, organiser).json()
+    assert report["resolution_note"] is None
+
+
+def test_a_photo_is_needed(client, organiser):
+    make_report(client, organiser)
+    response = resolve(client, organiser, ids=[])
+    assert response.status_code == 422
+    assert "photo_ids" in response.text
+    assert client.get("/reports/event-1").json()["status"] == "open"
+
+
+def test_at_most_four_after_photos(client, organiser):
+    make_report(client, organiser)
+    assert resolve(client, organiser, photos=5).status_code == 422
+
+
+def test_someone_elses_photo_is_not_accepted(client, organiser, other_user):
+    make_report(client, organiser)
+    theirs = photo_id(client, other_user)
+    response = resolve(client, organiser, ids=[theirs])
+    assert response.status_code == 422
+    assert client.get("/reports/event-1").json()["status"] == "open"
+
+
+def test_a_note_is_limited_to_500_characters(client, organiser):
+    make_report(client, organiser)
+    assert resolve(client, organiser, note="x" * 501).status_code == 422
+
+
+def test_only_the_reporter_or_a_moderator_can_mark_it_cleaned(
+    client, organiser, other_user, moderator
+):
+    make_report(client, organiser)
+    assert client.get("/reports/event-1", headers=other_user).json()["can_resolve"] is False
+    assert resolve(client, other_user).status_code == 403
+    assert client.post("/reports/event-1/resolve", json={"photo_ids": []}).status_code == 401
+    assert resolve(client, moderator).status_code == 200
+
+
+def test_it_cannot_be_marked_cleaned_twice(client, organiser):
+    make_report(client, organiser)
+    assert resolve(client, organiser).status_code == 200
+    again = resolve(client, organiser)
+    assert again.status_code == 422
+    assert "already marked as cleaned" in again.text
+
+
+def test_a_hidden_report_looks_missing_to_everyone_but_its_reporter_and_moderators(
+    client, organiser, other_user, moderator
+):
+    make_report(client, organiser)
+    client.patch("/reports/event-1", json={"hidden": True}, headers=moderator)
+    assert resolve(client, other_user).status_code == 404
+
+
+def test_marking_a_planned_report_cleaned_lets_its_clean_up_go(
+    client, organiser, other_user, moderator, valid_body
+):
+    make_report(client, organiser)
+    event = client.post(
+        "/events", json={**valid_body, "report_id": "event-1"}, headers=other_user
+    ).json()
+    assert client.get("/reports/event-1").json()["status"] == "planned"
+
+    assert resolve(client, organiser).status_code == 200
+    report = client.get("/reports/event-1").json()
+    assert report["status"] == "cleaned"
+    assert report["event_id"] is None
+    # The clean-up carries on without the report, and cancelling it cannot reopen the report.
+    assert client.get(f"/events/{event['event_id']}").json()["report_id"] is None
+    client.patch(f"/events/{event['event_id']}", json={"status": "cancelled"}, headers=other_user)
+    assert client.get("/reports/event-1").json()["status"] == "cleaned"
+
+
+def test_the_reporter_can_take_it_back(client, organiser, photo_storage):
+    rid = make_report(client, organiser, photos=1)["report_id"]
+    resolve(client, organiser, rid, note="done")
+    after_keys = public_keys(photo_storage)
+    assert len(after_keys) == 2
+
+    response = client.post(f"/reports/{rid}/unresolve", headers=organiser)
+    assert response.status_code == 200
+    report = response.json()
+    assert (report["status"], report["after_photos"], report["resolved_at"]) == ("open", [], None)
+    assert report["resolution_note"] is None
+    assert len(report["photos"]) == 1
+    assert len(public_keys(photo_storage)) == 1
+    assert report["can_resolve"] is True
+
+
+def test_only_the_right_people_can_take_it_back(client, organiser, other_user, moderator):
+    make_report(client, organiser)
+    assert (
+        client.post("/reports/event-1/unresolve", headers=organiser).status_code == 422
+    )  # not cleaned
+    resolve(client, organiser)
+    assert client.post("/reports/event-1/unresolve", headers=other_user).status_code == 403
+    assert client.post("/reports/event-1/unresolve").status_code == 401
+    assert client.post("/reports/event-1/unresolve", headers=moderator).status_code == 200
+
+
+def test_deleting_a_report_deletes_its_after_photos_too(client, organiser, photo_storage):
+    rid = make_report(client, organiser, photos=1)["report_id"]
+    resolve(client, organiser, rid, photos=2)
+    assert len(public_keys(photo_storage)) == 3
+    assert client.delete(f"/reports/{rid}", headers=organiser).status_code == 204
+    assert public_keys(photo_storage) == []
+
+
+def test_a_single_after_photo_can_be_removed_for_a_takedown(client, organiser, photo_storage):
+    make_report(client, organiser)
+    report = resolve(client, organiser, photos=2).json()
+    first, second = (p["photo_id"] for p in report["after_photos"])
+    response = client.delete(f"/reports/event-1/photos/{first}", headers=organiser)
+    assert response.status_code == 204
+    left = client.get("/reports/event-1").json()
+    assert [p["photo_id"] for p in left["after_photos"]] == [second]
+    assert left["status"] == "cleaned"
+    assert len(public_keys(photo_storage)) == 1
+
+
+def test_a_failed_resolution_leaves_no_public_pictures(client, organiser, photo_storage, reports):
+    make_report(client, organiser)
+    ids = [photo_id(client, organiser)]
+    reports.delete("event-1")  # gone while we were working
+    response = client.post("/reports/event-1/resolve", json={"photo_ids": ids}, headers=organiser)
+    assert response.status_code == 404
+    assert public_keys(photo_storage) == []
