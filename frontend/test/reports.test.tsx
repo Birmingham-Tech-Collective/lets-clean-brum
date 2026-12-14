@@ -322,7 +322,7 @@ describe('organising from a report', () => {
     expect(screen.getByRole('link', { name: 'Fly-tipping at the bridge' })).toHaveAttribute('href', '/reports/r1')
     expect(screen.getByLabelText('Name of your clean-up')).toHaveValue('Clean-up: Fly-tipping at the bridge')
     expect(screen.getByLabelText('Meeting point')).toHaveValue('Canal bridge')
-    expect(screen.getByLabelText('Details & what to bring')).toHaveValue('Bags everywhere.')
+    expect(screen.getByLabelText('Details & what to bring (optional)')).toHaveValue('Bags everywhere.')
 
     fireEvent.input(screen.getByLabelText('Date'), { target: { value: '2027-01-16' } })
     fireEvent.input(screen.getByLabelText('Start time'), { target: { value: '10:00' } })

@@ -17,7 +17,8 @@ from app.domain import Event, EventStatus, Principal, ReportStatus, Signup
 
 class EventCreate(BaseModel):
     title: str
-    description: str
+    description: str = ""
+    """What to bring and so on. Optional."""
     location: str
     date_time: str
     report_id: str | None = Field(default=None, max_length=100)

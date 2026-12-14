@@ -890,7 +890,7 @@ describe('organising needs an account', () => {
   }
   const typed = {
     'Name of your clean-up': 'Canal pick',
-    'Details & what to bring': 'About an hour.',
+    'Details & what to bring (optional)': 'About an hour.',
     'Meeting point': 'Typhoo Wharf',
   }
 
@@ -920,7 +920,7 @@ describe('organising needs an account', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /Sign in as Olivia/ }))
     expect(await screen.findByLabelText('Name of your clean-up')).toHaveValue('Canal pick')
-    expect(screen.getByLabelText('Details & what to bring')).toHaveValue('About an hour.')
+    expect(screen.getByLabelText('Details & what to bring (optional)')).toHaveValue('About an hour.')
     expect(screen.getByLabelText('Meeting point')).toHaveValue('Typhoo Wharf')
     expect(screen.getByLabelText('Date')).toHaveValue('2027-01-16')
     expect(screen.getByLabelText('Start time')).toHaveValue('10:00')

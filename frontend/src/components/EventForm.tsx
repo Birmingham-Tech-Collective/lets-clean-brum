@@ -113,7 +113,7 @@ export function EventForm({ values, onValues, submitLabel, busyLabel, onSubmit, 
       {intro}
 
       <form class="card form" onSubmit={submit} noValidate>
-        <p class="form__note">All fields are required except the WhatsApp link.</p>
+        <p class="form__note">All fields are required except the details and the WhatsApp link.</p>
 
         <Field id="title" label="Name of your clean-up" hint="e.g. Friends of Cannon Hill Park monthly litter pick" error={errors.title}>
           {(describedBy, invalid) => (
@@ -133,8 +133,8 @@ export function EventForm({ values, onValues, submitLabel, busyLabel, onSubmit, 
 
         <Field
           id="description"
-          label="Details & what to bring"
-          hint="Roughly how long it lasts, what's provided (gloves, bags, grabbers), what to wear and who to look for."
+          label="Details & what to bring (optional)"
+          hint="Roughly how long it lasts, what's provided (gloves, bags, grabbers), what to wear and who to look for. You can add this later."
           error={errors.description}
         >
           {(describedBy, invalid) => (

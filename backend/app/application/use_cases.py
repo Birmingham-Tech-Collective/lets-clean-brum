@@ -23,6 +23,7 @@ from app.application.report_use_cases import ReportLinks
 from app.application.validation import (
     check_email,
     check_name,
+    check_optional_text,
     check_text,
     check_whatsapp_url,
     parse_local_date_time,
@@ -82,7 +83,7 @@ class CreateEvent:
         errors: list[FieldError] = []
         now = self._clock.now()
         title = check_text("title", new.title, errors)
-        description = check_text("description", new.description, errors)
+        description = check_optional_text("description", new.description, errors)
         location = check_text("location", new.location, errors)
         date_time = parse_local_date_time(new.date_time, now, errors)
         whatsapp_url = check_whatsapp_url(new.whatsapp_url, errors)
@@ -170,7 +171,7 @@ class UpdateEventDetails:
         if changes.title is not None:
             title = check_text("title", changes.title, errors)
         if changes.description is not None:
-            description = check_text("description", changes.description, errors)
+            description = check_optional_text("description", changes.description, errors)
         if changes.location is not None:
             location = check_text("location", changes.location, errors)
         if changes.date_time is not None:
@@ -188,7 +189,7 @@ class UpdateEventDetails:
             Change(label, old, new)
             for label, old, new in (
                 ("Title", event.title, title),
-                ("Description", event.description, description),
+                ("Description", event.description or "none", description or "none"),
                 ("Location", event.location, location),
                 ("When", format_when(event.date_time), format_when(date_time)),
                 ("WhatsApp group", event.whatsapp_url or "none", whatsapp_url or "none"),

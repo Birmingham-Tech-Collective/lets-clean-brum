@@ -39,7 +39,7 @@ describe('organising from a report: edge cases', () => {
 
     const create = vi.spyOn(api, 'create')
     fireEvent.input(screen.getByLabelText('Name of your clean-up'), { target: { value: 'Another' } })
-    fireEvent.input(screen.getByLabelText('Details & what to bring'), { target: { value: 'd' } })
+    fireEvent.input(screen.getByLabelText('Details & what to bring (optional)'), { target: { value: 'd' } })
     fireEvent.input(screen.getByLabelText('Meeting point'), { target: { value: 'l' } })
     fireEvent.input(screen.getByLabelText('Date'), { target: { value: '2027-01-17' } })
     fireEvent.input(screen.getByLabelText('Start time'), { target: { value: '10:00' } })

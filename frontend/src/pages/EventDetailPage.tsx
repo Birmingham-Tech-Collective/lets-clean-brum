@@ -153,10 +153,12 @@ export function EventDetailPage({ id }: { id: string }) {
             <p class="tile__value">{event.location}</p>
           </div>
         </div>
-        <section class="detail__section">
-          <h2>Details &amp; what to bring</h2>
-          <p class="pre-line">{event.description}</p>
-        </section>
+        {event.description && (
+          <section class="detail__section">
+            <h2>Details &amp; what to bring</h2>
+            <p class="pre-line">{event.description}</p>
+          </section>
+        )}
         {upcoming && event.whatsapp_url && (
           <section class="detail__section">
             <h2>WhatsApp group</h2>

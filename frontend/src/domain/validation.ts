@@ -17,9 +17,8 @@ export type FieldErrors = Partial<Record<OrganiseField, string>>
 
 export const EMPTY_VALUES: OrganiseValues = { title: '', description: '', location: '', date: '', time: '', whatsapp: '' }
 
-const REQUIRED: Record<Exclude<OrganiseField, 'whatsapp'>, string> = {
+const REQUIRED: Record<Exclude<OrganiseField, 'whatsapp' | 'description'>, string> = {
   title: 'Enter a name for your clean-up',
-  description: 'Say what to bring and how long it lasts',
   location: 'Enter a meeting point',
   date: 'Enter the date',
   time: 'Enter the start time',
@@ -31,12 +30,16 @@ export function combineDateTime(values: Pick<OrganiseValues, 'date' | 'time'>): 
 
 export function validateOrganise(values: OrganiseValues, now: LocalDateTime): FieldErrors {
   const errors: FieldErrors = {}
-  for (const field of ['title', 'description', 'location'] as const) {
+  for (const field of ['title', 'location'] as const) {
     const value = values[field].trim()
     if (!value) errors[field] = REQUIRED[field]
     else if (value.length > MAX_LENGTHS[field]) {
       errors[field] = `Use ${MAX_LENGTHS[field]} characters or fewer`
     }
+  }
+  // Details are optional: only the length is checked.
+  if (values.description.trim().length > MAX_LENGTHS.description) {
+    errors.description = `Use ${MAX_LENGTHS.description} characters or fewer`
   }
   if (values.whatsapp.trim() && (values.whatsapp.trim().length > WHATSAPP_MAX_LENGTH || cleanWhatsAppUrl(values.whatsapp) === null)) {
     errors.whatsapp = WHATSAPP_ERROR

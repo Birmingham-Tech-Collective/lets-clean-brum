@@ -56,6 +56,14 @@ def check_text(
     return cleaned
 
 
+def check_optional_text(field: str, value: str, errors: list[FieldError]) -> str:
+    """Like check_text, but leaving it empty is fine."""
+    cleaned = value.strip()
+    if len(cleaned) > MAX_LENGTHS[field]:
+        errors.append(FieldError(field, f"Must be {MAX_LENGTHS[field]} characters or fewer"))
+    return cleaned
+
+
 def parse_local_date_time(value: str, now: datetime, errors: list[FieldError]) -> str:
     """Parse an ISO 8601 date-time and return it as Birmingham wall-clock time (YYYY-MM-DDTHH:MM).
 

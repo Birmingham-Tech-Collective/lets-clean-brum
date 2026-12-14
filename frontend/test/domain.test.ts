@@ -106,11 +106,16 @@ describe('validateOrganise', () => {
   it('reports every missing field', () => {
     expect(Object.keys(validateOrganise({ title: ' ', description: '', location: '', date: '', time: '', whatsapp: '' }, now))).toEqual([
       'title',
-      'description',
       'location',
       'date',
       'time',
     ])
+  })
+
+  it('does not need details, but still limits their length', () => {
+    expect(validateOrganise({ ...valid, description: '' }, now)).toEqual({})
+    expect(validateOrganise({ ...valid, description: '   ' }, now)).toEqual({})
+    expect(validateOrganise({ ...valid, description: 'x'.repeat(2001) }, now).description).toMatch(/2000 characters/)
   })
 
   it('rejects past dates and long titles', () => {

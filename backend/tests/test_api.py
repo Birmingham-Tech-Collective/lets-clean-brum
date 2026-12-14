@@ -268,3 +268,17 @@ def test_changing_the_link_emails_the_people_who_are_coming(
     assert len(notifier.sent) == 1
     assert "WhatsApp group: none" in notifier.sent[0].text
     assert LINK in notifier.sent[0].text
+
+
+def test_details_can_be_left_out_when_posting_and_cleared_when_editing(
+    client, valid_body, organiser
+):
+    body = {k: v for k, v in valid_body.items() if k != "description"}
+    created = client.post("/events", json=body, headers=organiser)
+    assert created.status_code == 200
+    assert created.json()["description"] == ""
+
+    client.patch("/events/event-1", json={"description": "Bring gloves"}, headers=organiser)
+    cleared = client.patch("/events/event-1", json={"description": ""}, headers=organiser)
+    assert cleared.status_code == 200
+    assert cleared.json()["description"] == ""

@@ -223,7 +223,7 @@ export class InMemoryEventsApi implements EventsApi {
     else delete next.whatsapp_url
     const labels: [string, string, string][] = [
       ['Title', event.title, next.title],
-      ['Description', event.description, next.description],
+      ['Description', event.description || 'none', next.description || 'none'],
       ['Location', event.location, next.location],
       ['When', whenLabel(event.date_time), whenLabel(next.date_time)],
       ['WhatsApp group', event.whatsapp_url || 'none', next.whatsapp_url || 'none'],
@@ -705,7 +705,7 @@ export class InMemoryEventsApi implements EventsApi {
     for (const field of ['title', 'description', 'location'] as const) {
       if (!check(field)) continue
       const value = input[field].trim()
-      if (!value) fields[field] = 'This field is required'
+      if (!value && field !== 'description') fields[field] = 'This field is required'
       else if (value.length > MAX_LENGTHS[field]) fields[field] = `Must be ${MAX_LENGTHS[field]} characters or fewer`
     }
     if (check('whatsapp_url') && cleanWhatsAppUrl(input.whatsapp_url ?? '') === null) fields.whatsapp_url = WHATSAPP_ERROR

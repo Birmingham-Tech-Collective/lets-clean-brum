@@ -29,7 +29,7 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 2. If they aren't signed in, they're asked to sign in or create an account first (accounts keep spam out), and what they'd typed isn't lost. Browsing and signing up never need an account.
 3. Fills in a form:
    - Title (free text, e.g. "Cannon Hill Park litter pick")
-   - Description (free text — what to bring, meeting point details)
+   - Description (optional free text: what to bring, how long it lasts; left out of the page if empty)
    - Location (free-text field, e.g. "Cannon Hill Park, main gate")
    - Date & time (date/time picker)
    - WhatsApp group link (optional): a `https://chat.whatsapp.com/…` invite, shown as a "Join the WhatsApp group" button on the clean-up's public page, so anyone who sees the clean-up can join. Nothing but a WhatsApp group invite is accepted. Organisers can add, change or remove it later (`whatsapp_url: ""` removes it), and changing it emails the people who are coming like any other change.

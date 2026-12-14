@@ -167,7 +167,7 @@ describe('organise', () => {
     const v = { ...defaults, ...values } as typeof defaults & { whatsapp?: string }
     const set = (label: string, value: string) => fireEvent.input(screen.getByLabelText(label), { target: { value } })
     set('Name of your clean-up', v.title)
-    set('Details & what to bring', v.description)
+    set('Details & what to bring (optional)', v.description)
     set('Meeting point', v.location)
     set('Date', v.date)
     set('Start time', v.time)
@@ -238,7 +238,7 @@ describe('organise', () => {
     const api = makeApi([], OLIVIA)
     const create = vi.spyOn(api, 'create')
     renderAt('/organise', api)
-    expect(screen.getByText('All fields are required except the WhatsApp link.')).toBeInTheDocument()
+    expect(screen.getByText('All fields are required except the details and the WhatsApp link.')).toBeInTheDocument()
     await fill({ whatsapp: ' chat.whatsapp.com/AbCdEfGh12345 ' })
     await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
     await userEvent.click(await screen.findByRole('link', { name: 'View your clean-up' }))
@@ -272,6 +272,17 @@ describe('organise', () => {
     expect(screen.getAllByText(/WhatsApp group invite link/).length).toBeGreaterThan(0)
     expect(create).not.toHaveBeenCalled()
     window.sessionStorage.clear() // the form is kept as a draft: don't leak it into the next test
+  })
+
+  it('posts without details, and the page then has no details section', async () => {
+    const api = makeApi([], OLIVIA)
+    renderAt('/organise', api)
+    await fill({ description: '' })
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'View your clean-up' }))
+    await screen.findByRole('heading', { level: 1, name: 'Canal pick' })
+    expect(screen.queryByRole('heading', { name: /Details/ })).toBeNull()
+    expect((await api.get('new-1'))?.description).toBe('')
   })
 
   it('opens the posted clean-up from the confirmation and lists it', async () => {
@@ -405,7 +416,7 @@ describe('loading, error and empty states', () => {
     vi.spyOn(api, 'create').mockRejectedValueOnce(down())
     renderAt('/organise', api)
     fireEvent.input(screen.getByLabelText('Name of your clean-up'), { target: { value: 'Canal pick' } })
-    fireEvent.input(screen.getByLabelText('Details & what to bring'), { target: { value: 'Gloves' } })
+    fireEvent.input(screen.getByLabelText('Details & what to bring (optional)'), { target: { value: 'Gloves' } })
     fireEvent.input(screen.getByLabelText('Meeting point'), { target: { value: 'Wharf' } })
     fireEvent.input(screen.getByLabelText('Date'), { target: { value: '2027-01-16' } })
     fireEvent.input(screen.getByLabelText('Start time'), { target: { value: '10:00' } })
