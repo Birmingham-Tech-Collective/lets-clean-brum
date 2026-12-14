@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/preact'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/preact'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../src/api/EventsApi'
@@ -310,6 +310,58 @@ describe('/reports/:id', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Unhide report' }))
     expect(await screen.findByText('This report is visible to everyone again.')).toBeInTheDocument()
     expect(await api.listReports()).toHaveLength(1)
+  })
+})
+
+describe('picking a place for a report', () => {
+  it('suggests places for "Where is it?", sends the place, and links it to Google Maps', async () => {
+    const { api } = renderAs(OLIVIA, '/reports/new', { resizer: fakeResizer })
+    fireEvent.input(screen.getByLabelText('Title'), { target: { value: 'Dumped sofa' } })
+    fireEvent.input(screen.getByLabelText('What can you see?'), { target: { value: 'A sofa.' } })
+    const where = screen.getByRole('combobox', { name: 'Where is it?' })
+    await userEvent.type(where, 'typhoo')
+    await userEvent.click(await screen.findByRole('option', { name: /Typhoo Wharf/ }))
+    expect(where).toHaveValue('Typhoo Wharf, Digbeth, Birmingham B5, UK')
+    await userEvent.click(screen.getByRole('button', { name: 'Post report' }))
+    await screen.findByRole('heading', { name: 'Thanks, your report is live' })
+    const [saved] = await api.myReports()
+    expect(saved).toMatchObject({ place_id: 'mock-place-typhoo-wharf' })
+
+    cleanup()
+    renderAs(OLIVIA, `/reports/${saved!.report_id}`, { reports: [{ ...report(), report_id: saved!.report_id, place_id: saved!.place_id, reporter_id: 'dev-olivia' }] })
+    const link = await screen.findByRole('link', { name: /Open in Google Maps/ })
+    expect(new URL(link.getAttribute('href')!).searchParams.get('query_place_id')).toBe('mock-place-typhoo-wharf')
+  })
+
+  it('links a typed location to a Google Maps search instead', async () => {
+    renderAs(SAM, '/reports/r1', { reports: [report({ location: 'Canal bridge, Digbeth' })] })
+    const link = await screen.findByRole('link', { name: /Open in Google Maps/ })
+    const url = new URL(link.getAttribute('href')!)
+    expect(url.searchParams.get('query')).toBe('Canal bridge, Digbeth')
+    expect(url.searchParams.has('query_place_id')).toBe(false)
+  })
+
+  it('forgets the place when the location is edited by hand', async () => {
+    const { api } = renderAs(SAM, '/reports/r1', { reports: [report({ place_id: 'mock-place-bullring' })] })
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit details' }))
+    fireEvent.input(screen.getByRole('combobox', { name: 'Where is it?' }), { target: { value: 'Moseley Road bridge' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByText('Your changes have been saved.')
+    expect((await api.getReport('r1'))?.place_id ?? null).toBeNull()
+  })
+
+  it('carries the place over when organising a clean-up from the report', async () => {
+    const { api } = renderAs(OLIVIA, '/organise?report=r1', {
+      seed: [],
+      reports: [report({ location: 'Typhoo Wharf, Digbeth', place_id: 'mock-place-typhoo-wharf' })],
+    })
+    await screen.findByText(/From report:/)
+    fireEvent.input(screen.getByLabelText('Date'), { target: { value: '2027-01-16' } })
+    fireEvent.input(screen.getByLabelText('Start time'), { target: { value: '10:00' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    await screen.findByText(/is live/i)
+    const [saved] = await api.myEvents()
+    expect(saved).toMatchObject({ place_id: 'mock-place-typhoo-wharf' })
   })
 })
 

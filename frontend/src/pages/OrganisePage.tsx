@@ -21,6 +21,8 @@ function prefillFrom(report: Report): OrganiseValues {
     ...EMPTY_VALUES,
     title: `Clean-up: ${report.title}`.slice(0, MAX_LENGTHS.title),
     location: report.location.slice(0, MAX_LENGTHS.location),
+    // The same place, unless the text had to be cut short.
+    place_id: report.location.length <= MAX_LENGTHS.location ? (report.place_id ?? '') : '',
     description: report.description.slice(0, MAX_LENGTHS.description),
   }
 }

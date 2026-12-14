@@ -524,6 +524,7 @@ export class InMemoryEventsApi implements EventsApi {
       reporter_name: user.name,
       photos,
       event_id: null,
+      ...(input.place_id ? { place_id: input.place_id } : {}),
     }
     this.reports.set(report.report_id, report)
     this.persist()
@@ -538,19 +539,27 @@ export class InMemoryEventsApi implements EventsApi {
     if (!report || !this.canSeeReport(report, user)) throw new ApiError('Report not found', 404)
     const touched = Object.keys(definedOnly(changes)) as (keyof ReportChanges)[]
     if (touched.length === 0) throw new ValidationError({ report: 'Send at least one thing to change' })
-    const details = touched.filter((f) => f === 'title' || f === 'description' || f === 'location')
+    const details = touched.filter((f) => f === 'title' || f === 'description' || f === 'location' || f === 'place_id')
     if (details.length > 0 && !this.canEditReport(report, user)) throw new ApiError("You can't edit this report", 403)
     if (touched.some((f) => f === 'hidden' || f === 'status') && !user.is_moderator) {
       throw new ApiError('Only moderators can hide a report or change its status', 403)
     }
-    const fields = this.checkReport({ ...report, ...definedOnly(changes) }, details as ('title' | 'description' | 'location')[])
+    const fields = this.checkReport({ ...report, ...definedOnly(changes) }, details.filter((f) => f !== 'place_id') as ('title' | 'description' | 'location')[])
     if ((changes.status as ReportStatus | undefined) === 'planned') {
       fields.status = 'Must be open or cleaned: planned is set by organising'
     }
     if (Object.keys(fields).length > 0) throw new ValidationError(fields)
 
     const next: StoredReport = { ...report }
-    for (const field of details) next[field as 'title' | 'description' | 'location'] = (changes[field as 'title'] as string).trim()
+    for (const field of details) {
+      if (field !== 'place_id') next[field as 'title' | 'description' | 'location'] = (changes[field as 'title'] as string).trim()
+    }
+    // The place goes with the location: the one picked, or none if the text was typed over.
+    if (changes.place_id !== undefined || changes.location !== undefined) {
+      const place = changes.place_id !== undefined ? changes.place_id : next.location === report.location ? report.place_id : ''
+      if (place) next.place_id = place
+      else delete next.place_id
+    }
     if (changes.hidden !== undefined) next.hidden = changes.hidden
     if (changes.status !== undefined) {
       next.status = changes.status

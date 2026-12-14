@@ -32,6 +32,8 @@ export interface Report {
   title: string
   description: string
   location: string
+  /** Google's id for the place `location` was picked from, if it was (not just typed). */
+  place_id?: string | null
   status: ReportStatus
   /** Hidden by a moderator: only moderators and the reporter can see it. */
   hidden: boolean
@@ -52,12 +54,16 @@ export interface NewReport {
   description: string
   location: string
   photo_ids: string[]
+  /** The place `location` was picked from in the search, if it was. */
+  place_id?: string
 }
 
 export type ReportChanges = Partial<{
   title: string
   description: string
   location: string
+  /** `''` forgets the place. */
+  place_id: string
   hidden: boolean
   status: SettableStatus
 }>
@@ -79,14 +85,16 @@ export interface ReportValues {
   title: string
   location: string
   description: string
+  /** Set when the location was picked from the search, '' when it was typed. */
+  place_id: string
 }
 
 export type ReportField = keyof ReportValues
 export type ReportErrors = Partial<Record<ReportField, string>>
 
-export const EMPTY_REPORT: ReportValues = { title: '', location: '', description: '' }
+export const EMPTY_REPORT: ReportValues = { title: '', location: '', description: '', place_id: '' }
 
-const REQUIRED: Record<ReportField, string> = {
+const REQUIRED: Record<Exclude<ReportField, 'place_id'>, string> = {
   title: 'Enter a short title, like "Rubbish by the canal bridge"',
   location: 'Say where it is',
   description: 'Describe what you can see',

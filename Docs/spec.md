@@ -141,6 +141,7 @@ DynamoDB is NoSQL, so there's no schema to enforce — but the app should always
 | `title` | String | up to 100 characters |
 | `description` | String | up to 2000 |
 | `location` | String | free text, up to 200 |
+| `place_id` | String, optional | Google's id for the place `location` was picked from in the search; left out when it was typed |
 | `status` | String | `open` (needs a clean-up) / `planned` / `cleaned` |
 | `hidden` | Boolean | set by a moderator: hidden from the list and from everyone but moderators and the reporter |
 | `photos` | List of `{photo_id, key}` | 0 to 4. `key` is where the picture is stored: `photos/<report_id>/<photo_id>.jpg` |
