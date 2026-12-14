@@ -1,6 +1,7 @@
 """The Event entity. Pure Python: no framework or AWS imports."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
@@ -37,3 +38,10 @@ class Event:
     whatsapp_url: str | None = None
     """An invite link to the organiser's WhatsApp group (https://chat.whatsapp.com/...), if any.
     Shown on the clean-up's public page, so anyone with the page can join."""
+
+    def starts_at(self) -> datetime:
+        """When the clean-up starts, as a real (timezone-aware) moment."""
+        return datetime.fromisoformat(self.date_time).replace(tzinfo=BIRMINGHAM)
+
+    def has_started(self, now: datetime) -> bool:
+        return now >= self.starts_at()

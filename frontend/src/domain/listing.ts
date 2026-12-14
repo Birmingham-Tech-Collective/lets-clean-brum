@@ -1,6 +1,6 @@
 /** How events are split, grouped and searched on the public pages. */
 import type { CleanUpEvent } from './event'
-import { daysBetween, type LocalDateTime, minutesBetween, parseLocal, weekday } from './dates'
+import { daysBetween, isBefore, type LocalDateTime, minutesBetween, parseLocal, weekday } from './dates'
 
 /**
  * Upcoming means status "upcoming" and the day hasn't finished yet. A pick that started at 10:00
@@ -9,6 +9,12 @@ import { daysBetween, type LocalDateTime, minutesBetween, parseLocal, weekday } 
 export function isUpcoming(event: CleanUpEvent, now: LocalDateTime): boolean {
   const when = parseLocal(event.date_time)
   return event.status === 'upcoming' && when !== null && daysBetween(now, when) >= 0
+}
+
+/** Its start time (Birmingham) has come. An unreadable date never has. */
+export function hasStarted(event: CleanUpEvent, now: LocalDateTime): boolean {
+  const when = parseLocal(event.date_time)
+  return when !== null && !isBefore(now, when)
 }
 
 /** Status "upcoming" but its day has gone by: nobody marked it completed or cancelled. */

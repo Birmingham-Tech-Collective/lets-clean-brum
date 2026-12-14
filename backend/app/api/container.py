@@ -153,7 +153,7 @@ class Container:
             list_events=ListEvents(repository),
             get_event=GetEvent(repository),
             update_event_details=UpdateEventDetails(repository, signups, notifications, clock),
-            update_event_status=UpdateEventStatus(repository, notifications, links),
+            update_event_status=UpdateEventStatus(repository, notifications, links, clock),
             delete_event=DeleteEvent(repository, signups, notifications, links),
             search_places=SearchPlaces(place_search or UnavailablePlaceSearch(), quota, clock),
             sign_up=SignUp(

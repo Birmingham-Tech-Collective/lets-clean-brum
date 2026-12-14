@@ -268,7 +268,12 @@ export class InMemoryEventsApi implements EventsApi {
     if (!STATUSES.includes(status)) throw new ValidationError({ status: 'Must be one of: upcoming, cancelled, completed' })
     const event = this.events.get(eventId)
     if (!event) throw new ApiError('Event not found', 404)
-    const allowed = user.is_moderator || (this.isOrganiser(event, user) && event.status === 'upcoming' && status === 'cancelled')
+    // An organiser can cancel their upcoming clean-up, or mark it completed once it has started.
+    const when = parseLocal(event.date_time)
+    const started = when !== null && !isBefore(localNow(this.now()), when)
+    const allowed =
+      user.is_moderator ||
+      (this.isOrganiser(event, user) && event.status === 'upcoming' && (status === 'cancelled' || (status === 'completed' && started)))
     if (!allowed) throw new ApiError("You can't change this clean-up's status", 403)
     if (event.status === status) return this.view(event)
 

@@ -1,8 +1,11 @@
 """Who can do what: guests get a 401 (sign in), the wrong user gets a 403 (not allowed)."""
 
+from datetime import timedelta
+
 import pytest
 
-from app.domain import Event, EventStatus
+from app.domain import Event, EventStatus, Report, ReportStatus
+from tests.fakes import NOW
 
 BEARER_CHALLENGE = "Bearer"
 
@@ -49,9 +52,91 @@ def test_cancelling(client, posted, headers_for, who, expected):
 
 @pytest.mark.parametrize("status", ["completed", "upcoming"])
 @pytest.mark.parametrize(("who", "expected"), OTHER_STATUS)
-def test_only_moderators_set_other_statuses(client, posted, headers_for, who, expected, status):
+def test_before_it_starts_only_moderators_set_other_statuses(
+    client, posted, headers_for, who, expected, status
+):
     response = client.patch("/events/event-1", json={"status": status}, headers=headers_for(who))
     assert response.status_code == expected
+
+
+# The clean-up posted above starts at 10:00 on Saturday 9 January 2027 (Birmingham time).
+STARTS = NOW.replace(day=9, hour=10)
+COMPLETE_AFTER_START = [("guest", 401), ("other", 403), ("organiser", 200), ("moderator", 200)]
+
+
+@pytest.mark.parametrize(("who", "expected"), COMPLETE_AFTER_START)
+def test_once_it_has_started_the_organiser_can_mark_it_completed(
+    client, posted, clock, headers_for, who, expected
+):
+    clock.current = STARTS
+    response = client.patch(
+        "/events/event-1", json={"status": "completed"}, headers=headers_for(who)
+    )
+    assert response.status_code == expected
+    if expected == 200:
+        assert response.json()["status"] == "completed"
+
+
+@pytest.mark.parametrize("moment", [STARTS - timedelta(minutes=1), NOW])
+def test_the_organiser_cannot_mark_it_completed_before_it_starts(
+    client, posted, clock, organiser, moment
+):
+    clock.current = moment
+    response = client.patch("/events/event-1", json={"status": "completed"}, headers=organiser)
+    assert response.status_code == 403
+    assert client.get("/events/event-1").json()["status"] == "upcoming"
+
+
+def test_the_start_is_birmingham_time(client, valid_body, clock, organiser):
+    # 10:00 in July is 09:00 UTC (BST), so 09:30 UTC is after the start.
+    body = {**valid_body, "date_time": "2027-07-10T10:00"}
+    event_id = client.post("/events", json=body, headers=organiser).json()["event_id"]
+    clock.current = NOW.replace(year=2027, month=7, day=10, hour=9, minute=59)
+    assert (
+        client.patch(f"/events/{event_id}", json={"status": "completed"}, headers=organiser)
+    ).status_code == 403
+    clock.current = clock.current + timedelta(minutes=1)
+    assert (
+        client.patch(f"/events/{event_id}", json={"status": "completed"}, headers=organiser)
+    ).status_code == 200
+
+
+def test_the_organiser_cannot_reopen_a_completed_clean_up(client, posted, clock, organiser):
+    clock.current = STARTS + timedelta(hours=3)
+    client.patch("/events/event-1", json={"status": "completed"}, headers=organiser)
+    for status in ("upcoming", "cancelled"):
+        response = client.patch("/events/event-1", json={"status": status}, headers=organiser)
+        assert response.status_code == 403
+    assert client.get("/events/event-1").json()["status"] == "completed"
+
+
+def test_the_organiser_cannot_complete_a_cancelled_clean_up(client, posted, clock, organiser):
+    client.patch("/events/event-1", json={"status": "cancelled"}, headers=organiser)
+    clock.current = STARTS + timedelta(hours=3)
+    response = client.patch("/events/event-1", json={"status": "completed"}, headers=organiser)
+    assert response.status_code == 403
+
+
+def test_the_organiser_completing_it_marks_its_report_cleaned(
+    client, clock, organiser, valid_body, reports
+):
+    reports.add(
+        Report(
+            report_id="r1",
+            title="Litter",
+            description="Lots",
+            location="Park",
+            status=ReportStatus.OPEN,
+            created_at="2027-01-01T09:00:00+00:00",
+            reporter_id="user-2",
+        )
+    )
+    event = client.post("/events", json={**valid_body, "report_id": "r1"}, headers=organiser)
+    clock.current = STARTS
+    client.patch(
+        f"/events/{event.json()['event_id']}", json={"status": "completed"}, headers=organiser
+    )
+    assert reports.get("r1").status is ReportStatus.CLEANED
 
 
 @pytest.mark.parametrize(("who", "expected"), DELETE)

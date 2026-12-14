@@ -807,6 +807,88 @@ describe('cancelling a clean-up', () => {
   })
 })
 
+describe('marking a clean-up as done', () => {
+  // NOW is 09:00 on Monday 4 January 2027.
+  const started = mine({ date_time: '2027-01-04T08:00' })
+  const button = () => screen.queryByRole('button', { name: 'Mark as done' })
+
+  async function open(seed = [started]) {
+    const result = renderAs(OLIVIA, '/events/e1', { seed })
+    const opener = await screen.findByRole('button', { name: 'Mark as done' })
+    await userEvent.click(opener)
+    return { ...result, opener, dialog: screen.getByRole('alertdialog') }
+  }
+
+  it('is offered to the organiser once the clean-up has started, and not before', async () => {
+    renderAs(OLIVIA, '/events/e1', { seed: [mine({ date_time: '2027-01-04T09:01' })] })
+    await screen.findByRole('heading', { level: 1 })
+    expect(button()).toBeNull()
+    cleanup()
+    renderAs(OLIVIA, '/events/e1', { seed: [mine({ date_time: '2027-01-04T09:00' })] })
+    expect(await screen.findByRole('button', { name: 'Mark as done' })).toBeInTheDocument()
+  })
+
+  it('is still offered days later, when the clean-up is overdue', async () => {
+    renderAs(OLIVIA, '/events/e1', { seed: [mine({ date_time: '2027-01-01T10:00' })] })
+    expect(await screen.findByRole('button', { name: 'Mark as done' })).toBeInTheDocument()
+  })
+
+  it('is not offered to anyone else, or on a clean-up that is cancelled or done', async () => {
+    renderAs(STRANGER, '/events/e1', { seed: [started] })
+    await screen.findByRole('heading', { level: 1 })
+    expect(button()).toBeNull()
+    cleanup()
+    renderAs(OLIVIA, '/events/e1', { seed: [mine({ ...started, status: 'cancelled' })] })
+    await screen.findByRole('heading', { level: 1 })
+    expect(button()).toBeNull()
+  })
+
+  it('asks first, with "Not yet" focused, and does nothing if you back out', async () => {
+    const { api, dialog, opener } = await open()
+    expect(dialog).toHaveAccessibleName('Mark this clean-up as done?')
+    expect(within(dialog).getByText(/Only a moderator can undo this/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Not yet' })).toHaveFocus()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Not yet' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(opener).toHaveFocus()
+    expect((await api.get('e1'))?.status).toBe('upcoming')
+  })
+
+  it('says the litter report will show as cleaned when there is one', async () => {
+    const { dialog } = await open([{ ...started, report_id: 'r1' }])
+    expect(within(dialog).getByText(/The litter report it was organised for will show as cleaned/)).toBeInTheDocument()
+  })
+
+  it('marks it done, without emailing anyone, and shows it', async () => {
+    const { api, dialog } = await open()
+    await userEvent.click(within(dialog).getByRole('button', { name: "Yes, it's done" }))
+    const notice = await screen.findByText(/is marked as done\. Thank you for organising it!/)
+    await waitFor(() => expect(notice).toHaveFocus())
+    expect(screen.getByText('Completed', { selector: '.pill' })).toBeInTheDocument()
+    expect(button()).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cancel this clean-up' })).toBeNull()
+    expect((await api.get('e1'))?.status).toBe('completed')
+    expect(api.outbox()).toHaveLength(0)
+  })
+
+  it('shows a failure in the dialog', async () => {
+    const { api, dialog } = await open()
+    vi.spyOn(api, 'updateStatus').mockRejectedValue(new ApiError("You can't change this clean-up's status", 403))
+    await userEvent.click(within(dialog).getByRole('button', { name: "Yes, it's done" }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      "Couldn't mark it as done: You can't change this clean-up's status",
+    )
+  })
+
+  it('is refused by the mock API before the start, like the server', async () => {
+    const { api } = makeBackend({ seed: [mine({ date_time: '2027-01-04T09:01' })], user: OLIVIA })
+    await expect(api.updateStatus('e1', 'completed')).rejects.toMatchObject({ status: 403 })
+    const later = makeBackend({ seed: [started], user: OLIVIA }).api
+    await expect(later.updateStatus('e1', 'completed')).resolves.toMatchObject({ status: 'completed' })
+    await expect(later.updateStatus('e1', 'upcoming')).rejects.toMatchObject({ status: 403 })
+  })
+})
+
 describe('the edit page', () => {
   const seed = [mine()]
 

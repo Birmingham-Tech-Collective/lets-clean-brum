@@ -36,9 +36,9 @@ def notifications(signups, notifier) -> AttendeeNotifications:
 
 
 @pytest.fixture
-def update_status(repository, notifications) -> UpdateEventStatus:
+def update_status(repository, notifications, clock) -> UpdateEventStatus:
     return UpdateEventStatus(
-        repository, notifications, ReportLinks(InMemoryReportRepository(), repository)
+        repository, notifications, ReportLinks(InMemoryReportRepository(), repository), clock
     )
 
 
