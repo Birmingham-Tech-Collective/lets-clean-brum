@@ -1,0 +1,11 @@
+{
+  "name": "lets-clean-brum-e2e",
+  "private": true,
+  "description": "Browser regression for Let's Clean Brum: several users, screenshots at each step",
+  "scripts": {
+    "test": "node regression.js"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}
