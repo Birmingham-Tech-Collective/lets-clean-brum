@@ -30,6 +30,8 @@ from app.application.report_use_cases import (
     ListMyReports,
     ListReports,
     ReportLinks,
+    ResolveReport,
+    UnresolveReport,
     UpdateReport,
     UploadPhoto,
 )
@@ -110,6 +112,8 @@ class Container:
     list_my_reports: ListMyReports
     get_report: GetReport
     update_report: UpdateReport
+    resolve_report: ResolveReport
+    unresolve_report: UnresolveReport
     delete_report: DeleteReport
     delete_photo: DeletePhoto
     get_photo: GetPhoto | None
@@ -188,6 +192,8 @@ class Container:
             list_my_reports=ListMyReports(reports, repository),
             get_report=GetReport(reports, repository),
             update_report=UpdateReport(reports, repository, links),
+            resolve_report=ResolveReport(reports, repository, photos, clock),
+            unresolve_report=UnresolveReport(reports, repository, photos),
             delete_report=DeleteReport(reports, repository, photos),
             delete_photo=DeletePhoto(reports, repository, photos),
             get_photo=GetPhoto(photos) if serve_photos else None,

@@ -84,6 +84,21 @@ class ReportRepository(Protocol):
 
     def set_photos(self, report_id: str, photos: tuple[Photo, ...]) -> Report | None: ...
 
+    def set_after_photos(self, report_id: str, photos: tuple[Photo, ...]) -> Report | None: ...
+
+    def set_resolution(
+        self,
+        before: Report,
+        status: ReportStatus,
+        after_photos: tuple[Photo, ...],
+        note: str | None,
+        resolved_at: str | None,
+    ) -> Report | None:
+        """Mark it cleaned (with its after photos, note and time) or take that back (no photos:
+        the three are removed). The clean-up link is dropped either way. Only if the report still
+        has the status and clean-up it had in `before`; None if it has changed or is gone."""
+        ...
+
     def delete(self, report_id: str) -> bool:
         """Remove the report. Returns False if it didn't exist."""
         ...

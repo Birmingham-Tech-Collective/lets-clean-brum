@@ -39,6 +39,12 @@ def to_item(report: Report) -> dict[str, Any]:
         item["event_id"] = report.event_id
     if report.place_id is not None:
         item["place_id"] = report.place_id
+    if report.after_photos:
+        item["after_photos"] = [{"photo_id": p.photo_id, "key": p.key} for p in report.after_photos]
+    if report.resolved_at is not None:
+        item["resolved_at"] = report.resolved_at
+    if report.resolution_note is not None:
+        item["resolution_note"] = report.resolution_note
     return item
 
 
@@ -56,6 +62,9 @@ def from_item(item: dict[str, Any]) -> Report:
         reporter_name=item.get("reporter_name"),
         event_id=item.get("event_id"),
         place_id=item.get("place_id"),
+        after_photos=tuple(Photo(p["photo_id"], p["key"]) for p in item.get("after_photos", [])),
+        resolved_at=item.get("resolved_at"),
+        resolution_note=item.get("resolution_note"),
     )
 
 
@@ -204,6 +213,68 @@ class DynamoDbReportRepository:
                 ExpressionAttributeValues={
                     ":photos": [{"photo_id": p.photo_id, "key": p.key} for p in photos]
                 },
+                ReturnValues="ALL_NEW",
+            )
+        )
+
+    def set_after_photos(self, report_id: str, photos: tuple[Photo, ...]) -> Report | None:
+        if _is_counter(report_id):
+            return None
+        if not photos:
+            expression, values = "REMOVE after_photos", None
+        else:
+            expression = "SET after_photos = :photos"
+            values = {":photos": [{"photo_id": p.photo_id, "key": p.key} for p in photos]}
+        kwargs: dict[str, Any] = {
+            "Key": {"report_id": report_id},
+            "UpdateExpression": expression,
+            "ConditionExpression": "attribute_exists(report_id)",
+            "ReturnValues": "ALL_NEW",
+        }
+        if values is not None:
+            kwargs["ExpressionAttributeValues"] = values
+        return _conditional(lambda: self._table.update_item(**kwargs))
+
+    def set_resolution(
+        self,
+        before: Report,
+        status: ReportStatus,
+        after_photos: tuple[Photo, ...],
+        note: str | None,
+        resolved_at: str | None,
+    ) -> Report | None:
+        if _is_counter(before.report_id):
+            return None
+        names = {"#status": "status"}
+        values: dict[str, Any] = {":status": status.value, ":was_status": before.status.value}
+        condition = "attribute_exists(report_id) AND #status = :was_status"
+        if before.event_id is None:
+            condition += " AND attribute_not_exists(event_id)"
+        else:
+            condition += " AND event_id = :was_event"
+            values[":was_event"] = before.event_id
+        sets = ["#status = :status"]
+        removes = ["event_id"]
+        if after_photos:
+            sets.append("after_photos = :after")
+            values[":after"] = [{"photo_id": p.photo_id, "key": p.key} for p in after_photos]
+            sets.append("resolved_at = :at")
+            values[":at"] = resolved_at
+            if note:
+                sets.append("resolution_note = :note")
+                values[":note"] = note
+            else:
+                removes.append("resolution_note")
+        else:
+            removes += ["after_photos", "resolved_at", "resolution_note"]
+        expression = "SET " + ", ".join(sets) + " REMOVE " + ", ".join(removes)
+        return _conditional(
+            lambda: self._table.update_item(
+                Key={"report_id": before.report_id},
+                UpdateExpression=expression,
+                ConditionExpression=condition,
+                ExpressionAttributeNames=names,
+                ExpressionAttributeValues=values,
                 ReturnValues="ALL_NEW",
             )
         )

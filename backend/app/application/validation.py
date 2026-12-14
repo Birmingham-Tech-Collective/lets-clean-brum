@@ -6,7 +6,14 @@ from datetime import datetime
 
 from app.domain import BIRMINGHAM, FieldError
 
-MAX_LENGTHS = {"title": 120, "description": 2000, "location": 200, "name": 100, "email": 254}
+MAX_LENGTHS = {
+    "title": 120,
+    "description": 2000,
+    "location": 200,
+    "name": 100,
+    "email": 254,
+    "note": 500,
+}
 
 # Strict on purpose: the address goes straight into an email header, so no commas, semicolons,
 # angle brackets, quotes, brackets, whitespace or control characters. ASCII only.

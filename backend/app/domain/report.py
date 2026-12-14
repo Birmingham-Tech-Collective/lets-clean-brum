@@ -55,3 +55,10 @@ class Report:
     """The clean-up organised for this report, while there is one."""
     place_id: str | None = None
     """Google's id for the place `location` was picked from, if it was picked rather than typed."""
+    after_photos: tuple[Photo, ...] = field(default_factory=tuple)
+    """Pictures of the spot after it was cleaned, added when the report was marked as cleaned."""
+    resolved_at: str | None = None
+    """When it was marked as cleaned by hand (UTC, to the second). None for one a moderator or a
+    completed clean-up set to cleaned."""
+    resolution_note: str | None = None
+    """What the person who cleaned it said about it. Optional."""

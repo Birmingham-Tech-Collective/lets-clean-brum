@@ -104,6 +104,78 @@ def test_a_place_id_is_stored_changed_and_removed(repository):
     assert repository.get("a").place_id is None
 
 
+def test_a_report_can_be_marked_cleaned_and_taken_back(repository):
+    repository.add(make_report("a", status=ReportStatus.PLANNED, event_id="e1"))
+    before = repository.get("a")
+    after = (Photo("p2", "photos/a/p2.jpg"), Photo("p3", "photos/a/p3.jpg"))
+
+    cleaned = repository.set_resolution(
+        before, ReportStatus.CLEANED, after, "Two of us", "2027-01-05T10:00:00+00:00"
+    )
+    assert cleaned.status is ReportStatus.CLEANED
+    assert cleaned.event_id is None  # the clean-up is let go
+    assert cleaned.after_photos == after
+    assert (cleaned.resolution_note, cleaned.resolved_at) == (
+        "Two of us",
+        "2027-01-05T10:00:00+00:00",
+    )
+    assert cleaned.photos == before.photos  # the original is untouched
+    assert repository.get("a") == cleaned
+
+    reopened = repository.set_resolution(cleaned, ReportStatus.OPEN, (), None, None)
+    assert reopened.status is ReportStatus.OPEN
+    assert (reopened.after_photos, reopened.resolution_note, reopened.resolved_at) == (
+        (),
+        None,
+        None,
+    )
+    assert repository.get("a") == reopened
+
+
+def test_marking_cleaned_without_a_note_stores_none(repository):
+    repository.add(make_report("a"))
+    cleaned = repository.set_resolution(
+        repository.get("a"),
+        ReportStatus.CLEANED,
+        (Photo("p2", "photos/a/p2.jpg"),),
+        None,
+        "2027-01-05T10:00:00+00:00",
+    )
+    assert cleaned.resolution_note is None
+    assert repository.get("a").resolution_note is None
+
+
+def test_a_resolution_is_refused_if_the_report_changed_meanwhile(repository):
+    repository.add(make_report("a"))
+    stale = repository.get("a")
+    repository.update_moderation(stale, status=ReportStatus.CLEANED)  # someone else got there first
+    after = (Photo("p2", "photos/a/p2.jpg"),)
+    assert repository.set_resolution(stale, ReportStatus.CLEANED, after, None, "now") is None
+    assert repository.get("a").after_photos == ()
+    assert (
+        repository.set_resolution(make_report("ghost"), ReportStatus.CLEANED, after, None, "x")
+        is None
+    )
+    assert repository.get("ghost") is None  # not re-created
+
+
+def test_after_photos_can_be_changed_on_their_own(repository):
+    repository.add(make_report("a"))
+    repository.set_resolution(
+        repository.get("a"),
+        ReportStatus.CLEANED,
+        (Photo("p2", "photos/a/p2.jpg"), Photo("p3", "photos/a/p3.jpg")),
+        "note",
+        "2027-01-05T10:00:00+00:00",
+    )
+    one = repository.set_after_photos("a", (Photo("p3", "photos/a/p3.jpg"),))
+    assert [p.photo_id for p in one.after_photos] == ["p3"]
+    none_left = repository.set_after_photos("a", ())
+    assert none_left.after_photos == ()
+    assert none_left.status is ReportStatus.CLEANED
+    assert repository.set_after_photos("ghost", ()) is None
+
+
 def test_update_moderation_writes_only_what_is_given(repository):
     repository.add(make_report("a", status=ReportStatus.PLANNED, event_id="e1"))
     before = repository.get("a")
