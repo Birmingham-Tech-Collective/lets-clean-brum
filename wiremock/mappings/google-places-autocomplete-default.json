@@ -1,0 +1,96 @@
+{
+  "name": "default",
+  "priority": 10,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/places:autocomplete"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "suggestions": [
+        {
+          "placePrediction": {
+            "place": "places/mock-place-bullring",
+            "placeId": "mock-place-bullring",
+            "text": {
+              "text": "Bullring & Grand Central, Birmingham, UK",
+              "matches": [
+                {
+                  "endOffset": 3
+                }
+              ]
+            },
+            "structuredFormat": {
+              "mainText": {
+                "text": "Bullring & Grand Central"
+              },
+              "secondaryText": {
+                "text": "Birmingham, UK"
+              }
+            },
+            "types": [
+              "establishment",
+              "point_of_interest"
+            ]
+          }
+        },
+        {
+          "placePrediction": {
+            "place": "places/mock-place-edgbaston-reservoir",
+            "placeId": "mock-place-edgbaston-reservoir",
+            "text": {
+              "text": "Edgbaston Reservoir, Reservoir Rd, Birmingham, UK",
+              "matches": [
+                {
+                  "endOffset": 3
+                }
+              ]
+            },
+            "structuredFormat": {
+              "mainText": {
+                "text": "Edgbaston Reservoir"
+              },
+              "secondaryText": {
+                "text": "Reservoir Rd, Birmingham, UK"
+              }
+            },
+            "types": [
+              "establishment",
+              "point_of_interest"
+            ]
+          }
+        },
+        {
+          "placePrediction": {
+            "place": "places/mock-place-cannon-hill-park",
+            "placeId": "mock-place-cannon-hill-park",
+            "text": {
+              "text": "Cannon Hill Park, Edgbaston Rd, Birmingham, UK",
+              "matches": [
+                {
+                  "endOffset": 3
+                }
+              ]
+            },
+            "structuredFormat": {
+              "mainText": {
+                "text": "Cannon Hill Park"
+              },
+              "secondaryText": {
+                "text": "Edgbaston Rd, Birmingham, UK"
+              }
+            },
+            "types": [
+              "establishment",
+              "point_of_interest"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

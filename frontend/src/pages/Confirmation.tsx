@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'preact/hooks'
-import { ShareLink } from '../components/ShareLink'
+import { ShareButton } from '../components/ShareButton'
 import { longDateTime, parseLocal } from '../domain/dates'
 import type { CleanUpEvent } from '../domain/event'
 
@@ -36,7 +36,7 @@ export function Confirmation({ event, onPostAnother }: Props) {
           </div>
         </dl>
 
-        <ShareLink title={event.title} url={url} />
+        <ShareButton title={event.title} url={url} labelled />
 
         <p>You don't need to keep anything. You'll find it any time under Clean-ups, in date order.</p>
 

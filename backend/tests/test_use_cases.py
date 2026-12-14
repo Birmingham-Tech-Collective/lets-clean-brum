@@ -75,7 +75,7 @@ def test_create_converts_offset_times_to_birmingham_time(create):
     ("field", "value", "message"),
     [
         ("title", "   ", "This field is required"),
-        ("description", "", "This field is required"),
+        ("description", "x" * 2001, "Must be 2000 characters or fewer"),
         ("location", "x" * 201, "Must be 200 characters or fewer"),
         ("title", "x" * 121, "Must be 120 characters or fewer"),
         ("date_time", "next Saturday", "Must be a valid date and time"),
@@ -89,6 +89,12 @@ def test_create_rejects_invalid_input(create, repository, field, value, message)
 
     assert [(e.field, e.message) for e in raised.value.errors] == [(field, message)]
     assert repository.list_all() == []
+
+
+def test_the_description_is_optional(create, repository):
+    event = create.execute(new_event(description="   "), ORGANISER)
+    assert event.description == ""
+    assert repository.get(event.event_id).description == ""
 
 
 def test_create_reports_every_problem_at_once(create):

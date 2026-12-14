@@ -18,6 +18,8 @@ locals {
     NOTIFIER              = "ses"
     NOTIFY_FROM_EMAIL     = var.notify_from_email
     SITE_URL              = local.site_url
+    # false = guests count at once with no confirmation email (a stopgap while SES is in its sandbox).
+    REQUIRE_GUEST_CONFIRMATION = tostring(var.require_guest_confirmation)
     # Explicit, though both default to false: in AWS the tables are Terraform's (no CreateTable
     # or DescribeTable calls, which the roles can't make anyway) and real data isn't seeded.
     AUTO_CREATE_TABLE = "false"
@@ -187,6 +189,10 @@ resource "aws_lambda_function" "api" {
       # A photo's address is this plus its key (photos/<report>/<id>.jpg); CloudFront's photos/*
       # behaviour serves it from the bucket.
       PHOTO_BASE_URL = "${local.site_url}/"
+      # Suggestions for the meeting point box. Only this function gets the key (not the reminders
+      # one). With no key, place search is off and the box is plain text.
+      PLACE_SEARCH          = var.google_places_api_key != "" ? "google" : "none"
+      GOOGLE_PLACES_API_KEY = var.google_places_api_key
     })
   }
 

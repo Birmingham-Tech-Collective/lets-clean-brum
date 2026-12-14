@@ -82,14 +82,16 @@ describe('leaving from the clean-up page', () => {
     expect(screen.getByRole('button', { name: 'Sign up' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: "You're signed up" })).toBeNull()
     expect(screen.getAllByRole('status').some((s) => s.textContent === "You've left this clean-up.")).toBe(true)
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Sign up' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sign up' })).toHaveFocus())
   })
 
   it('does not offer Leave to a guest who has just signed up', async () => {
     renderAs(null, '/events/e1', { seed, signups: [] })
-    await userEvent.type(await screen.findByLabelText('Your name'), 'Gus')
-    await userEvent.type(screen.getByLabelText('Your email address'), 'gus@example.com')
-    await userEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign up' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(within(dialog).getByLabelText('Your name'), 'Gus')
+    await userEvent.type(within(dialog).getByLabelText('Your email address'), 'gus@example.com')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign up' }))
     await screen.findByRole('heading', { name: 'Check your email' })
     expect(screen.queryByRole('button', { name: 'Leave' })).toBeNull()
   })
@@ -117,9 +119,16 @@ describe("who's coming", () => {
     expect(await screen.findByRole('heading', { name: "Who's coming (2)" })).toBeInTheDocument()
   })
 
-  it('shows a moderator the list too', async () => {
+  it('shows a moderator who did not organise it only the number, not the names', async () => {
     renderAs(MO, '/events/e1', { seed, signups: people })
-    expect(await screen.findByRole('heading', { name: "Who's coming (2)" })).toBeInTheDocument()
+    expect(await screen.findByText('2 people going')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Who's coming/ })).toBeNull()
+  })
+
+  it('shows everyone else the number going, without names', async () => {
+    renderAs(null, '/events/e1', { seed, signups: people })
+    expect(await screen.findByText('2 people going')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Who's coming/ })).toBeNull()
   })
 
   it('has an empty state', async () => {

@@ -1,5 +1,6 @@
 import type { Attendee, EventChanges, GuestDetails, MySignup, SignUpResult, Signup, SignupNotice } from '../domain/account'
 import type { CleanUpEvent, EventStatus, NewEvent } from '../domain/event'
+import type { PlaceSuggestion } from '../domain/places'
 import type { NewReport, Report, ReportChanges, UploadedPhoto } from '../domain/report'
 import type { TokenSource } from '../auth/AuthClient'
 import { ApiError, type EventsApi, ValidationError } from './EventsApi'
@@ -56,12 +57,17 @@ export class HttpEventsApi implements EventsApi {
     return this.request<void>(`/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' })
   }
 
+  searchPlaces(text: string, signal?: AbortSignal): Promise<PlaceSuggestion[]> {
+    return this.request<PlaceSuggestion[]>(`/locations/autocomplete?${new URLSearchParams({ input: text })}`, { signal })
+  }
+
   async signUp(eventId: string, guest?: GuestDetails): Promise<SignUpResult> {
-    const body = await this.request<Signup | { status: 'check_your_email' }>(
+    const body = await this.request<Signup | { status: 'check_your_email' | 'signed_up' }>(
       `/events/${encodeURIComponent(eventId)}/signups`,
       { method: 'POST', ...(guest ? { body: JSON.stringify(guest) } : {}) },
     )
-    return 'status' in body ? { kind: 'check_your_email' } : { kind: 'signed_up', signup: body }
+    if (!('status' in body)) return { kind: 'signed_up', signup: body }
+    return body.status === 'signed_up' ? { kind: 'guest_signed_up' } : { kind: 'check_your_email' }
   }
 
   async signupCount(eventId: string): Promise<number> {

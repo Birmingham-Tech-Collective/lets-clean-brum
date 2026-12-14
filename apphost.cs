@@ -4,11 +4,16 @@
 
 // Local development for Let's Clean Brum: `aspire run` from the repo root.
 //
-// Default: DynamoDB Local and Mailpit (a catch-all inbox for the emails the app sends) in Docker,
-// + the FastAPI backend + the Vite frontend.
+// Default: DynamoDB Local, Mailpit (a catch-all inbox for the emails the app sends) and WireMock
+// (a stand-in for Google Places) in Docker, + the FastAPI backend + the Vite frontend.
 // Mock mode (no Docker needed): `LCB_USE_MOCKS=true aspire run`, or the "mocks" profile in
 // apphost.run.json. The backend then uses its in-memory repository with sample clean-ups, and
-// writes emails to its log instead of sending them.
+// writes emails to its log instead of sending them, and suggests a few fixed Birmingham places
+// for the meeting point box.
+//
+// Place suggestions: Docker mode points the backend at WireMock (stubs in wiremock/mappings), which
+// imitates Google's Places API, so no Google key or cost is needed locally. The real key is only
+// set in AWS (see "Place search" in infra/README.md).
 //
 // Report photos: mock mode keeps them in memory (gone on restart); Docker mode writes them to
 // .local/photos (git-ignored) and the API serves them back at /photos/... (the Vite proxy
@@ -22,7 +27,7 @@ var builder = DistributedApplication.CreateBuilder(args);
 var useMocks = IsTrue(builder.Configuration["UseMocks"]) || IsTrue(builder.Configuration["LCB_USE_MOCKS"]);
 Console.WriteLine(useMocks
     ? "Mock mode: in-memory backend with sample data, no Docker."
-    : "DynamoDB Local and Mailpit in Docker. No Docker? Run with LCB_USE_MOCKS=true.");
+    : "DynamoDB Local, Mailpit and WireMock in Docker. No Docker? Run with LCB_USE_MOCKS=true.");
 
 // A photo's address is this plus its key, e.g. /api/photos/<report>/<photo>.jpg in the browser.
 const string photoBaseUrl = "/api/";
@@ -43,6 +48,7 @@ if (useMocks)
         .WithEnvironment("PHOTO_BASE_URL", photoBaseUrl)
         .WithEnvironment("SEED_SAMPLE_DATA", "true")
         .WithEnvironment("AUTH_MODE", "dev")
+        .WithEnvironment("PLACE_SEARCH", "mock")
         .WithEnvironment("NOTIFIER", "log");
 }
 else
@@ -57,6 +63,12 @@ else
         .WithHttpEndpoint(targetPort: 8025, name: "http")
         .WithUrlForEndpoint("http", url => url.DisplayText = "Mailpit (emails)");
 
+    // Imitates Google's Places API: the stubs in wiremock/mappings answer the autocomplete request.
+    var places = builder.AddContainer("google-places-wiremock", "wiremock/wiremock", "3.13.1")
+        .WithHttpEndpoint(targetPort: 8080, name: "http")
+        .WithBindMount(Path.Combine(builder.AppHostDirectory, "wiremock"), "/home/wiremock", isReadOnly: true)
+        .WithUrlForEndpoint("http", url => url.DisplayText = "WireMock (fake Google Places)");
+
     api.WithEnvironment("REPOSITORY_BACKEND", "dynamodb")
         .WithEnvironment("DYNAMODB_ENDPOINT", dynamo.GetEndpoint("http"))
         .WithEnvironment("AUTO_CREATE_TABLE", "true")
@@ -67,8 +79,13 @@ else
         .WithEnvironment("NOTIFIER", "smtp")
         .WithEnvironment("SMTP_HOST", mailpit.GetEndpoint("smtp").Property(EndpointProperty.Host))
         .WithEnvironment("SMTP_PORT", mailpit.GetEndpoint("smtp").Property(EndpointProperty.Port))
+        .WithEnvironment("PLACE_SEARCH", "google")
+        .WithEnvironment("GOOGLE_PLACES_BASE_URL", places.GetEndpoint("http"))
+        // Not a real key: WireMock doesn't check it, but the backend wants one to be set.
+        .WithEnvironment("GOOGLE_PLACES_API_KEY", "wiremock-dev-key")
         .WaitFor(dynamo)
-        .WaitFor(mailpit);
+        .WaitFor(mailpit)
+        .WaitFor(places);
 }
 
 // The Vite dev server proxies /api to the backend (see frontend/vite.config), using the

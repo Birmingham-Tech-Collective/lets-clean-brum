@@ -8,6 +8,7 @@ import { MAX_LENGTHS } from '../domain/event'
 import { clearDraft, loadDraft, saveDraft } from '../domain/draft'
 import type { Report } from '../domain/report'
 import { combineDateTime, EMPTY_VALUES, type OrganiseValues } from '../domain/validation'
+import { cleanWhatsAppUrl } from '../domain/whatsapp'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { useLoad } from '../hooks/useLoad'
@@ -20,6 +21,8 @@ function prefillFrom(report: Report): OrganiseValues {
     ...EMPTY_VALUES,
     title: `Clean-up: ${report.title}`.slice(0, MAX_LENGTHS.title),
     location: report.location.slice(0, MAX_LENGTHS.location),
+    // The same place, unless the text had to be cut short.
+    place_id: report.location.length <= MAX_LENGTHS.location ? (report.place_id ?? '') : '',
     description: report.description.slice(0, MAX_LENGTHS.description),
   }
 }
@@ -88,6 +91,7 @@ function OrganiseFlow({ report, unusable, userName }: { report: Report | null; u
   }
 
   async function post(v: OrganiseValues) {
+    const whatsapp = cleanWhatsAppUrl(v.whatsapp)
     try {
       const event = await api.create({
         title: v.title,
@@ -95,6 +99,8 @@ function OrganiseFlow({ report, unusable, userName }: { report: Report | null; u
         location: v.location,
         date_time: combineDateTime(v),
         ...(reportId ? { report_id: reportId } : {}),
+        ...(whatsapp ? { whatsapp_url: whatsapp } : {}),
+        ...(v.place_id ? { place_id: v.place_id } : {}),
       })
       clearDraft()
       setCreated(event)

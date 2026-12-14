@@ -20,7 +20,7 @@ from app.application.ports import (
     PhotoStorage,
     ReportRepository,
 )
-from app.application.validation import check_text
+from app.application.validation import check_place_id, check_text
 from app.domain import (
     REPORT_ID_SHAPE,
     Event,
@@ -153,6 +153,8 @@ class NewReport:
     description: str
     location: str
     photo_ids: tuple[str, ...] = ()
+    place_id: str | None = None
+    """The place picked from the location search, if the location came from there."""
 
 
 class CreateReport:
@@ -175,6 +177,7 @@ class CreateReport:
         title = check_text("title", new.title, errors, REPORT_TITLE_MAX)
         description = check_text("description", new.description, errors)
         location = check_text("location", new.location, errors)
+        place_id = check_place_id(new.place_id, errors)
         photo_ids = list(dict.fromkeys(new.photo_ids))  # a repeated id is one picture
         if len(photo_ids) > MAX_PHOTOS_PER_REPORT:
             errors.append(
@@ -216,6 +219,7 @@ class CreateReport:
                 photos=tuple(photos),
                 reporter_id=principal.user_id,
                 reporter_name=principal.name,
+                place_id=place_id,
             )
             self._reports.add(report)
         except Exception:
@@ -273,6 +277,9 @@ class ReportChanges:
     title: str | None = None
     description: str | None = None
     location: str | None = None
+    place_id: str | None = None
+    """The place picked for the new location; "" forgets it. Changing the location without one
+    also forgets the old one, since it would no longer match."""
     hidden: bool | None = None
     status: ReportStatus | None = None
 
@@ -300,7 +307,8 @@ class UpdateReport(_ReportReader):
     def execute(self, report_id: str, changes: ReportChanges, principal: Principal) -> ReportView:
         report = self.visible(report_id, principal)
         wants_details = any(
-            c is not None for c in (changes.title, changes.description, changes.location)
+            c is not None
+            for c in (changes.title, changes.description, changes.location, changes.place_id)
         )
         wants_moderation = changes.hidden is not None or changes.status is not None
         if wants_details and not can_edit_report(report, principal):
@@ -314,18 +322,30 @@ class UpdateReport(_ReportReader):
 
         errors: list[FieldError] = []
         title, description, location = report.title, report.description, report.location
+        place_id = report.place_id
         if changes.title is not None:
             title = check_text("title", changes.title, errors, REPORT_TITLE_MAX)
         if changes.description is not None:
             description = check_text("description", changes.description, errors)
         if changes.location is not None:
             location = check_text("location", changes.location, errors)
+        if changes.place_id is not None:
+            place_id = check_place_id(changes.place_id, errors)
+        elif location != report.location:
+            place_id = None  # typed over: the old place no longer describes it
         if errors:
             raise InvalidEvent(errors)
 
         updated = report
-        if (title, description, location) != (report.title, report.description, report.location):
-            updated = self._reports.update_details(report_id, title, description, location)
+        if (title, description, location, place_id) != (
+            report.title,
+            report.description,
+            report.location,
+            report.place_id,
+        ):
+            updated = self._reports.update_details(
+                report_id, title, description, location, place_id
+            )
             if updated is None:
                 raise ReportNotFound(report_id)
         if wants_moderation:

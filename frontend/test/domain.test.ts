@@ -10,6 +10,8 @@ import {
 } from '../src/domain/dates'
 import { groupByWeekend, isOverdue, matchesSearch, splitEvents } from '../src/domain/listing'
 import { validateOrganise } from '../src/domain/validation'
+import { mapsUrl } from '../src/domain/places'
+import { cleanWhatsAppUrl } from '../src/domain/whatsapp'
 import { event, NOW } from './helpers'
 
 const now = localNow(NOW)
@@ -96,20 +98,25 @@ describe('listing', () => {
 })
 
 describe('validateOrganise', () => {
-  const valid = { title: 'Pick', description: 'Gloves', location: 'Park', date: '2027-01-09', time: '10:00' }
+  const valid = { title: 'Pick', description: 'Gloves', location: 'Park', date: '2027-01-09', time: '10:00', whatsapp: '', place_id: '' }
 
   it('accepts a complete future event', () => {
     expect(validateOrganise(valid, now)).toEqual({})
   })
 
   it('reports every missing field', () => {
-    expect(Object.keys(validateOrganise({ title: ' ', description: '', location: '', date: '', time: '' }, now))).toEqual([
+    expect(Object.keys(validateOrganise({ title: ' ', description: '', location: '', date: '', time: '', whatsapp: '', place_id: '' }, now))).toEqual([
       'title',
-      'description',
       'location',
       'date',
       'time',
     ])
+  })
+
+  it('does not need details, but still limits their length', () => {
+    expect(validateOrganise({ ...valid, description: '' }, now)).toEqual({})
+    expect(validateOrganise({ ...valid, description: '   ' }, now)).toEqual({})
+    expect(validateOrganise({ ...valid, description: 'x'.repeat(2001) }, now).description).toMatch(/2000 characters/)
   })
 
   it('rejects past dates and long titles', () => {
@@ -121,5 +128,45 @@ describe('validateOrganise', () => {
       time: 'That time has passed. Pick a later time',
     })
     expect(validateOrganise({ ...valid, title: 'x'.repeat(121) }, now).title).toMatch(/120 characters/)
+  })
+
+  it('treats the WhatsApp link as optional, but only accepts group invites', () => {
+    expect(validateOrganise({ ...valid, whatsapp: '' }, now)).toEqual({})
+    expect(validateOrganise({ ...valid, whatsapp: '  ' }, now)).toEqual({})
+    expect(validateOrganise({ ...valid, whatsapp: 'https://chat.whatsapp.com/AbCdEfGh12345' }, now)).toEqual({})
+    expect(validateOrganise({ ...valid, whatsapp: 'chat.whatsapp.com/AbCdEfGh12345' }, now)).toEqual({})
+    for (const bad of ['https://evil.example/AbCdEfGh12345', 'https://chat.whatsapp.com.evil.example/AbCdEfGh12345', 'https://wa.me/447700900123', 'hello']) {
+      expect(validateOrganise({ ...valid, whatsapp: bad }, now).whatsapp, bad).toMatch(/WhatsApp group invite link/)
+    }
+  })
+})
+
+describe('cleanWhatsAppUrl', () => {
+  it('trims, adds https and refuses anything that is not a group invite', () => {
+    expect(cleanWhatsAppUrl('')).toBe('')
+    expect(cleanWhatsAppUrl('  chat.whatsapp.com/AbCdEfGh12345?mode=r_t ')).toBe('https://chat.whatsapp.com/AbCdEfGh12345?mode=r_t')
+    expect(cleanWhatsAppUrl('http://chat.whatsapp.com/AbCdEfGh12345')).toBe('https://chat.whatsapp.com/AbCdEfGh12345')
+    expect(cleanWhatsAppUrl('javascript:alert(1)')).toBeNull()
+    expect(cleanWhatsAppUrl('https://chat.whatsapp.com/short')).toBeNull()
+  })
+})
+
+describe('mapsUrl', () => {
+  it('searches for the typed text', () => {
+    expect(mapsUrl('Typhoo Wharf steps, Digbeth B9')).toBe(
+      'https://www.google.com/maps/search/?api=1&query=Typhoo+Wharf+steps%2C+Digbeth+B9',
+    )
+  })
+
+  it('points at the exact place when one was picked', () => {
+    const url = new URL(mapsUrl('Cannon Hill Park', 'ChIJ-park_1'))
+    expect(url.searchParams.get('query')).toBe('Cannon Hill Park')
+    expect(url.searchParams.get('query_place_id')).toBe('ChIJ-park_1')
+  })
+
+  it('cannot be tricked into another site by what was typed', () => {
+    const url = new URL(mapsUrl('https://evil.example/?x=1&query_place_id=zzz'))
+    expect(url.origin).toBe('https://www.google.com')
+    expect(url.searchParams.get('query_place_id')).toBeNull()
   })
 })

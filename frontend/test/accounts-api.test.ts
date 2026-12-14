@@ -122,6 +122,12 @@ describe('HttpEventsApi and the Authorization header', () => {
     expect(fetchFn.mock.calls[1]![1].body).toBeUndefined()
   })
 
+  it('maps a guest sign-up the site counts at once (confirmation switched off)', async () => {
+    const fetchFn = vi.fn().mockResolvedValueOnce(jsonResponse(200, { status: 'signed_up' }))
+    const api = new HttpEventsApi('/api', fetchFn)
+    expect(await api.signUp('e', { name: 'Zoë', email: 'z@example.com' })).toEqual({ kind: 'guest_signed_up' })
+  })
+
   it('reads the attendee count', async () => {
     const fetchFn = vi.fn().mockResolvedValue(jsonResponse(200, { count: 8 }))
     expect(await new HttpEventsApi('/api', fetchFn).signupCount('e')).toBe(8)

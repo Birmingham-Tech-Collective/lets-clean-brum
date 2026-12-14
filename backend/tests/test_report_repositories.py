@@ -1,5 +1,7 @@
 """The in-memory and DynamoDB (moto) report repositories and photo quotas agree."""
 
+from dataclasses import replace
+
 import boto3
 import pytest
 from moto import mock_aws
@@ -86,12 +88,20 @@ def test_reports_for_a_reporter_newest_first(repository):
 def test_update_details(repository):
     repository.add(make_report("a"))
 
-    updated = repository.update_details("a", "T", "D", "L")
+    updated = repository.update_details("a", "T", "D", "L", None)
 
     assert (updated.title, updated.description, updated.location) == ("T", "D", "L")
     assert repository.get("a") == updated
-    assert repository.update_details("missing", "T", "D", "L") is None
+    assert repository.update_details("missing", "T", "D", "L", None) is None
     assert repository.get("missing") is None  # not re-created by the update
+
+
+def test_a_place_id_is_stored_changed_and_removed(repository):
+    repository.add(replace(make_report("a"), place_id="ChIJ-first"))
+    assert repository.get("a").place_id == "ChIJ-first"
+    assert repository.update_details("a", "T", "D", "L", "ChIJ-second").place_id == "ChIJ-second"
+    assert repository.update_details("a", "T", "D", "L", None).place_id is None
+    assert repository.get("a").place_id is None
 
 
 def test_update_moderation_writes_only_what_is_given(repository):
@@ -212,7 +222,7 @@ def test_a_counter_key_is_never_a_report(table):
 
     assert repository.get(key) is None
     assert repository.delete(key) is False
-    assert repository.update_details(key, "t", "d", "l") is None
+    assert repository.update_details(key, "t", "d", "l", None) is None
     assert repository.set_photos(key, ()) is None
     assert repository.claim_for_event(key, "e1") is False
     assert repository.update_link(key, "e1", ReportStatus.OPEN) is None

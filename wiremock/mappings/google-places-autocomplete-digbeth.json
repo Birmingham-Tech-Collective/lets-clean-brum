@@ -1,0 +1,78 @@
+{
+  "name": "digbeth",
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/places:autocomplete",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": {
+          "expression": "$.input",
+          "matches": "(?is).*digbeth.*"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "suggestions": [
+        {
+          "placePrediction": {
+            "place": "places/mock-place-digbeth-high-street",
+            "placeId": "mock-place-digbeth-high-street",
+            "text": {
+              "text": "Digbeth High Street, Digbeth, Birmingham, UK",
+              "matches": [
+                {
+                  "endOffset": 3
+                }
+              ]
+            },
+            "structuredFormat": {
+              "mainText": {
+                "text": "Digbeth High Street"
+              },
+              "secondaryText": {
+                "text": "Digbeth, Birmingham, UK"
+              }
+            },
+            "types": [
+              "establishment",
+              "point_of_interest"
+            ]
+          }
+        },
+        {
+          "placePrediction": {
+            "place": "places/mock-place-typhoo-wharf",
+            "placeId": "mock-place-typhoo-wharf",
+            "text": {
+              "text": "Typhoo Wharf, Digbeth, Birmingham B5, UK",
+              "matches": [
+                {
+                  "endOffset": 3
+                }
+              ]
+            },
+            "structuredFormat": {
+              "mainText": {
+                "text": "Typhoo Wharf"
+              },
+              "secondaryText": {
+                "text": "Digbeth, Birmingham B5, UK"
+              }
+            },
+            "types": [
+              "establishment",
+              "point_of_interest"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

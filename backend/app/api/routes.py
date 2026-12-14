@@ -14,9 +14,11 @@ from app.api.schemas import (
     MeOut,
     MySignupOut,
     PhotoUploaded,
+    PlaceSuggestionOut,
     ReportCreate,
     ReportOut,
     ReportUpdate,
+    SignupAccepted,
     SignupCount,
     SignupCreate,
     SignupOut,
@@ -94,22 +96,28 @@ def delete_event(
 
 
 @router.post(
-    "/events/{event_id}/signups", response_model=SignupOut | SignupPending, tags=["sign-ups"]
+    "/events/{event_id}/signups",
+    response_model=SignupOut | SignupPending | SignupAccepted,
+    tags=["sign-ups"],
 )
 def sign_up(
     event_id: EventId,
     container: ContainerDep,
     principal: OptionalPrincipal,
     body: SignupCreate | None = None,
-) -> SignupOut | SignupPending:
+) -> SignupOut | SignupPending | SignupAccepted:
     """Say you're coming.
 
     Guests send a name and email and always get `{"status": "check_your_email"}`: they're sent a
     link to confirm, and the response never says whether that address had already signed up.
+    (With `REQUIRE_GUEST_CONFIRMATION=false` they always get `{"status": "signed_up"}` instead:
+    they count at once and nothing is emailed.)
     Signed-in users can send nothing and get their own sign-up back, already confirmed."""
     new = NewSignup(**body.model_dump()) if body else NewSignup()
     signup = container.sign_up.execute(event_id, new, principal)
-    return SignupOut.from_domain(signup) if principal else SignupPending()
+    if principal:
+        return SignupOut.from_domain(signup)
+    return SignupPending() if container.require_guest_confirmation else SignupAccepted()
 
 
 @router.get("/events/{event_id}/signups/count", response_model=SignupCount, tags=["sign-ups"])
@@ -150,6 +158,18 @@ def unsubscribe(body: TokenRequest, container: ContainerDep) -> UnsubscribeOut:
     """Cancel one sign-up using the token from the link in an email."""
     signup, event = container.unsubscribe.execute(body.token)
     return UnsubscribeOut(event_id=signup.event_id, event_title=event.title if event else None)
+
+
+@router.get("/locations/autocomplete", response_model=list[PlaceSuggestionOut], tags=["locations"])
+def autocomplete_places(
+    text: Annotated[str, Query(alias="input", max_length=200)],
+    container: ContainerDep,
+    principal: RequiredPrincipal,
+) -> list[PlaceSuggestionOut]:
+    """Places matching what has been typed so far, for the location box. Signed in, and limited
+    per person per day. `503` if place search isn't set up: the box then just takes typed text."""
+    found = container.search_places.execute(text, principal)
+    return [PlaceSuggestionOut.from_domain(p) for p in found]
 
 
 @router.get("/me", response_model=MeOut, tags=["me"])
@@ -222,7 +242,14 @@ def create_report(
     """Report a littered area. Needs an account. `photo_ids` (up to 4) come from `POST /photos`
     and must be your own uploads; they become public with the report. 10 reports a day (`429`)."""
     report = container.create_report.execute(
-        NewReport(body.title, body.description, body.location, tuple(body.photo_ids)), principal
+        NewReport(
+            body.title,
+            body.description,
+            body.location,
+            tuple(body.photo_ids),
+            body.place_id,
+        ),
+        principal,
     )
     view = container.get_report.execute(report.report_id, principal)
     return ReportOut.from_view(view, principal, container.photo_base_url)

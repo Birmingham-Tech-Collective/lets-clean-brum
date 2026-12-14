@@ -95,8 +95,8 @@ export function PrivacyPage() {
               hide or delete a report or a photo.
             </li>
             <li>
-              The organiser of a clean-up, and the site's moderators, can see the <strong>names</strong> of the people
-              signed up to it (guests are marked as guests), and when they signed up. They can't see email addresses.
+              Only the organiser of a clean-up can see the <strong>names</strong> of the people
+              signed up to it (everyone can see how many are going) (guests are marked as guests), and when they signed up. They can't see email addresses.
             </li>
             <li>
               We use Amazon Web Services to run the site and Amazon SES to send email. They handle your details for

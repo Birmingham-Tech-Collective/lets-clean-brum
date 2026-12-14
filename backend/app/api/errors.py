@@ -12,6 +12,7 @@ from app.domain import (
     PhotoInUse,
     PhotoNotFound,
     PhotoTooLarge,
+    PlaceSearchUnavailable,
     ReportConflict,
     ReportNotFound,
     SignupNotFound,
@@ -52,6 +53,12 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(PhotoTooLarge)
     async def photo_too_large(_: Request, exc: PhotoTooLarge) -> JSONResponse:
         return JSONResponse(status_code=413, content={"detail": str(exc)})
+
+    @app.exception_handler(PlaceSearchUnavailable)
+    async def place_search_unavailable(_: Request, exc: PlaceSearchUnavailable) -> JSONResponse:
+        return JSONResponse(
+            status_code=503, content={"detail": "Place search isn't available right now"}
+        )
 
     @app.exception_handler(TooManyRequests)
     async def too_many(_: Request, exc: TooManyRequests) -> JSONResponse:

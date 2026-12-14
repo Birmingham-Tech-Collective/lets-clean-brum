@@ -22,6 +22,8 @@ def test_create_then_read_back(client, valid_body, organiser):
         "created_at": "2027-01-04T09:00:00+00:00",
         "organiser_name": "Olivia Organiser",
         "report_id": None,
+        "place_id": None,
+        "whatsapp_url": None,
         "can_edit": True,
         "can_view_attendees": True,
     }
@@ -187,3 +189,97 @@ def test_legacy_events_without_an_organiser_are_still_served(client, repository,
     event = client.get("/events/old").json()
     assert event["organiser_name"] is None
     assert event["can_edit"] is False
+
+
+# --- the optional WhatsApp group link ---------------------------------------------------------
+
+LINK = "https://chat.whatsapp.com/AbCdEfGh12345"
+
+
+def test_an_event_can_carry_a_whatsapp_group_link(client, valid_body, organiser):
+    created = client.post("/events", json={**valid_body, "whatsapp_url": LINK}, headers=organiser)
+    assert created.status_code == 200
+    assert created.json()["whatsapp_url"] == LINK
+    # Public: a guest sees it too.
+    assert client.get("/events/event-1").json()["whatsapp_url"] == LINK
+
+
+@pytest.mark.parametrize("blank", [None, "", "   "])
+def test_the_link_is_optional(client, valid_body, organiser, blank):
+    created = client.post("/events", json={**valid_body, "whatsapp_url": blank}, headers=organiser)
+    assert created.status_code == 200
+    assert created.json()["whatsapp_url"] is None
+
+
+def test_a_link_pasted_without_https_is_fixed_up(client, valid_body, organiser):
+    body = {**valid_body, "whatsapp_url": "  chat.whatsapp.com/AbCdEfGh12345?mode=r_t "}
+    created = client.post("/events", json=body, headers=organiser)
+    assert created.json()["whatsapp_url"] == "https://chat.whatsapp.com/AbCdEfGh12345?mode=r_t"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "https://evil.example/AbCdEfGh12345",
+        "https://chat.whatsapp.com.evil.example/AbCdEfGh12345",
+        "https://chat.whatsapp.com/",
+        "https://chat.whatsapp.com/short",
+        "https://chat.whatsapp.com/AbCdEfGh12345 and more",
+        "javascript:alert(1)",
+        "https://wa.me/447700900123",
+        "https://chat.whatsapp.com/AbCdEfGh12345\nX",
+    ],
+)
+def test_only_whatsapp_group_invites_are_accepted(client, valid_body, organiser, bad):
+    response = client.post("/events", json={**valid_body, "whatsapp_url": bad}, headers=organiser)
+    assert response.status_code == 422
+    assert "whatsapp_url" in response.text
+
+
+def test_the_organiser_can_add_change_and_remove_the_link(client, valid_body, organiser):
+    client.post("/events", json=valid_body, headers=organiser)
+    added = client.patch("/events/event-1", json={"whatsapp_url": LINK}, headers=organiser)
+    assert added.json()["whatsapp_url"] == LINK
+    # Changing something else leaves it alone.
+    renamed = client.patch("/events/event-1", json={"title": "New name"}, headers=organiser)
+    assert renamed.json()["whatsapp_url"] == LINK
+    removed = client.patch("/events/event-1", json={"whatsapp_url": ""}, headers=organiser)
+    assert removed.status_code == 200
+    assert removed.json()["whatsapp_url"] is None
+    bad = client.patch(
+        "/events/event-1", json={"whatsapp_url": "https://evil.example/x"}, headers=organiser
+    )
+    assert bad.status_code == 422
+
+
+def test_someone_else_cannot_change_the_link(client, valid_body, organiser, other_user):
+    client.post("/events", json={**valid_body, "whatsapp_url": LINK}, headers=organiser)
+    response = client.patch("/events/event-1", json={"whatsapp_url": ""}, headers=other_user)
+    assert response.status_code == 403
+    assert client.get("/events/event-1").json()["whatsapp_url"] == LINK
+
+
+def test_changing_the_link_emails_the_people_who_are_coming(
+    client, valid_body, organiser, other_user, notifier
+):
+    client.post("/events", json=valid_body, headers=organiser)
+    client.post("/events/event-1/signups", headers=other_user)
+    notifier.sent.clear()
+    client.patch("/events/event-1", json={"whatsapp_url": LINK}, headers=organiser)
+    assert len(notifier.sent) == 1
+    assert "WhatsApp group: none" in notifier.sent[0].text
+    assert LINK in notifier.sent[0].text
+
+
+def test_details_can_be_left_out_when_posting_and_cleared_when_editing(
+    client, valid_body, organiser
+):
+    body = {k: v for k, v in valid_body.items() if k != "description"}
+    created = client.post("/events", json=body, headers=organiser)
+    assert created.status_code == 200
+    assert created.json()["description"] == ""
+
+    client.patch("/events/event-1", json={"description": "Bring gloves"}, headers=organiser)
+    cleared = client.patch("/events/event-1", json={"description": ""}, headers=organiser)
+    assert cleared.status_code == 200
+    assert cleared.json()["description"] == ""

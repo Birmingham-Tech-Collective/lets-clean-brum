@@ -17,6 +17,8 @@ import type {
 } from '../domain/account'
 import { isBefore, localNow, parseLocal, toIso, whenShort } from '../domain/dates'
 import { type CleanUpEvent, type EventStatus, MAX_LENGTHS, type NewEvent, STATUSES } from '../domain/event'
+import { MIN_SEARCH_LENGTH, type PlaceSuggestion } from '../domain/places'
+import { cleanWhatsAppUrl, WHATSAPP_ERROR } from '../domain/whatsapp'
 import {
   MAX_PHOTO_BYTES,
   MAX_REPORT_PHOTOS,
@@ -77,6 +79,17 @@ export interface InMemoryOptions {
 }
 
 const TEXT_FIELDS = ['event_id', 'title', 'description', 'location', 'date_time', 'created_at'] as const
+/** A few Birmingham places for the demo: the location box suggests these in mock mode. */
+const MOCK_PLACES: readonly [string, string, string][] = [
+  ['mock-place-cannon-hill-park', 'Cannon Hill Park', 'Edgbaston Rd, Birmingham, UK'],
+  ['mock-place-digbeth-high-street', 'Digbeth High Street', 'Digbeth, Birmingham, UK'],
+  ['mock-place-typhoo-wharf', 'Typhoo Wharf', 'Digbeth, Birmingham B5, UK'],
+  ['mock-place-selly-oak-park', 'Selly Oak Park', 'Gibbins Rd, Birmingham, UK'],
+  ['mock-place-sutton-park', 'Sutton Park', 'Sutton Coldfield, UK'],
+  ['mock-place-bullring', 'Bullring & Grand Central', 'Birmingham, UK'],
+  ['mock-place-edgbaston-reservoir', 'Edgbaston Reservoir', 'Reservoir Rd, Birmingham, UK'],
+]
+
 const PENDING_LIFETIME_MS = 7 * 86_400_000
 const RESEND_AFTER_MS = 10 * 60_000
 const EMAIL_SHAPE = /^[a-z0-9!#$%&'*+/=?^_`{|}~.-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/
@@ -172,6 +185,7 @@ export class InMemoryEventsApi implements EventsApi {
     const user = this.currentUser()
     if (!user) throw unauthorised()
     const fields = this.checkDetails(input, null)
+    const whatsapp = cleanWhatsAppUrl(input.whatsapp_url ?? '')
     const report = input.report_id ? this.reports.get(input.report_id) : undefined
     if (input.report_id && (!report || report.hidden || report.status !== 'open')) {
       fields.report_id = 'That report is not open for a clean-up'
@@ -189,6 +203,8 @@ export class InMemoryEventsApi implements EventsApi {
       organiser_id: user.user_id,
       organiser_name: user.name,
       ...(report ? { report_id: report.report_id } : {}),
+      ...(input.place_id ? { place_id: input.place_id } : {}),
+      ...(whatsapp ? { whatsapp_url: whatsapp } : {}),
     }
     this.events.set(event.event_id, event)
     if (report) this.reports.set(report.report_id, { ...report, status: 'planned', event_id: event.event_id })
@@ -204,7 +220,7 @@ export class InMemoryEventsApi implements EventsApi {
     if (!event) throw new ApiError('Event not found', 404)
     if (!this.canEdit(event, user)) throw new ApiError('Only the organiser or a moderator can edit this clean-up', 403)
 
-    const merged = { title: event.title, description: event.description, location: event.location, date_time: event.date_time, ...definedOnly(changes) }
+    const merged = { title: event.title, description: event.description, location: event.location, date_time: event.date_time, whatsapp_url: event.whatsapp_url ?? '', place_id: event.place_id ?? undefined, ...definedOnly(changes) }
     const fields = this.checkDetails(merged, event, Object.keys(changes) as (keyof EventChanges)[])
     if (Object.keys(fields).length > 0) throw new ValidationError(fields)
 
@@ -215,16 +231,24 @@ export class InMemoryEventsApi implements EventsApi {
       location: merged.location.trim(),
       date_time: toIso(parseLocal(merged.date_time)!),
     }
+    const whatsapp = cleanWhatsAppUrl(merged.whatsapp_url) ?? ''
+    if (whatsapp) next.whatsapp_url = whatsapp
+    else delete next.whatsapp_url
+    // Typing over the location forgets the place it was picked from, as the API does.
+    const place = changes.place_id !== undefined ? changes.place_id : merged.location.trim() === event.location ? merged.place_id : ''
+    if (place) next.place_id = place
+    else delete next.place_id
     const labels: [string, string, string][] = [
       ['Title', event.title, next.title],
-      ['Description', event.description, next.description],
+      ['Description', event.description || 'none', next.description || 'none'],
       ['Location', event.location, next.location],
       ['When', whenLabel(event.date_time), whenLabel(next.date_time)],
+      ['WhatsApp group', event.whatsapp_url || 'none', next.whatsapp_url || 'none'],
     ]
     const changed = labels.filter(([, before, after]) => before !== after)
-    if (changed.length === 0) return this.view(event)
+    if (changed.length === 0 && (next.place_id ?? null) === (event.place_id ?? null)) return this.view(event)
     this.events.set(eventId, next)
-    if (next.status === 'upcoming') this.emailAttendees(next, 'updated', changed)
+    if (changed.length > 0 && next.status === 'upcoming') this.emailAttendees(next, 'updated', changed)
     this.persist()
     return this.view(next)
   }
@@ -266,6 +290,16 @@ export class InMemoryEventsApi implements EventsApi {
   }
 
   // ---- sign-ups ----
+
+  async searchPlaces(text: string): Promise<PlaceSuggestion[]> {
+    await this.pause()
+    if (!this.currentUser()) throw unauthorised()
+    const needle = text.trim().toLowerCase()
+    if (needle.length < MIN_SEARCH_LENGTH) return []
+    return MOCK_PLACES.filter(([, main, secondary]) => `${main} ${secondary}`.toLowerCase().includes(needle))
+      .slice(0, 5)
+      .map(([place_id, main_text, secondary_text]) => ({ place_id, main_text, secondary_text, text: `${main_text}, ${secondary_text}` }))
+  }
 
   async signUp(eventId: string, guest?: GuestDetails): Promise<SignUpResult> {
     await this.pause()
@@ -365,7 +399,7 @@ export class InMemoryEventsApi implements EventsApi {
     const event = this.events.get(eventId)
     if (!event) throw new ApiError('Event not found', 404)
     if (!this.canViewAttendees(event, user)) {
-      throw new ApiError("Only the organiser or a moderator can see who's coming", 403)
+      throw new ApiError("Only the organiser can see who's coming", 403)
     }
     return this.confirmedFor(eventId)
       .sort((a, b) => a.created_at.localeCompare(b.created_at))
@@ -490,6 +524,7 @@ export class InMemoryEventsApi implements EventsApi {
       reporter_name: user.name,
       photos,
       event_id: null,
+      ...(input.place_id ? { place_id: input.place_id } : {}),
     }
     this.reports.set(report.report_id, report)
     this.persist()
@@ -504,19 +539,27 @@ export class InMemoryEventsApi implements EventsApi {
     if (!report || !this.canSeeReport(report, user)) throw new ApiError('Report not found', 404)
     const touched = Object.keys(definedOnly(changes)) as (keyof ReportChanges)[]
     if (touched.length === 0) throw new ValidationError({ report: 'Send at least one thing to change' })
-    const details = touched.filter((f) => f === 'title' || f === 'description' || f === 'location')
+    const details = touched.filter((f) => f === 'title' || f === 'description' || f === 'location' || f === 'place_id')
     if (details.length > 0 && !this.canEditReport(report, user)) throw new ApiError("You can't edit this report", 403)
     if (touched.some((f) => f === 'hidden' || f === 'status') && !user.is_moderator) {
       throw new ApiError('Only moderators can hide a report or change its status', 403)
     }
-    const fields = this.checkReport({ ...report, ...definedOnly(changes) }, details as ('title' | 'description' | 'location')[])
+    const fields = this.checkReport({ ...report, ...definedOnly(changes) }, details.filter((f) => f !== 'place_id') as ('title' | 'description' | 'location')[])
     if ((changes.status as ReportStatus | undefined) === 'planned') {
       fields.status = 'Must be open or cleaned: planned is set by organising'
     }
     if (Object.keys(fields).length > 0) throw new ValidationError(fields)
 
     const next: StoredReport = { ...report }
-    for (const field of details) next[field as 'title' | 'description' | 'location'] = (changes[field as 'title'] as string).trim()
+    for (const field of details) {
+      if (field !== 'place_id') next[field as 'title' | 'description' | 'location'] = (changes[field as 'title'] as string).trim()
+    }
+    // The place goes with the location: the one picked, or none if the text was typed over.
+    if (changes.place_id !== undefined || changes.location !== undefined) {
+      const place = changes.place_id !== undefined ? changes.place_id : next.location === report.location ? report.place_id : ''
+      if (place) next.place_id = place
+      else delete next.place_id
+    }
     if (changes.hidden !== undefined) next.hidden = changes.hidden
     if (changes.status !== undefined) {
       next.status = changes.status
@@ -679,7 +722,7 @@ export class InMemoryEventsApi implements EventsApi {
 
   /** A moderator, or the organiser whatever the status. */
   private canViewAttendees(event: StoredEvent, user: AuthUser | null): boolean {
-    return user !== null && (user.is_moderator || this.isOrganiser(event, user))
+    return user !== null && this.isOrganiser(event, user)
   }
 
   /** A moderator, or the organiser while the event is still upcoming. */
@@ -698,9 +741,10 @@ export class InMemoryEventsApi implements EventsApi {
     for (const field of ['title', 'description', 'location'] as const) {
       if (!check(field)) continue
       const value = input[field].trim()
-      if (!value) fields[field] = 'This field is required'
+      if (!value && field !== 'description') fields[field] = 'This field is required'
       else if (value.length > MAX_LENGTHS[field]) fields[field] = `Must be ${MAX_LENGTHS[field]} characters or fewer`
     }
+    if (check('whatsapp_url') && cleanWhatsAppUrl(input.whatsapp_url ?? '') === null) fields.whatsapp_url = WHATSAPP_ERROR
     if (check('date_time')) {
       const when = parseLocal(input.date_time)
       if (!when) fields.date_time = 'Must be a valid date and time'

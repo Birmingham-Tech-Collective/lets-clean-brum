@@ -14,13 +14,24 @@ from app.application.permissions import (
 from app.application.ports import (
     AccountDirectory,
     Clock,
+    DailyQuota,
     EventRepository,
     IdGenerator,
+    PlaceSearch,
+    PlaceSuggestion,
     ReportRepository,
     SignupRepository,
 )
 from app.application.report_use_cases import ReportLinks
-from app.application.validation import check_email, check_name, check_text, parse_local_date_time
+from app.application.validation import (
+    check_email,
+    check_name,
+    check_optional_text,
+    check_place_id,
+    check_text,
+    check_whatsapp_url,
+    parse_local_date_time,
+)
 from app.domain import (
     BIRMINGHAM,
     Event,
@@ -33,6 +44,7 @@ from app.domain import (
     Principal,
     Signup,
     SignupNotFound,
+    TooManyRequests,
     signup_id_for,
 )
 
@@ -47,6 +59,10 @@ class NewEvent:
     date_time: str
     report_id: str | None = None
     """Organise this clean-up for a littered-area report, which must be open and not hidden."""
+    whatsapp_url: str | None = None
+    """Optional invite link to a WhatsApp group for the people coming."""
+    place_id: str | None = None
+    """The place picked from the location search, if the location came from there."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +73,11 @@ class EventChanges:
     description: str | None = None
     location: str | None = None
     date_time: str | None = None
+    whatsapp_url: str | None = None
+    """A new invite link, or "" to take the link off."""
+    place_id: str | None = None
+    """The place picked from the search for the new location. Changing the location without it
+    forgets the old one, since the id would no longer match; "" forgets it without a change."""
 
 
 class CreateEvent:
@@ -72,9 +93,11 @@ class CreateEvent:
         errors: list[FieldError] = []
         now = self._clock.now()
         title = check_text("title", new.title, errors)
-        description = check_text("description", new.description, errors)
+        description = check_optional_text("description", new.description, errors)
         location = check_text("location", new.location, errors)
         date_time = parse_local_date_time(new.date_time, now, errors)
+        whatsapp_url = check_whatsapp_url(new.whatsapp_url, errors)
+        place_id = check_place_id(new.place_id, errors)
         if errors:
             raise InvalidEvent(errors)
 
@@ -94,6 +117,8 @@ class CreateEvent:
             organiser_id=principal.user_id,
             organiser_name=principal.name,
             report_id=new.report_id,
+            place_id=place_id,
+            whatsapp_url=whatsapp_url,
         )
         try:
             self._repository.add(event)
@@ -102,6 +127,34 @@ class CreateEvent:
                 self._links.release(new.report_id, event_id)
             raise
         return event
+
+
+PLACE_SEARCHES_PER_DAY = 300
+MIN_PLACE_SEARCH_LENGTH = 3
+MAX_PLACE_SEARCH_LENGTH = 100
+
+
+class SearchPlaces:
+    """Suggestions for a location as someone types it. Needs an account and is limited per person
+    per day, so the (paid) search can't be run up by strangers."""
+
+    def __init__(self, search: PlaceSearch, quota: DailyQuota, clock: Clock) -> None:
+        self._search = search
+        self._quota = quota
+        self._clock = clock
+
+    def execute(self, text: str, principal: Principal) -> list[PlaceSuggestion]:
+        text = " ".join(text.split())
+        if len(text) > MAX_PLACE_SEARCH_LENGTH:
+            raise InvalidEvent(
+                [FieldError("input", f"Must be {MAX_PLACE_SEARCH_LENGTH} characters or fewer")]
+            )
+        if len(text) < MIN_PLACE_SEARCH_LENGTH:
+            return []
+        day = self._clock.now().astimezone(UTC).strftime("%Y-%m-%d")
+        if not self._quota.try_consume(principal.user_id, f"places#{day}", PLACE_SEARCHES_PER_DAY):
+            raise TooManyRequests("You've searched a lot today. Type the place in instead.")
+        return self._search.autocomplete(text)
 
 
 class ListEvents:
@@ -152,12 +205,20 @@ class UpdateEventDetails:
         description = event.description
         location = event.location
         date_time = event.date_time
+        whatsapp_url = event.whatsapp_url
+        place_id = event.place_id
+        if changes.whatsapp_url is not None:
+            whatsapp_url = check_whatsapp_url(changes.whatsapp_url, errors)
         if changes.title is not None:
             title = check_text("title", changes.title, errors)
         if changes.description is not None:
-            description = check_text("description", changes.description, errors)
+            description = check_optional_text("description", changes.description, errors)
         if changes.location is not None:
             location = check_text("location", changes.location, errors)
+        if changes.place_id is not None:
+            place_id = check_place_id(changes.place_id, errors)
+        elif location != event.location:
+            place_id = None  # typed over: the old place no longer describes it
         if changes.date_time is not None:
             date_errors: list[FieldError] = []
             parsed = parse_local_date_time(changes.date_time, self._clock.now(), date_errors)
@@ -173,21 +234,24 @@ class UpdateEventDetails:
             Change(label, old, new)
             for label, old, new in (
                 ("Title", event.title, title),
-                ("Description", event.description, description),
+                ("Description", event.description or "none", description or "none"),
                 ("Location", event.location, location),
                 ("When", format_when(event.date_time), format_when(date_time)),
+                ("WhatsApp group", event.whatsapp_url or "none", whatsapp_url or "none"),
             )
             if old != new
         ]
-        if not changed:
+        if not changed and place_id == event.place_id:
             return event
 
-        updated = self._repository.update_details(event_id, title, description, location, date_time)
+        updated = self._repository.update_details(
+            event_id, title, description, location, date_time, whatsapp_url, place_id
+        )
         if updated is None:
             raise EventNotFound(event_id)
         if updated.date_time != event.date_time:
             self._move_retention(updated)
-        if updated.status is EventStatus.UPCOMING:
+        if changed and updated.status is EventStatus.UPCOMING:
             attendees = self._notifications.attendees(event_id)
             self._notifications.event_updated(updated, changed, attendees)
         return updated
@@ -339,7 +403,11 @@ class SignUp:
     Signed-in users (whose email their account has verified) are confirmed at once. Guests start
     unconfirmed and get one email with a link to confirm: until they do they're not counted and
     get no other email, so nobody can make the app email a stranger repeatedly. Signing up again
-    with the same email never creates a second sign-up."""
+    with the same email never creates a second sign-up.
+
+    With `require_guest_confirmation` off (a stopgap while SES is in its sandbox and can't email
+    the public) a guest is confirmed at once and sent nothing. Nobody has proved the address is
+    theirs, so turn it back on as soon as email works."""
 
     def __init__(
         self,
@@ -348,12 +416,14 @@ class SignUp:
         notifications: AttendeeNotifications,
         clock: Clock,
         ids: IdGenerator,
+        require_guest_confirmation: bool = True,
     ) -> None:
         self._repository = repository
         self._signups = signups
         self._notifications = notifications
         self._clock = clock
         self._ids = ids
+        self._require_guest_confirmation = require_guest_confirmation
 
     def execute(self, event_id: str, new: NewSignup, principal: Principal | None) -> Signup:
         event = self._repository.get(event_id)
@@ -376,6 +446,8 @@ class SignUp:
 
         if principal is not None:
             return self._signed_in(event, name, email, principal, existing, now)
+        if not self._require_guest_confirmation:
+            return self._guest_without_confirmation(event, name, email, existing, now)
         if existing is not None:
             if not existing.confirmed:
                 self._resend_confirmation(event, existing, now)
@@ -410,6 +482,25 @@ class SignUp:
             name,
             email,
             principal.user_id,
+            now,
+            confirmed=True,
+            expires_at=retention_expiry(event),
+        )
+        if self._signups.create(signup):
+            return signup
+        return self._signups.find(event.event_id, email) or signup
+
+    def _guest_without_confirmation(
+        self, event: Event, name: str, email: str, existing: Signup | None, now: datetime
+    ) -> Signup:
+        if existing is not None:
+            # One made while confirmation was still required counts now too.
+            return existing if existing.confirmed else self._confirm(existing, event)
+        signup = self._new(
+            event.event_id,
+            name,
+            email,
+            None,
             now,
             confirmed=True,
             expires_at=retention_expiry(event),
@@ -541,7 +632,7 @@ class LeaveSignup:
 
 
 class ListAttendees:
-    """Who's coming, for the organiser or a moderator: confirmed sign-ups only, in the order they
+    """Who's coming, for the clean-up's organiser only: confirmed sign-ups only, in the order they
     signed up."""
 
     def __init__(
@@ -556,7 +647,7 @@ class ListAttendees:
         if event is None:
             raise EventNotFound(event_id)
         if not can_view_attendees(event, principal):
-            raise NotAllowed("Only the organiser or a moderator can see who's coming")
+            raise NotAllowed("Only the organiser can see who's coming")
         now = self._clock.now()
         return [
             s

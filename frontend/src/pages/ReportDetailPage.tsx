@@ -6,6 +6,7 @@ import { ReportEditForm } from '../components/ReportEditForm'
 import { ReportStatusPill } from '../components/ReportStatusPill'
 import { LoadError, Loading } from '../components/States'
 import { parseLocal, postedDate, whenShort } from '../domain/dates'
+import { mapsUrl } from '../domain/places'
 import { FORMER_MEMBER, photoAlt, type Report } from '../domain/report'
 import { safePhotos } from '../domain/safeUrl'
 import { useUser } from '../hooks/useAuth'
@@ -225,6 +226,11 @@ export function ReportDetailPage({ id }: { id: string }) {
               <div class="tile">
                 <h2 class="tile__label">Where</h2>
                 <p class="tile__value">{current.location}</p>
+                <p>
+                  <a href={mapsUrl(current.location, current.place_id)} target="_blank" rel="noopener noreferrer">
+                    Open in Google Maps<span class="visually-hidden"> (opens in a new tab)</span>
+                  </a>
+                </p>
               </div>
             </div>
             <section class="detail__section">

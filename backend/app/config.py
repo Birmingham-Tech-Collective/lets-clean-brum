@@ -34,11 +34,23 @@ class Settings(BaseSettings):
     cognito_user_pool_id: str | None = None
     cognito_app_client_id: str | None = None
 
+    # Searching for a place as someone types a location. "none": switched off, the location is just
+    # typed. "google": Google Places (needs GOOGLE_PLACES_API_KEY). "mock": a few fixed Birmingham
+    # places, for running locally without a key.
+    place_search: Literal["none", "google", "mock"] = "none"
+    google_places_api_key: str | None = None
+    # Aspire points this at a WireMock container locally (see wiremock/ at the repo root).
+    google_places_base_url: str = "https://places.googleapis.com"
+
     notifier: Literal["log", "smtp", "ses"] = "log"
     smtp_host: str | None = None
     smtp_port: int = 1025
     notify_from_email: str = "noreply@lets-clean-brum.local"
     site_url: str = "http://localhost:5173"
+    # Guests prove their email by clicking a link before they count. Set
+    # REQUIRE_GUEST_CONFIRMATION=false only while SES can't email the public (its sandbox):
+    # guests then count at once and are sent nothing.
+    require_guest_confirmation: bool = True
 
     @property
     def cors_origins(self) -> list[str]:

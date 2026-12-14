@@ -24,6 +24,10 @@ SETTING_VARS = (
     "SMTP_PORT",
     "NOTIFY_FROM_EMAIL",
     "SITE_URL",
+    "REQUIRE_GUEST_CONFIRMATION",
+    "PLACE_SEARCH",
+    "GOOGLE_PLACES_API_KEY",
+    "GOOGLE_PLACES_BASE_URL",
     "AWS_LAMBDA_FUNCTION_NAME",
     "AWS_EXECUTION_ENV",
     "OTEL_EXPORTER_OTLP_ENDPOINT",
@@ -115,6 +119,28 @@ def container(repository, signups, notifier, clock, accounts, reports, photo_sto
 def client(container: Container) -> TestClient:
     app = create_app(Settings(repository_backend="memory"), container=container)
     return TestClient(app)
+
+
+@pytest.fixture
+def unconfirmed_guest_client(
+    repository, signups, notifier, clock, accounts, reports, photo_storage
+) -> TestClient:
+    """The same app with REQUIRE_GUEST_CONFIRMATION off: guests count at once and get no email."""
+    container = Container.build(
+        repository,
+        signups,
+        notifier,
+        DevTokenVerifier(),
+        clock,
+        SequentialIds(),
+        site_url="https://clean.example",
+        accounts=accounts,
+        reports=reports,
+        photos=photo_storage,
+        photo_base_url="https://cdn.example/",
+        require_guest_confirmation=False,
+    )
+    return TestClient(create_app(Settings(repository_backend="memory"), container=container))
 
 
 @pytest.fixture

@@ -480,3 +480,81 @@ def test_my_events_is_empty_for_a_new_user_and_needs_sign_in(client, posted, mod
     response = client.get("/me/events")
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == "Bearer"
+
+
+# --- guests, with REQUIRE_GUEST_CONFIRMATION off (SES sandbox stopgap) --------------------
+
+ACCEPTED = {"status": "signed_up"}
+
+
+def test_the_flag_defaults_to_on_so_guests_must_confirm(client, posted):
+    assert sign_up(client, body=GUEST).json() == PENDING
+    assert count(client) == 0
+
+
+def test_a_guest_counts_at_once_and_is_sent_nothing(
+    unconfirmed_guest_client, valid_body, organiser, signups, notifier
+):
+    client = unconfirmed_guest_client
+    client.post("/events", json=valid_body, headers=organiser)
+    response = sign_up(client, body=GUEST)
+    assert response.status_code == 200
+    assert response.json() == ACCEPTED
+    assert count(client) == 1
+    stored = signups.find("event-1", GAIL)
+    assert stored.confirmed is True
+    assert stored.expires_at == EXPIRES_AT
+    assert notifier.sent == []
+
+
+def test_guests_are_listed_for_the_organiser_by_name_only(
+    unconfirmed_guest_client, valid_body, organiser
+):
+    client = unconfirmed_guest_client
+    client.post("/events", json=valid_body, headers=organiser)
+    sign_up(client, body=GUEST)
+    attendees = client.get("/events/event-1/signups", headers=organiser).json()
+    assert [(a["name"], a["guest"]) for a in attendees] == [("Gail Guest", True)]
+    assert "gail" not in str(attendees).lower().replace("gail guest", "")
+
+
+def test_a_repeat_guest_gets_the_same_answer_and_one_signup(
+    unconfirmed_guest_client, valid_body, organiser, signups
+):
+    client = unconfirmed_guest_client
+    client.post("/events", json=valid_body, headers=organiser)
+    first = sign_up(client, body=GUEST)
+    repeat = sign_up(client, body={"name": "Mallory", "email": "GAIL@example.org"})
+    assert first.json() == repeat.json() == ACCEPTED
+    assert len(signups.list_for_event("event-1")) == 1
+    assert signups.find("event-1", GAIL).name == "Gail Guest"
+    assert count(client) == 1
+
+
+def test_an_earlier_pending_signup_is_counted_once_the_flag_is_off(
+    client, unconfirmed_guest_client, valid_body, organiser, signups, notifier
+):
+    client.post("/events", json=valid_body, headers=organiser)
+    assert sign_up(client, body=GUEST).json() == PENDING  # made while confirmation was required
+    assert count(client) == 0
+    notifier.sent.clear()
+    assert sign_up(unconfirmed_guest_client, body=GUEST).json() == ACCEPTED
+    assert signups.find("event-1", GAIL).confirmed is True
+    assert notifier.sent == []
+
+
+def test_signed_in_users_are_unaffected_by_the_flag(
+    unconfirmed_guest_client, valid_body, organiser, other_user
+):
+    client = unconfirmed_guest_client
+    client.post("/events", json=valid_body, headers=organiser)
+    response = client.post("/events/event-1/signups", headers=other_user)
+    assert response.json()["email"] == "sam@example.org"
+
+
+def test_a_guest_still_needs_a_valid_name_and_email_with_the_flag_off(
+    unconfirmed_guest_client, valid_body, organiser
+):
+    client = unconfirmed_guest_client
+    client.post("/events", json=valid_body, headers=organiser)
+    assert sign_up(client, body={"name": "Gail"}).status_code == 422

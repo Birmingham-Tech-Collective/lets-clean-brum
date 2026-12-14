@@ -31,3 +31,9 @@ class Event:
     organiser_name: str | None = None
     report_id: str | None = None
     """The littered-area report this clean-up was organised for, if any."""
+    place_id: str | None = None
+    """Google's id for the place the location was picked from, if it was picked from the search
+    rather than typed. Only used to make the "open in Google Maps" link exact."""
+    whatsapp_url: str | None = None
+    """An invite link to the organiser's WhatsApp group (https://chat.whatsapp.com/...), if any.
+    Shown on the clean-up's public page, so anyone with the page can join."""

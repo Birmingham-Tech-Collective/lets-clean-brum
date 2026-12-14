@@ -4,7 +4,7 @@ A community litter clean-up event organiser for Birmingham Tech Collective — a
 
 Local litter-pickers post clean-up events (where, when, what to bring) via a simple form; anyone can browse upcoming events and sign up to one; organisers can edit or cancel their events; moderators can update a status or remove an event.
 
-The project is deliberately kept small — CRUD, accounts, a simple sign-up list and a few emails; no photos or maps — so the focus stays on the fundamentals: building a working local app, then deploying it to AWS with infrastructure as code and CI/CD.
+The project is deliberately kept small — CRUD, accounts, a simple sign-up list and a few emails; litter reports with photos, a Google Maps link for each meeting point — so the focus stays on the fundamentals: building a working local app, then deploying it to AWS with infrastructure as code and CI/CD.
 
 Full spec: [Docs/spec.md](Docs/spec.md)
 
@@ -77,6 +77,7 @@ That starts:
 |---|---|
 | `dynamodb` | DynamoDB Local in Docker (in-memory, so data resets on restart) |
 | `mailpit` | [Mailpit](https://mailpit.axllent.org/) in Docker: a fake mail server that catches every email the app sends. Its `http` link opens the inbox |
+| `google-places-wiremock` | [WireMock](https://wiremock.org/) in Docker, standing in for Google's Places API (stubs in `wiremock/mappings`). It lets the meeting point box suggest places with no Google account or key |
 | `api` | The FastAPI backend (`backend/`). Aspire runs `uv sync` for you and creates the `Events` and `Signups` tables on start-up |
 | `frontend` | The Vite dev server (`frontend/`). It proxies `/api` to the backend, so there's no CORS setup |
 
@@ -140,7 +141,7 @@ Paths are relative to the `frontend` URL shown in the Aspire dashboard.
 | `/events` | All clean-ups: search, upcoming grouped by weekend, then finished or cancelled |
 | `/events/<id>` | One clean-up: when, where, what to bring, who's going, and a sign-up form. Organisers see Edit and Cancel |
 | `/events/<id>/edit` | Organisers and moderators: change a clean-up's details (people signed up are emailed) |
-| `/organise` | Post a clean-up (needs an account; asks you to sign in first and keeps what you typed), then a confirmation with a link to share |
+| `/organise` | Post a clean-up (needs an account; asks you to sign in first and keeps what you typed), then a confirmation with a Share button |
 | `/signin` | Sign in with Google or email, or carry on as a guest. In mock and local mode, pick a demo user instead |
 | `/auth/callback` | Where Cognito sends you back after signing in |
 | `/my` | Your clean-ups: ones you organise and ones you're going to |

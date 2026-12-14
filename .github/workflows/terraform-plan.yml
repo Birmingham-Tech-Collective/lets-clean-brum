@@ -17,6 +17,8 @@
 #                      secret; only terraform-apply.yml gets the real GOOGLE_CLIENT_SECRET)
 #   SITE_DOMAIN        variable, optional: the site's own domain (infra/README.md, "Custom domain")
 #   USE_SITE_DOMAIN    variable, optional: true to serve the site on SITE_DOMAIN
+#   REQUIRE_GUEST_CONFIRMATION  variable, optional: "false" lets guests sign up without the emailed
+#                      confirmation link, while SES is in its sandbox (infra/README.md, step 3)
 #
 # The path filter covers all of infra/, but only infra/envs/dev is planned: infra/bootstrap is
 # always applied by hand and never touched by CI.
@@ -87,13 +89,16 @@ jobs:
         # The plan runs this pull request's own Terraform, so it never gets the real Google secret:
         # a placeholder satisfies the variable's validation. The plan therefore shows a
         # client_secret change on the Google identity provider; that is expected, and apply (on
-        # main only) uses the real secret.
+        # main only) uses the real secret. The same goes for GOOGLE_PLACES_API_KEY, which the plan
+        # never gets: once it is set, the API function's settings (sensitive, so shown as hidden)
+        # may appear as a change in a plan, and that is expected too.
         env:
           TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}
           TF_VAR_google_client_secret: ${{ vars.GOOGLE_CLIENT_ID != '' && 'plan-placeholder' || '' }}
           TF_VAR_notify_from_email: ${{ vars.NOTIFY_FROM_EMAIL }}
           TF_VAR_site_domain: ${{ vars.SITE_DOMAIN }}
           TF_VAR_use_site_domain: ${{ vars.USE_SITE_DOMAIN == 'true' }}
+          TF_VAR_require_guest_confirmation: ${{ vars.REQUIRE_GUEST_CONFIRMATION != 'false' }}
         run: |
           set -o pipefail
           terraform plan -input=false -no-color -lock=false 2>&1 | bash "$GITHUB_WORKSPACE/.github/scripts/redact.sh" | tee plan.txt

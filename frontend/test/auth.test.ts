@@ -326,6 +326,27 @@ describe('CognitoAuthClient tokens', () => {
     expect(client.currentUser()).toBeNull()
   })
 
+  it('keeps the sign-in in localStorage, so it survives closing the tab or the browser', () => {
+    window.localStorage.clear()
+    window.sessionStorage.clear()
+    const first = new CognitoAuthClient(CONFIG, { now: () => NOW })
+    window.localStorage.setItem(TOKENS_KEY, JSON.stringify({ id_token: idToken(), refresh_token: 'r', expires_at: NOW + 3_600_000 }))
+    expect(first.currentUser()).not.toBeNull()
+    // A new page load (or a new tab) is a new client reading the same store.
+    expect(new CognitoAuthClient(CONFIG, { now: () => NOW }).currentUser()?.email).toBe(first.currentUser()?.email)
+    expect(window.sessionStorage.getItem(TOKENS_KEY)).toBeNull()
+    window.localStorage.clear()
+  })
+
+  it('tells this tab when another tab signs in or out', () => {
+    const client = new CognitoAuthClient(CONFIG, { now: () => NOW })
+    const listener = vi.fn()
+    client.subscribe(listener)
+    window.dispatchEvent(new StorageEvent('storage', { key: TOKENS_KEY }))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'something-else' }))
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores damaged stored tokens', () => {
     const { client, storage } = setup()
     storage.setItem(TOKENS_KEY, '{nope')

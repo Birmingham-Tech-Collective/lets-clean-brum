@@ -7,6 +7,7 @@ import type {
   SignupNotice,
 } from '../domain/account'
 import type { CleanUpEvent, EventStatus, NewEvent } from '../domain/event'
+import type { PlaceSuggestion } from '../domain/places'
 import type { NewReport, Report, ReportChanges, UploadedPhoto } from '../domain/report'
 
 /** The port the UI depends on. HttpEventsApi talks to the backend; InMemoryEventsApi is the mock. */
@@ -54,6 +55,13 @@ export interface EventsApi {
    * removed. Safe to repeat. The caller then signs out locally.
    */
   deleteAccount(): Promise<void>
+
+  /**
+   * Places matching what has been typed, for the location box. Needs an account. Rejects with
+   * ApiError 503 if place search isn't set up (the box then works as plain text), or 429 if the
+   * person has searched too much today. `signal` cancels the request.
+   */
+  searchPlaces(text: string, signal?: AbortSignal): Promise<PlaceSuggestion[]>
 
   // ---- reports of littered areas ----
 

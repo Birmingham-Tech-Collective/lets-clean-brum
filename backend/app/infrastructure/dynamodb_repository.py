@@ -24,6 +24,10 @@ def to_item(event: Event) -> dict[str, str]:
         item["organiser_name"] = event.organiser_name
     if event.report_id is not None:
         item["report_id"] = event.report_id
+    if event.whatsapp_url is not None:
+        item["whatsapp_url"] = event.whatsapp_url
+    if event.place_id is not None:
+        item["place_id"] = event.place_id
     return item
 
 
@@ -39,6 +43,8 @@ def from_item(item: dict[str, Any]) -> Event:
         organiser_id=item.get("organiser_id"),
         organiser_name=item.get("organiser_name"),
         report_id=item.get("report_id"),
+        whatsapp_url=item.get("whatsapp_url"),
+        place_id=item.get("place_id"),
     )
 
 
@@ -88,28 +94,49 @@ class DynamoDbEventRepository:
         return from_item(response["Attributes"])
 
     def update_details(
-        self, event_id: str, title: str, description: str, location: str, date_time: str
+        self,
+        event_id: str,
+        title: str,
+        description: str,
+        location: str,
+        date_time: str,
+        whatsapp_url: str | None,
+        place_id: str | None,
     ) -> Event | None:
+        sets = (
+            "#title = :title, #description = :description,"
+            " #location = :location, #date_time = :date_time"
+        )
+        names = {
+            "#title": "title",
+            "#description": "description",
+            "#location": "location",
+            "#date_time": "date_time",
+        }
+        values: dict[str, str] = {
+            ":title": title,
+            ":description": description,
+            ":location": location,
+            ":date_time": date_time,
+        }
+        removes: list[str] = []
+        for attribute, value in (("whatsapp_url", whatsapp_url), ("place_id", place_id)):
+            names[f"#{attribute}"] = attribute
+            if value is not None:
+                sets += f", #{attribute} = :{attribute}"
+                values[f":{attribute}"] = value
+            else:
+                removes.append(f"#{attribute}")
+        expression = f"SET {sets}"
+        if removes:
+            expression += " REMOVE " + ", ".join(removes)
         try:
             response = self._table.update_item(
                 Key={"event_id": event_id},
-                UpdateExpression=(
-                    "SET #title = :title, #description = :description,"
-                    " #location = :location, #date_time = :date_time"
-                ),
+                UpdateExpression=expression,
                 ConditionExpression="attribute_exists(event_id)",
-                ExpressionAttributeNames={
-                    "#title": "title",
-                    "#description": "description",
-                    "#location": "location",
-                    "#date_time": "date_time",
-                },
-                ExpressionAttributeValues={
-                    ":title": title,
-                    ":description": description,
-                    ":location": location,
-                    ":date_time": date_time,
-                },
+                ExpressionAttributeNames=names,
+                ExpressionAttributeValues=values,
                 ReturnValues="ALL_NEW",
             )
         except ClientError as error:

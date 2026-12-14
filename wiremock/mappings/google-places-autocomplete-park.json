@@ -1,0 +1,104 @@
+{
+  "name": "park",
+  "priority": 2,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/places:autocomplete",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": {
+          "expression": "$.input",
+          "matches": "(?is).*park.*"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "suggestions": [
+        {
+          "placePrediction": {
+            "place": "places/mock-place-cannon-hill-park",
+            "placeId": "mock-place-cannon-hill-park",
+            "text": {
+              "text": "Cannon Hill Park, Edgbaston Rd, Birmingham, UK",
+              "matches": [
+                {
+                  "endOffset": 3
+                }
+              ]
+            },
+            "structuredFormat": {
+              "mainText": {
+                "text": "Cannon Hill Park"
+              },
+              "secondaryText": {
+                "text": "Edgbaston Rd, Birmingham, UK"
+              }
+            },
+            "types": [
+              "establishment",
+              "point_of_interest"
+            ]
+          }
+        },
+        {
+          "placePrediction": {
+            "place": "places/mock-place-selly-oak-park",
+            "placeId": "mock-place-selly-oak-park",
+            "text": {
+              "text": "Selly Oak Park, Gibbins Rd, Birmingham, UK",
+              "matches": [
+                {
+                  "endOffset": 3
+                }
+              ]
+            },
+            "structuredFormat": {
+              "mainText": {
+                "text": "Selly Oak Park"
+              },
+              "secondaryText": {
+                "text": "Gibbins Rd, Birmingham, UK"
+              }
+            },
+            "types": [
+              "establishment",
+              "point_of_interest"
+            ]
+          }
+        },
+        {
+          "placePrediction": {
+            "place": "places/mock-place-sutton-park",
+            "placeId": "mock-place-sutton-park",
+            "text": {
+              "text": "Sutton Park, Sutton Coldfield, UK",
+              "matches": [
+                {
+                  "endOffset": 3
+                }
+              ]
+            },
+            "structuredFormat": {
+              "mainText": {
+                "text": "Sutton Park"
+              },
+              "secondaryText": {
+                "text": "Sutton Coldfield, UK"
+              }
+            },
+            "types": [
+              "establishment",
+              "point_of_interest"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

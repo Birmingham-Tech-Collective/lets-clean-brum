@@ -34,7 +34,14 @@ class InMemoryEventRepository:
             return updated
 
     def update_details(
-        self, event_id: str, title: str, description: str, location: str, date_time: str
+        self,
+        event_id: str,
+        title: str,
+        description: str,
+        location: str,
+        date_time: str,
+        whatsapp_url: str | None,
+        place_id: str | None,
     ) -> Event | None:
         with self._lock:
             event = self._events.get(event_id)
@@ -46,6 +53,8 @@ class InMemoryEventRepository:
                 description=description,
                 location=location,
                 date_time=date_time,
+                whatsapp_url=whatsapp_url,
+                place_id=place_id,
             )
             self._events[event_id] = updated
             return updated
@@ -183,9 +192,11 @@ class InMemoryReportRepository:
         return sorted(mine, key=lambda r: r.created_at, reverse=True)
 
     def update_details(
-        self, report_id: str, title: str, description: str, location: str
+        self, report_id: str, title: str, description: str, location: str, place_id: str | None
     ) -> Report | None:
-        return self._change(report_id, title=title, description=description, location=location)
+        return self._change(
+            report_id, title=title, description=description, location=location, place_id=place_id
+        )
 
     def update_moderation(
         self,

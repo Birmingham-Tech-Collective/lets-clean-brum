@@ -29,9 +29,10 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 2. If they aren't signed in, they're asked to sign in or create an account first (accounts keep spam out), and what they'd typed isn't lost. Browsing and signing up never need an account.
 3. Fills in a form:
    - Title (free text, e.g. "Cannon Hill Park litter pick")
-   - Description (free text — what to bring, meeting point details)
-   - Location (free-text field, e.g. "Cannon Hill Park, main gate")
+   - Description (optional free text: what to bring, how long it lasts; left out of the page if empty)
+   - Location (e.g. "Cannon Hill Park, main gate"): a text box that suggests places as you type (Google Places autocomplete, through the API; from three characters, signed in only, 300 searches a person a day). Picking a suggestion fills the box and remembers Google's place id; typing over it forgets the id. It stays a plain text box when search isn't set up. The clean-up page links the location to Google Maps (the exact place when there's a place id, otherwise a search for the text)
    - Date & time (date/time picker)
+   - WhatsApp group link (optional): a `https://chat.whatsapp.com/…` invite, shown as a "Join the WhatsApp group" button on the clean-up's public page, so anyone who sees the clean-up can join. Nothing but a WhatsApp group invite is accepted. Organisers can add, change or remove it later (`whatsapp_url: ""` removes it), and changing it emails the people who are coming like any other change.
 4. Submits → sees a confirmation screen with a reference number
 5. Event is saved to the database with them as its organiser
 
@@ -39,6 +40,7 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 1. Anyone can visit an `/events` page
 2. Sees a list/table of upcoming events: title, location, date & time, status
 3. Can click into an event to see the full detail on its own page
+4. **The event page is kept simple:** a back link and a share icon on one row, then the title, **When** and **Where** (with an "Open in Google Maps" link), the optional details, the sign-up panel, an optional WhatsApp group button and, for the organiser only, the "Who's coming" list and Edit and Cancel buttons. Organiser and posted date sit in one quiet line at the bottom. A status badge only appears when a clean-up is cancelled, completed or its date has passed. The share icon opens the share sheet where there is one, and otherwise copies the link and says "Link copied": there is no box showing the link. See `Docs/screenshots/` for before and after.
 
 ### Flow C: Manage events (Update / Delete)
 1. The organiser of an event sees "Edit details" and "Cancel this clean-up" on its page. Editing reuses the organise form, pre-filled, and covers the title, description, location and date & time.
@@ -47,17 +49,17 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 4. Anyone else who opens `/admin` sees a friendly "Moderators only" message with a link to sign in.
 
 ### Flow D: Sign up to a clean-up
-1. On an event page, a "Sign up" panel shows how many people are going
-2. A guest enters their name and email; someone signed in just presses a button (their name and email come from their account, whose email Cognito has verified)
+1. On an event page, a "Sign up" bar shows how many people are going, with a **Sign up** button
+2. A guest presses it and a dialog opens (the form isn't on the page all the time) where they enter their name and email, with Cancel, a close button and Escape to back out; someone signed in just presses the button, with no dialog (their name and email come from their account, whose email Cognito has verified)
 3. A signed-in user sees "You're signed up". A guest sees "Check your email": they're sent **one** email asking them to confirm, and are only signed up, counted and emailed once they click the link (`/confirm?token=...`). Then it's "you're going: we'll email you if anything changes and on the morning of the clean-up". This stops anyone using the form to make the app email a stranger.
 4. The answer to a guest never depends on whether that email had already signed up (so nobody can discover who is going). Signing up again with the same email never makes a second sign-up; while unconfirmed it re-sends the confirmation at most once every 10 minutes, and unconfirmed sign-ups expire after 7 days.
 5. Every email has an unsubscribe link, which cancels that sign-up without needing an account
 6. `/my` lists the clean-ups you've organised and signed up to
 7. **Leaving:** a signed-in person can take themselves off an upcoming clean-up, from a "Leave" button on `/my` or in the "You're signed up" panel on the event page. A dialog asks "Leave this clean-up?" ("Keep my place" / "Yes, leave"); afterwards the clean-up disappears from `/my` (announced to screen readers) and the count drops. Guests leave with the unsubscribe link in any email. Leaving is only possible while the clean-up is upcoming.
-8. **Who's coming:** the organiser of a clean-up, and moderators, see a "Who's coming (N)" section on its page: the names of everyone confirmed, in the order they signed up, with guests marked "(guest)", or "No one has signed up yet". It shows names only, never email addresses, and nobody else sees it.
+8. **Who's coming:** only the organiser of a clean-up sees a "Who's coming (N)" section on its page: the names of everyone confirmed, in the order they signed up, with guests marked "(guest)", or "No one has signed up yet". It shows names only, never email addresses, and nobody else sees it (moderators included). Everyone else sees just the number going, in the sign-up panel.
 
 ### Flow E: Privacy and deleting your account
-1. **Privacy notice:** `/privacy` explains in plain English who is responsible (the Birmingham Tech Collective), what is collected, why, who can see what (organisers and moderators see attendee **names**, never emails), where it's kept (AWS London), how long (confirmed sign-ups are deleted 30 days after the clean-up, unconfirmed guest sign-ups after 7 days, with automatic deletion taking up to about two days to happen, accounts until deleted; backups kept up to 35 days), the person's rights (including complaining to the ICO) and how to delete their details. It shows a "Last updated" date and is linked from the footer, the sign-up panel and the sign-in page. The contact address comes from the optional build setting `VITE_CONTACT_EMAIL` (repository variable `CONTACT_EMAIL`); without it the page points to the collective's GitHub. The wording needs the owner's review: it describes what the app does and isn't legal advice, and it must change whenever the app collects something new.
+1. **Privacy notice:** `/privacy` explains in plain English who is responsible (the Birmingham Tech Collective), what is collected, why, who can see what (only the organiser sees attendee **names**, never emails; everyone sees how many are going), where it's kept (AWS London), how long (confirmed sign-ups are deleted 30 days after the clean-up, unconfirmed guest sign-ups after 7 days, with automatic deletion taking up to about two days to happen, accounts until deleted; backups kept up to 35 days), the person's rights (including complaining to the ICO) and how to delete their details. It shows a "Last updated" date and is linked from the footer, the sign-up panel and the sign-in page. The contact address comes from the optional build setting `VITE_CONTACT_EMAIL` (repository variable `CONTACT_EMAIL`); without it the page points to the collective's GitHub. The wording needs the owner's review: it describes what the app does and isn't legal advice, and it must change whenever the app collects something new.
 2. **Delete my account:** a section at the bottom of `/my`. Its dialog says what will happen (sign-ups removed; upcoming clean-ups you organise are cancelled and everyone signed up is emailed; past ones stay without your name, shown as "a former organiser"; your sign-in is deleted) and only goes ahead once the person types `DELETE`. The field is labelled, a wrong entry gives an error message and returns focus to the field, and cancelling returns focus to the button that opened it.
 3. **What happens on the server** (`DELETE /me`, in this order so a failed attempt can simply be repeated): every sign-up the account made is deleted (found by email and by account id); each clean-up they organise is cancelled if upcoming, using the normal cancellation email with the reason "the organiser closed their account", and then loses its organiser id and name (a report that clean-up was organised for goes back to "needs a clean-up"); each report they posted loses its reporter id and name (the report and its photos stay: they are about places, and show "a former member"); finally the Cognito user is deleted. Deleting a user that's already gone counts as success.
 4. **Afterwards** the browser forgets the session. With Cognito it is sent through Cognito's logout page back to the home page (which only accepts the plain `/` address, so a one-time flag carries the message); elsewhere it goes to `/?account=deleted`. Either way the home page shows a notice in a status region: "Your account and the details we held about you have been deleted." (and removes `?account=deleted` from the address so a reload doesn't show it again). Clean-ups whose organiser has gone show "Organised by a former organiser". The cancellation emails go out before each event is marked cancelled, so a crash and retry can email twice but can't skip anyone.
@@ -110,7 +112,9 @@ DynamoDB is NoSQL, so there's no schema to enforce — but the app should always
 | `title` | String | e.g. "Cannon Hill Park litter pick" |
 | `description` | String | what to bring, meeting point details |
 | `location` | String | free text, e.g. "Cannon Hill Park, main gate" |
+| `place_id` | String, optional | Google's id for the place `location` was picked from; left out when it was typed |
 | `date_time` | String (ISO 8601) | when the clean-up happens |
+| `whatsapp_url` | String, optional | invite link to the organiser's WhatsApp group; left out when there isn't one |
 | `status` | String | upcoming / cancelled / completed — default "upcoming" |
 | `created_at` | String (ISO 8601) | set automatically on create |
 | `organiser_id` | String | the Cognito user id of whoever posted it. Missing on events from before accounts, which only moderators can edit |
@@ -138,6 +142,7 @@ DynamoDB is NoSQL, so there's no schema to enforce — but the app should always
 | `title` | String | up to 100 characters |
 | `description` | String | up to 2000 |
 | `location` | String | free text, up to 200 |
+| `place_id` | String, optional | Google's id for the place `location` was picked from in the search; left out when it was typed |
 | `status` | String | `open` (needs a clean-up) / `planned` / `cleaned` |
 | `hidden` | Boolean | set by a moderator: hidden from the list and from everyone but moderators and the reporter |
 | `photos` | List of `{photo_id, key}` | 0 to 4. `key` is where the picture is stored: `photos/<report_id>/<photo_id>.jpg` |
@@ -161,14 +166,15 @@ All bodies are JSON. Send `Authorization: Bearer <Cognito ID token>` where an ac
 
 | Method and path | Who | What |
 |---|---|---|
-| `GET /events`, `GET /events/{id}` | anyone | Read. Each event has `organiser_name`, `can_edit` (whether *you* may edit it) and `can_view_attendees` (whether you may see who's coming: the organiser at any status, or a moderator) |
+| `GET /events`, `GET /events/{id}` | anyone | Read. Each event has `organiser_name`, `can_edit` (whether *you* may edit it) and `can_view_attendees` (whether you may see who's coming: only the organiser, at any status) |
 | `POST /events` | signed in | Post a clean-up; you become the organiser. Optionally send a `report_id` to organise it for an open, visible report (`422` if it isn't): the report becomes planned. Events have a `report_id` in responses |
-| `PATCH /events/{id}` | organiser or moderator | Send **either** `{status}` **or** any of `title`, `description`, `location`, `date_time` (not both). Organisers can only set status to `cancelled` |
+| `PATCH /events/{id}` | organiser or moderator | Send **either** `{status}` **or** any of `title`, `description`, `location`, `date_time`, `whatsapp_url` (not both). Organisers can only set status to `cancelled` |
 | `DELETE /events/{id}` | moderator | Delete |
 | `POST /events/{id}/signups` | anyone | Sign up. Guests send `{name, email}` and always get `{"status": "check_your_email"}`; signed-in users can send nothing and get their own sign-up back |
 | `POST /signups/confirm` | anyone with the token | `{token}` from the confirmation email confirms a guest sign-up |
+| `GET /locations/autocomplete?input=` | signed in | Place suggestions `[{place_id, text, main_text, secondary_text}]` for the location box. Empty under three characters; `429` after 300 searches a day; `503` if place search isn't set up (the box is then plain text) |
 | `GET /events/{id}/signups/count` | anyone | `{count}` of confirmed sign-ups |
-| `GET /events/{id}/signups` | organiser or moderator | Who's coming: `[{name, signed_up_at, guest}]` for confirmed sign-ups, in sign-up order. Names only, never emails. `403` for anyone else |
+| `GET /events/{id}/signups` | the organiser only | Who's coming: `[{name, signed_up_at, guest}]` for confirmed sign-ups, in sign-up order. Names only, never emails. `403` for anyone else |
 | `DELETE /events/{id}/signups/me` | signed in | Leave: removes your own sign-up. `204`; `404` if you weren't signed up; `409` if the clean-up isn't upcoming |
 | `POST /unsubscribe` | anyone with the token | `{token}` cancels that sign-up |
 | `GET /me` | signed in | Who you are, and whether you're a moderator |

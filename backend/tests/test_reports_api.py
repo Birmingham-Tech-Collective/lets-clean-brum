@@ -140,6 +140,7 @@ def test_a_report_without_photos(client, organiser):
     assert report == {
         "report_id": "event-1",
         **BODY,
+        "place_id": None,
         "status": "open",
         "hidden": False,
         "created_at": "2027-01-04T09:00:00+00:00",
@@ -774,3 +775,45 @@ def test_a_users_counter_item_is_unreachable_through_the_routes(organiser, moder
         assert client.delete(f"/reports/{encoded}", headers=moderator).status_code == 404
         assert client.get("/reports", headers=moderator).json() == []
         assert table.get_item(Key={"report_id": key}).get("Item")  # still there, untouched
+
+
+# --- the place a report's location was picked from ----------------------------------------
+
+PLACE = "ChIJ-stratford_1"
+
+
+def test_a_report_keeps_the_place_its_location_was_picked_from(client, organiser):
+    created = client.post("/reports", json={**BODY, "place_id": PLACE}, headers=organiser)
+    assert created.status_code == 200
+    assert created.json()["place_id"] == PLACE
+    assert client.get("/reports/event-1").json()["place_id"] == PLACE
+
+
+def test_a_report_without_a_place_has_none(client, organiser):
+    assert make_report(client, organiser)["place_id"] is None
+
+
+@pytest.mark.parametrize("bad", ["x", "has space", "https://evil.example", "x" * 301])
+def test_a_report_place_id_must_look_like_one(client, organiser, bad):
+    response = client.post("/reports", json={**BODY, "place_id": bad}, headers=organiser)
+    assert response.status_code == 422
+
+
+def test_the_place_is_forgotten_when_a_report_location_is_typed_over(client, organiser):
+    client.post("/reports", json={**BODY, "place_id": PLACE}, headers=organiser)
+    renamed = client.patch("/reports/event-1", json={"title": "New title"}, headers=organiser)
+    assert renamed.json()["place_id"] == PLACE
+    typed = client.patch("/reports/event-1", json={"location": "Moseley Road"}, headers=organiser)
+    assert typed.json()["place_id"] is None
+
+
+def test_a_report_location_can_be_changed_with_its_place(client, organiser):
+    client.post("/reports", json=BODY, headers=organiser)
+    picked = client.patch(
+        "/reports/event-1",
+        json={"location": "Sutton Park", "place_id": "ChIJ-sutton"},
+        headers=organiser,
+    )
+    assert (picked.json()["location"], picked.json()["place_id"]) == ("Sutton Park", "ChIJ-sutton")
+    cleared = client.patch("/reports/event-1", json={"place_id": ""}, headers=organiser)
+    assert cleared.json()["place_id"] is None

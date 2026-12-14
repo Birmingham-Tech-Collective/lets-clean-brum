@@ -21,6 +21,7 @@ export function ReportEditForm({
     title: report.title,
     location: report.location,
     description: report.description,
+    place_id: report.place_id ?? '',
   })
   const [errors, setErrors] = useState<ReportErrors>({})
   const [formError, setFormError] = useState<string | null>(null)

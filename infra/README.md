@@ -197,6 +197,14 @@ access** in `eu-west-2` and explain the use (community clean-up notifications to
 signed up, with unsubscribe links). Cognito's own account emails don't go through SES, so sign-up
 verification and password resets work either way.
 
+*Stopgap while you wait:* guests normally have to click an emailed link before they count, which
+can't work in the sandbox. Set the repository variable `REQUIRE_GUEST_CONFIRMATION` to `false`
+and run **Terraform apply** (Actions → Run workflow) and guests count at once and are sent
+nothing. That also means **nobody has proved the address is theirs**, so anyone can put someone
+else's email on a sign-up; later change and reminder emails would go to them. Once `aws sesv2
+get-account` shows `ProductionAccessEnabled: true`, delete the variable (or set it to `true`)
+and apply again. Sign-ups made in the meantime stay confirmed.
+
 **4. (Optional) Google sign-in.** Without it people can still use email and password.
 1. In the [Google Cloud console](https://console.cloud.google.com/), open **APIs & Services →
    OAuth consent screen** and set it up (external; the app name, support email and the
@@ -462,6 +470,38 @@ curl -sI "$SITE/" | head -1                    # HTTP/2 200: CloudFront serves t
 curl -sI "$SITE/events/anything" | head -1     # HTTP/2 200: app routes open the app
 curl -sI "https://$BUCKET.s3.amazonaws.com/index.html" | head -1   # 403: S3 itself refuses
 ```
+
+### Place search
+
+The meeting point box suggests places as people type, using Google's **Places API (New)**
+(Autocomplete). The suggestions come through the API (`GET /locations/autocomplete`), so the key
+stays on the server and is never sent to browsers. The box works without it: with no key it is a
+plain text box. Each clean-up's "Open in Google Maps" link needs no key at all.
+
+Locally nothing is needed: `aspire run` starts WireMock as a stand-in for Google (see
+`wiremock/README.md`).
+
+To switch it on in AWS:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), pick or create a project with
+   billing on, and enable **Places API (New)**. (The older "Places API" can't be enabled on new
+   projects, and this app doesn't use it.)
+2. **APIs & Services → Credentials → Create credentials → API key.** Under *API restrictions*
+   choose *Restrict key* and tick only **Places API (New)**. Don't use *HTTP referrer* restrictions:
+   the calls come from AWS, not a browser. Under **Quotas** set a daily cap on Autocomplete requests
+   so a bug or abuse can't run up a bill, and add a billing budget alert.
+3. In GitHub, **Settings → Secrets and variables → Actions → Secrets**, add `GOOGLE_PLACES_API_KEY`.
+4. Run **Terraform apply** from the Actions tab (changing a secret doesn't start a run). It sets
+   `PLACE_SEARCH=google` and the key on the API function only, and nothing on the reminders function.
+5. Deploy the API code as usual. Then, signed in, type a meeting point on `/organise`.
+
+To switch it off, delete the secret and apply again.
+
+**Cost and limits.** Google bills per Autocomplete request beyond a monthly free allowance (check
+Google's current pricing). The app only searches from three typed characters, waits 300 ms between
+keystrokes, needs an account, and allows each person **300 searches a day** (then the box carries on
+as plain text). The key is held in the API function's settings, like the Google sign-in secret, so
+anyone who can read that function's configuration in AWS can read it.
 
 ### Custom domain
 

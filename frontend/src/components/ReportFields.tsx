@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { REPORT_MAX_LENGTHS, type ReportErrors, type ReportField, type ReportValues } from '../domain/report'
 import { Field } from './Field'
+import { LocationField } from './LocationField'
 
 export const REPORT_FIELD_ORDER: ReportField[] = ['title', 'location', 'description']
 
@@ -33,26 +34,15 @@ export function ReportFields({
           />
         )}
       </Field>
-      <Field
+      <LocationField
         id="location"
         label="Where is it?"
-        hint="Be specific so people can find it, e.g. “Canal towpath by Typhoo Wharf, Digbeth B9”."
+        hint="Start typing and pick a place, or type your own. Be specific so people can find it, e.g. “Canal towpath by Typhoo Wharf, Digbeth B9”."
         error={errors.location}
-      >
-        {(describedBy, invalid) => (
-          <input
-            id="location"
-            class="input"
-            type="text"
-            value={values.location}
-            onInput={set('location')}
-            maxLength={REPORT_MAX_LENGTHS.location}
-            aria-describedby={describedBy}
-            aria-invalid={invalid || undefined}
-            autocomplete="off"
-          />
-        )}
-      </Field>
+        value={values.location}
+        maxLength={REPORT_MAX_LENGTHS.location}
+        onChange={(location, placeId) => onValues({ ...values, location, place_id: placeId })}
+      />
       <Field
         id="description"
         label="What can you see?"

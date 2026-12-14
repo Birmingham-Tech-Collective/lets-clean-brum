@@ -122,6 +122,7 @@ export function NewReportPage() {
         description: values.description,
         location: values.location,
         photo_ids: uploads.photoIds,
+        ...(values.place_id ? { place_id: values.place_id } : {}),
       })
       clearReportDraft()
       setCreated(report)
