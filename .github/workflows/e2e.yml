@@ -1,0 +1,106 @@
+# A full browser regression: the real API and frontend are started on the runner (the API in the same
+# in-memory "mock" mode as `LCB_USE_MOCKS=true aspire run`), and Playwright drives them as several
+# users (a guest, an organiser, a regular user, a moderator), taking a screenshot at each step.
+# It needs no Docker and no AWS. The screenshots are kept as a build artifact, pass or fail.
+#
+# Run the same thing locally: see e2e/README.md.
+name: E2E regression
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    name: Browser regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # (The runner context isn't available in job-level env, so these are plain paths.)
+    env:
+      API_LOG: /tmp/lcb-api.log
+      WEB_LOG: /tmp/lcb-web.log
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            e2e/package-lock.json
+
+      - name: Install the API
+        working-directory: backend
+        run: uv sync --locked
+      - name: Install the frontend
+        working-directory: frontend
+        run: npm ci
+      - name: Install the test runner and its browser
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      # The settings Aspire's mock mode gives the API: nothing outside this machine is used. Emails
+      # are written to the log (which the test reads to find a guest's confirmation link).
+      - name: Start the API
+        working-directory: backend
+        env:
+          REPOSITORY_BACKEND: memory
+          PHOTO_STORAGE: memory
+          PHOTO_BASE_URL: /api/
+          SEED_SAMPLE_DATA: "true"
+          AUTH_MODE: dev
+          NOTIFIER: log
+          PLACE_SEARCH: mock
+          SITE_URL: http://127.0.0.1:5173
+        run: nohup uv run uvicorn app.main:app --port 8000 > "$API_LOG" 2>&1 &
+      - name: Start the frontend
+        working-directory: frontend
+        env:
+          API_HTTP: http://127.0.0.1:8000
+          VITE_API_BASE_URL: /api
+        run: nohup npm run dev -- --port 5173 --host 127.0.0.1 > "$WEB_LOG" 2>&1 &
+      - name: Wait for both to answer (the frontend reaches the API through its proxy)
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5173/api/health > /dev/null 2>&1; then echo "up after ${i}s"; exit 0; fi
+            sleep 1
+          done
+          echo "the app did not start"; tail -n 40 "$API_LOG" "$WEB_LOG"; exit 1
+
+      - name: Run the regression
+        working-directory: e2e
+        env:
+          BASE_URL: http://127.0.0.1:5173
+          OUT: regression-output
+        run: npm test
+
+      - name: Keep the screenshots and the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: e2e/regression-output
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Show the server logs if it failed
+        if: failure()
+        run: |
+          echo "--- API"; tail -n 80 "$API_LOG" || true
+          echo "--- frontend"; tail -n 40 "$WEB_LOG" || true
