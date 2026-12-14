@@ -107,7 +107,7 @@ def test_update_details_changes_only_the_four_details(table):
     repository.add(replace(make_event("a"), organiser_id="u1", organiser_name="Olivia"))
 
     updated = repository.update_details(
-        "a", "New title", "New text", "New place", "2027-02-01T09:30", None
+        "a", "New title", "New text", "New place", "2027-02-01T09:30", None, None
     )
 
     assert updated == replace(
@@ -129,17 +129,30 @@ def test_a_whatsapp_link_is_stored_changed_and_removed(table):
     assert repository.get("a").whatsapp_url == link
 
     other = "https://chat.whatsapp.com/ZyXwVuTs98765"
-    updated = repository.update_details("a", "t", "d", "l", "2027-02-01T09:30", other)
+    updated = repository.update_details("a", "t", "d", "l", "2027-02-01T09:30", other, None)
     assert updated.whatsapp_url == other
 
-    removed = repository.update_details("a", "t", "d", "l", "2027-02-01T09:30", None)
+    removed = repository.update_details("a", "t", "d", "l", "2027-02-01T09:30", None, None)
     assert removed.whatsapp_url is None
     assert "whatsapp_url" not in table.get_item(Key={"event_id": "a"})["Item"]
 
 
+def test_a_place_id_is_stored_changed_and_removed(table):
+    repository = DynamoDbEventRepository(table)
+    repository.add(replace(make_event("a"), place_id="ChIJ-first_1"))
+    assert repository.get("a").place_id == "ChIJ-first_1"
+
+    updated = repository.update_details("a", "t", "d", "l", "2027-02-01T09:30", None, "ChIJ-second")
+    assert updated.place_id == "ChIJ-second"
+
+    removed = repository.update_details("a", "t", "d", "l", "2027-02-01T09:30", None, None)
+    assert removed.place_id is None
+    assert "place_id" not in table.get_item(Key={"event_id": "a"})["Item"]
+
+
 def test_update_details_does_not_create_missing_events(table):
     repository = DynamoDbEventRepository(table)
-    assert repository.update_details("ghost", "t", "d", "l", "2027-02-01T09:30", None) is None
+    assert repository.update_details("ghost", "t", "d", "l", "2027-02-01T09:30", None, None) is None
     assert repository.get("ghost") is None
 
 
@@ -171,7 +184,7 @@ def test_items_written_before_accounts_still_load(table):
     assert [e.event_id for e in repository.list_all()] == ["old"]
     # ...and editing one keeps it loadable.
     updated = repository.update_details(
-        "old", "Renamed", "Gloves", "Digbeth", "2027-01-09T10:00", None
+        "old", "Renamed", "Gloves", "Digbeth", "2027-01-09T10:00", None, None
     )
     assert updated is not None and updated.organiser_id is None
 

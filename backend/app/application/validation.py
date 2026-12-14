@@ -25,6 +25,21 @@ WHATSAPP_SHAPE = re.compile(
 )
 
 
+# Google place ids are letters, digits, hyphens and underscores (e.g. ChIJ...). The shape is
+# checked because the id is put into a link.
+PLACE_ID_SHAPE = re.compile(r"[A-Za-z0-9_-]{5,300}")
+
+
+def check_place_id(value: str | None, errors: list[FieldError]) -> str | None:
+    """An optional place id. Blank means none."""
+    cleaned = (value or "").strip()
+    if not cleaned:
+        return None
+    if not PLACE_ID_SHAPE.fullmatch(cleaned):
+        errors.append(FieldError("place_id", "Must be a place id from the location search"))
+    return cleaned
+
+
 def check_whatsapp_url(value: str | None, errors: list[FieldError]) -> str | None:
     """An optional group invite link. Blank means none (None). A link pasted without the
     https:// is accepted and fixed up."""

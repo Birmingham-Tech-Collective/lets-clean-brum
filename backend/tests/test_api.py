@@ -22,6 +22,7 @@ def test_create_then_read_back(client, valid_body, organiser):
         "created_at": "2027-01-04T09:00:00+00:00",
         "organiser_name": "Olivia Organiser",
         "report_id": None,
+        "place_id": None,
         "whatsapp_url": None,
         "can_edit": True,
         "can_view_attendees": True,

@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     cognito_user_pool_id: str | None = None
     cognito_app_client_id: str | None = None
 
+    # Searching for a place as someone types a location. "none": switched off, the location is just
+    # typed. "google": Google Places (needs GOOGLE_PLACES_API_KEY). "mock": a few fixed Birmingham
+    # places, for running locally without a key.
+    place_search: Literal["none", "google", "mock"] = "none"
+    google_places_api_key: str | None = None
+    # Aspire points this at a WireMock container locally (see wiremock/ at the repo root).
+    google_places_base_url: str = "https://places.googleapis.com"
+
     notifier: Literal["log", "smtp", "ses"] = "log"
     smtp_host: str | None = None
     smtp_port: int = 1025

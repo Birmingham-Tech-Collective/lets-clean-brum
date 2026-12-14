@@ -16,6 +16,7 @@ from app.application.ports import (
     ImageProcessor,
     Notifier,
     PhotoStorage,
+    PlaceSearch,
     ReportRepository,
     SignupRepository,
     TokenVerifier,
@@ -44,6 +45,7 @@ from app.application.use_cases import (
     ListEvents,
     ListMyEvents,
     ListMySignups,
+    SearchPlaces,
     SendTodayReminders,
     SignUp,
     Unsubscribe,
@@ -67,6 +69,11 @@ from app.infrastructure.memory_repository import (
 )
 from app.infrastructure.notifiers import LoggingNotifier, SesNotifier, SmtpNotifier
 from app.infrastructure.photo_storage import InMemoryPhotoStorage
+from app.infrastructure.place_search import (
+    GooglePlaceSearch,
+    MockPlaceSearch,
+    UnavailablePlaceSearch,
+)
 from app.infrastructure.sample_data import sample_events
 from app.infrastructure.system import SystemClock, UuidGenerator
 
@@ -87,6 +94,7 @@ class Container:
     update_event_status: UpdateEventStatus
     delete_event: DeleteEvent
     sign_up: SignUp
+    search_places: SearchPlaces
     confirm_signup: ConfirmSignup
     count_signups: CountSignups
     unsubscribe: Unsubscribe
@@ -125,6 +133,7 @@ class Container:
         photos: PhotoStorage | None = None,
         photo_processor: ImageProcessor | None = None,
         quota: DailyQuota | None = None,
+        place_search: PlaceSearch | None = None,
         photo_base_url: str = "/",
         serve_photos: bool = True,
         require_guest_confirmation: bool = True,
@@ -142,6 +151,7 @@ class Container:
             update_event_details=UpdateEventDetails(repository, signups, notifications, clock),
             update_event_status=UpdateEventStatus(repository, notifications, links),
             delete_event=DeleteEvent(repository, signups, notifications, links),
+            search_places=SearchPlaces(place_search or UnavailablePlaceSearch(), quota, clock),
             sign_up=SignUp(
                 repository,
                 signups,
@@ -272,6 +282,17 @@ def build_account_directory(settings: Settings) -> AccountDirectory:
     return InMemoryAccountDirectory()
 
 
+def build_place_search(settings: Settings) -> PlaceSearch:
+    if settings.place_search == "mock":
+        return MockPlaceSearch()
+    if settings.place_search == "google":
+        if not settings.google_places_api_key:
+            logger.warning("PLACE_SEARCH=google needs GOOGLE_PLACES_API_KEY: place search is off")
+            return UnavailablePlaceSearch()
+        return GooglePlaceSearch(settings.google_places_api_key, settings.google_places_base_url)
+    return UnavailablePlaceSearch()
+
+
 def build_notifier(settings: Settings) -> Notifier:
     if settings.notifier == "ses":
         return SesNotifier(settings.notify_from_email, settings.aws_region)
@@ -298,6 +319,7 @@ def build_container(settings: Settings) -> Container:
         photos=build_photo_storage(settings),
         photo_processor=PillowImageProcessor(),
         quota=quota,
+        place_search=build_place_search(settings),
         photo_base_url=settings.photo_base_url.rstrip("/") + "/",
         serve_photos=settings.photo_storage != "s3",
         require_guest_confirmation=settings.require_guest_confirmation,

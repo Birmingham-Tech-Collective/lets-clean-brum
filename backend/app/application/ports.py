@@ -30,9 +30,10 @@ class EventRepository(Protocol):
         location: str,
         date_time: str,
         whatsapp_url: str | None,
+        place_id: str | None,
     ) -> Event | None:
-        """Change only the editable details (None for `whatsapp_url` removes the link). Returns
-        the updated event, or None if it doesn't exist."""
+        """Change only the editable details (None for `whatsapp_url` or `place_id` removes it).
+        Returns the updated event, or None if it doesn't exist."""
         ...
 
     def delete(self, event_id: str) -> bool:
@@ -110,6 +111,24 @@ class DailyQuota(Protocol):
         `photos#2027-01-04`). Returns False, and counts nothing, if they've already used `limit`.
         Atomic, so simultaneous requests can't all slip under the limit. Deleting what was made
         doesn't give a use back."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class PlaceSuggestion:
+    """One result of searching for a place while someone types a location."""
+
+    place_id: str
+    text: str
+    """The whole place as one line, e.g. "Cannon Hill Park, Edgbaston Rd, Birmingham, UK"."""
+    main_text: str
+    secondary_text: str
+
+
+class PlaceSearch(Protocol):
+    def autocomplete(self, text: str) -> list[PlaceSuggestion]:
+        """Places that match what has been typed so far. Raises PlaceSearchUnavailable if
+        searching isn't set up or the provider fails."""
         ...
 
 

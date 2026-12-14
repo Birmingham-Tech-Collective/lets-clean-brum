@@ -14,6 +14,7 @@ from app.api.schemas import (
     MeOut,
     MySignupOut,
     PhotoUploaded,
+    PlaceSuggestionOut,
     ReportCreate,
     ReportOut,
     ReportUpdate,
@@ -157,6 +158,18 @@ def unsubscribe(body: TokenRequest, container: ContainerDep) -> UnsubscribeOut:
     """Cancel one sign-up using the token from the link in an email."""
     signup, event = container.unsubscribe.execute(body.token)
     return UnsubscribeOut(event_id=signup.event_id, event_title=event.title if event else None)
+
+
+@router.get("/locations/autocomplete", response_model=list[PlaceSuggestionOut], tags=["locations"])
+def autocomplete_places(
+    text: Annotated[str, Query(alias="input", max_length=200)],
+    container: ContainerDep,
+    principal: RequiredPrincipal,
+) -> list[PlaceSuggestionOut]:
+    """Places matching what has been typed so far, for the location box. Signed in, and limited
+    per person per day. `503` if place search isn't set up: the box then just takes typed text."""
+    found = container.search_places.execute(text, principal)
+    return [PlaceSuggestionOut.from_domain(p) for p in found]
 
 
 @router.get("/me", response_model=MeOut, tags=["me"])

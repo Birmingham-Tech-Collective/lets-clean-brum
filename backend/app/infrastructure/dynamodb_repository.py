@@ -26,6 +26,8 @@ def to_item(event: Event) -> dict[str, str]:
         item["report_id"] = event.report_id
     if event.whatsapp_url is not None:
         item["whatsapp_url"] = event.whatsapp_url
+    if event.place_id is not None:
+        item["place_id"] = event.place_id
     return item
 
 
@@ -42,6 +44,7 @@ def from_item(item: dict[str, Any]) -> Event:
         organiser_name=item.get("organiser_name"),
         report_id=item.get("report_id"),
         whatsapp_url=item.get("whatsapp_url"),
+        place_id=item.get("place_id"),
     )
 
 
@@ -98,6 +101,7 @@ class DynamoDbEventRepository:
         location: str,
         date_time: str,
         whatsapp_url: str | None,
+        place_id: str | None,
     ) -> Event | None:
         sets = (
             "#title = :title, #description = :description,"
@@ -115,14 +119,17 @@ class DynamoDbEventRepository:
             ":location": location,
             ":date_time": date_time,
         }
+        removes: list[str] = []
+        for attribute, value in (("whatsapp_url", whatsapp_url), ("place_id", place_id)):
+            names[f"#{attribute}"] = attribute
+            if value is not None:
+                sets += f", #{attribute} = :{attribute}"
+                values[f":{attribute}"] = value
+            else:
+                removes.append(f"#{attribute}")
         expression = f"SET {sets}"
-        if whatsapp_url is not None:
-            expression += ", #whatsapp_url = :whatsapp_url"
-            names["#whatsapp_url"] = "whatsapp_url"
-            values[":whatsapp_url"] = whatsapp_url
-        else:
-            expression += " REMOVE #whatsapp_url"
-            names["#whatsapp_url"] = "whatsapp_url"
+        if removes:
+            expression += " REMOVE " + ", ".join(removes)
         try:
             response = self._table.update_item(
                 Key={"event_id": event_id},

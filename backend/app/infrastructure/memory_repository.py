@@ -41,6 +41,7 @@ class InMemoryEventRepository:
         location: str,
         date_time: str,
         whatsapp_url: str | None,
+        place_id: str | None,
     ) -> Event | None:
         with self._lock:
             event = self._events.get(event_id)
@@ -53,6 +54,7 @@ class InMemoryEventRepository:
                 location=location,
                 date_time=date_time,
                 whatsapp_url=whatsapp_url,
+                place_id=place_id,
             )
             self._events[event_id] = updated
             return updated

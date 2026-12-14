@@ -11,6 +11,7 @@ from app.application.permissions import (
     can_moderate_report,
     can_view_attendees,
 )
+from app.application.ports import PlaceSuggestion
 from app.application.report_use_cases import ReportView
 from app.domain import Event, EventStatus, Principal, ReportStatus, Signup
 
@@ -25,6 +26,8 @@ class EventCreate(BaseModel):
     """Organise this clean-up for a littered-area report (it must be open and not hidden)."""
     whatsapp_url: str | None = Field(default=None, max_length=300)
     """Optional invite link to a WhatsApp group (https://chat.whatsapp.com/...)."""
+    place_id: str | None = Field(default=None, max_length=300)
+    """The place picked from the location search, if `location` came from there."""
 
 
 class EventUpdate(BaseModel):
@@ -39,10 +42,19 @@ class EventUpdate(BaseModel):
     date_time: str | None = None
     whatsapp_url: str | None = Field(default=None, max_length=300)
     """A new invite link, or "" to take it off."""
+    place_id: str | None = Field(default=None, max_length=300)
+    """The place picked for the new location, or "" to forget the old one."""
 
     @model_validator(mode="after")
     def status_or_details(self) -> "EventUpdate":
-        details = [self.title, self.description, self.location, self.date_time, self.whatsapp_url]
+        details = [
+            self.title,
+            self.description,
+            self.location,
+            self.date_time,
+            self.whatsapp_url,
+            self.place_id,
+        ]
         has_details = any(value is not None for value in details)
         if self.status is not None and has_details:
             raise ValueError("Send either a status or details to change, not both")
@@ -62,6 +74,9 @@ class EventOut(BaseModel):
     organiser_name: str | None
     report_id: str | None
     """The littered-area report this clean-up was organised for, if any."""
+    place_id: str | None
+    """Google's id for the place the location was picked from, if it was. The page uses it to link
+    to the exact place on Google Maps."""
     whatsapp_url: str | None
     """The organiser's WhatsApp group invite link, if they added one. Public."""
     can_edit: bool
@@ -81,6 +96,7 @@ class EventOut(BaseModel):
             created_at=event.created_at,
             organiser_name=event.organiser_name,
             report_id=event.report_id,
+            place_id=event.place_id,
             whatsapp_url=event.whatsapp_url,
             can_edit=can_edit_details(event, principal),
             can_view_attendees=can_view_attendees(event, principal),
@@ -126,6 +142,25 @@ class SignupAccepted(BaseModel):
     no email is sent. Like SignupPending, it is the same whether or not they'd signed up before."""
 
     status: Literal["signed_up"] = "signed_up"
+
+
+class PlaceSuggestionOut(BaseModel):
+    """One suggestion while typing a location."""
+
+    place_id: str
+    text: str
+    """The whole place on one line: what goes into the location box when it is picked."""
+    main_text: str
+    secondary_text: str
+
+    @classmethod
+    def from_domain(cls, suggestion: PlaceSuggestion) -> "PlaceSuggestionOut":
+        return cls(
+            place_id=suggestion.place_id,
+            text=suggestion.text,
+            main_text=suggestion.main_text,
+            secondary_text=suggestion.secondary_text,
+        )
 
 
 class AttendeeOut(BaseModel):

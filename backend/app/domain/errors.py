@@ -66,5 +66,10 @@ class PhotoInUse(DomainError):
     """The staged photo was already used (or is gone). The API answers 409."""
 
 
+class PlaceSearchUnavailable(DomainError):
+    """Place search isn't set up, or Google didn't answer. The API answers 503: the form still
+    works, because a location can always be typed in."""
+
+
 class TooManyRequests(DomainError):
     """A per-person limit has been reached. The API answers 429."""
