@@ -37,6 +37,8 @@ def to_item(report: Report) -> dict[str, Any]:
         item["reporter_name"] = report.reporter_name
     if report.event_id is not None:
         item["event_id"] = report.event_id
+    if report.place_id is not None:
+        item["place_id"] = report.place_id
     return item
 
 
@@ -53,6 +55,7 @@ def from_item(item: dict[str, Any]) -> Report:
         reporter_id=item.get("reporter_id"),
         reporter_name=item.get("reporter_name"),
         event_id=item.get("event_id"),
+        place_id=item.get("place_id"),
     )
 
 
@@ -115,27 +118,31 @@ class DynamoDbReportRepository:
         return [from_item(item) for item in items]
 
     def update_details(
-        self, report_id: str, title: str, description: str, location: str
+        self, report_id: str, title: str, description: str, location: str, place_id: str | None
     ) -> Report | None:
         if _is_counter(report_id):
             return None
+        sets = "#title = :title, #description = :description, #location = :location"
+        names = {"#title": "title", "#description": "description", "#location": "location"}
+        values: dict[str, str] = {
+            ":title": title,
+            ":description": description,
+            ":location": location,
+        }
+        names["#place_id"] = "place_id"
+        if place_id is not None:
+            sets += ", #place_id = :place_id"
+            values[":place_id"] = place_id
+            expression = f"SET {sets}"
+        else:
+            expression = f"SET {sets} REMOVE #place_id"
         return _conditional(
             lambda: self._table.update_item(
                 Key={"report_id": report_id},
-                UpdateExpression=(
-                    "SET #title = :title, #description = :description, #location = :location"
-                ),
+                UpdateExpression=expression,
                 ConditionExpression="attribute_exists(report_id)",
-                ExpressionAttributeNames={
-                    "#title": "title",
-                    "#description": "description",
-                    "#location": "location",
-                },
-                ExpressionAttributeValues={
-                    ":title": title,
-                    ":description": description,
-                    ":location": location,
-                },
+                ExpressionAttributeNames=names,
+                ExpressionAttributeValues=values,
                 ReturnValues="ALL_NEW",
             )
         )

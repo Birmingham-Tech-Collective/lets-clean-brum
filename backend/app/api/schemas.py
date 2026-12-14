@@ -209,6 +209,8 @@ class ReportCreate(BaseModel):
     description: str
     location: str
     photo_ids: list[str] = Field(default_factory=list, max_length=20)
+    place_id: str | None = Field(default=None, max_length=300)
+    """The place picked from the location search, if `location` came from there."""
 
 
 class ReportUpdate(BaseModel):
@@ -220,6 +222,8 @@ class ReportUpdate(BaseModel):
     title: str | None = None
     description: str | None = None
     location: str | None = None
+    place_id: str | None = Field(default=None, max_length=300)
+    """The place picked for the new location, or "" to forget the old one."""
     hidden: bool | None = None
     status: ReportStatus | None = None
 
@@ -247,6 +251,8 @@ class ReportOut(BaseModel):
     title: str
     description: str
     location: str
+    place_id: str | None
+    """Google's id for the place `location` was picked from, if it was. Used for the Maps link."""
     status: ReportStatus
     hidden: bool
     created_at: str
@@ -272,6 +278,7 @@ class ReportOut(BaseModel):
             title=report.title,
             description=report.description,
             location=report.location,
+            place_id=report.place_id,
             status=report.status,
             hidden=report.hidden,
             created_at=report.created_at,

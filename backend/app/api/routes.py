@@ -242,7 +242,14 @@ def create_report(
     """Report a littered area. Needs an account. `photo_ids` (up to 4) come from `POST /photos`
     and must be your own uploads; they become public with the report. 10 reports a day (`429`)."""
     report = container.create_report.execute(
-        NewReport(body.title, body.description, body.location, tuple(body.photo_ids)), principal
+        NewReport(
+            body.title,
+            body.description,
+            body.location,
+            tuple(body.photo_ids),
+            body.place_id,
+        ),
+        principal,
     )
     view = container.get_report.execute(report.report_id, principal)
     return ReportOut.from_view(view, principal, container.photo_base_url)

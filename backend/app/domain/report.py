@@ -53,3 +53,5 @@ class Report:
     reporter_name: str | None = None
     event_id: str | None = None
     """The clean-up organised for this report, while there is one."""
+    place_id: str | None = None
+    """Google's id for the place `location` was picked from, if it was picked rather than typed."""

@@ -64,9 +64,10 @@ class ReportRepository(Protocol):
         ...
 
     def update_details(
-        self, report_id: str, title: str, description: str, location: str
+        self, report_id: str, title: str, description: str, location: str, place_id: str | None
     ) -> Report | None:
-        """Change only the three editable details. None if the report doesn't exist."""
+        """Change only the editable details (None for `place_id` removes it). None if the
+        report doesn't exist."""
         ...
 
     def update_moderation(
