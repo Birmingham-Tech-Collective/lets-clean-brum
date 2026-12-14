@@ -8,16 +8,17 @@ locals {
   # No dependency cycle: CloudFront serves only the S3 buckets and doesn't reference the API, so
   # the site's address (SITE_URL) is known before either function is created.
   app_environment = {
-    REPOSITORY_BACKEND    = "dynamodb"
-    EVENTS_TABLE_NAME     = aws_dynamodb_table.events.name
-    SIGNUPS_TABLE_NAME    = aws_dynamodb_table.signups.name
-    REPORTS_TABLE_NAME    = aws_dynamodb_table.reports.name
-    AUTH_MODE             = "cognito"
-    COGNITO_USER_POOL_ID  = aws_cognito_user_pool.main.id
-    COGNITO_APP_CLIENT_ID = aws_cognito_user_pool_client.web.id
-    NOTIFIER              = "ses"
-    NOTIFY_FROM_EMAIL     = var.notify_from_email
-    SITE_URL              = local.site_url
+    REPOSITORY_BACKEND       = "dynamodb"
+    EVENTS_TABLE_NAME        = aws_dynamodb_table.events.name
+    SIGNUPS_TABLE_NAME       = aws_dynamodb_table.signups.name
+    REPORTS_TABLE_NAME       = aws_dynamodb_table.reports.name
+    CONTRIBUTIONS_TABLE_NAME = aws_dynamodb_table.contributions.name
+    AUTH_MODE                = "cognito"
+    COGNITO_USER_POOL_ID     = aws_cognito_user_pool.main.id
+    COGNITO_APP_CLIENT_ID    = aws_cognito_user_pool_client.web.id
+    NOTIFIER                 = "ses"
+    NOTIFY_FROM_EMAIL        = var.notify_from_email
+    SITE_URL                 = local.site_url
     # false = guests count at once with no confirmation email (a stopgap while SES is in its sandbox).
     REQUIRE_GUEST_CONFIRMATION = tostring(var.require_guest_confirmation)
     # Explicit, though both default to false: in AWS the tables are Terraform's (no CreateTable
@@ -59,8 +60,8 @@ resource "aws_iam_role" "api" {
   permissions_boundary = "arn:aws:iam::${local.account_id}:policy/${var.project}-app-role-boundary"
 }
 
-# Least privilege: exactly the DynamoDB calls the app makes, on the Events, Signups and Reports
-# tables only, report photos in the photos bucket (staged/ and photos/ only), deleting accounts from this user pool, sending email from the one verified address, and
+# Least privilege: exactly the DynamoDB calls the app makes, on the Events, Signups, Reports and
+# Contributions tables only, report photos in the photos bucket (staged/ and photos/ only), deleting accounts from this user pool, sending email from the one verified address, and
 # writing logs to its own log group. No dynamodb:* and no "*" resources.
 data "aws_iam_policy_document" "api" {
   statement {
@@ -101,6 +102,21 @@ data "aws_iam_policy_document" "api" {
       "dynamodb:Query",
     ]
     resources = [aws_dynamodb_table.reports.arn, "${aws_dynamodb_table.reports.arn}/index/*"]
+  }
+
+  # The calls dynamodb_contribution_repository.py makes: put a credit, query a person's credits
+  # (or the by_item index, to find who to take one back from) and delete them in batches.
+  statement {
+    sid = "ContributionsTable"
+    actions = [
+      "dynamodb:PutItem",
+      "dynamodb:Query",
+      "dynamodb:BatchWriteItem",
+    ]
+    resources = [
+      aws_dynamodb_table.contributions.arn,
+      "${aws_dynamodb_table.contributions.arn}/index/*",
+    ]
   }
 
   # Photos (backend/app/infrastructure/photo_storage.py): an upload is staged/<id>.jpg, and

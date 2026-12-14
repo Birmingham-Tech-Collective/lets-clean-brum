@@ -133,3 +133,41 @@ resource "aws_dynamodb_table" "reports" {
 
   deletion_protection_enabled = var.reports_deletion_protection
 }
+
+# The Contributions table: the credits towards each person's badges (Docs/spec.md, Flow G). One
+# item per person per clean-up or report they get credit for: partition key user_id, so one query
+# counts someone's badges, and sort key item (`event#<id>` or `report#<id>`). Sign-ups are deleted
+# 30 days after a clean-up, so these are the only lasting record of who took part. The by_item
+# index finds everyone credited for one clean-up or report, to take the credits back when it is
+# undone or deleted; it needs only the keys, so it projects nothing else (KEYS_ONLY), exactly as
+# backend/app/infrastructure/dynamodb.py (ensure_table) creates it locally.
+resource "aws_dynamodb_table" "contributions" {
+  name         = "${local.name_prefix}-contributions"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "user_id"
+  range_key    = "item"
+
+  attribute {
+    name = "user_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "item"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "by_item"
+    hash_key        = "item"
+    projection_type = "KEYS_ONLY"
+  }
+
+  # As for the Events table: no server_side_encryption block, so the free AWS-owned key is used.
+
+  point_in_time_recovery {
+    enabled = var.contributions_point_in_time_recovery
+  }
+
+  deletion_protection_enabled = var.contributions_deletion_protection
+}

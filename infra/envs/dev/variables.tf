@@ -129,6 +129,18 @@ variable "reports_deletion_protection" {
   default     = true
 }
 
+variable "contributions_point_in_time_recovery" {
+  description = "Continuous backups for the Contributions table (the badge credits)."
+  type        = bool
+  default     = true
+}
+
+variable "contributions_deletion_protection" {
+  description = "Stop the Contributions table being deleted by accident. Set false to tear the table down."
+  type        = bool
+  default     = true
+}
+
 variable "photos_force_destroy" {
   description = "Let terraform destroy delete the photos bucket even if it still holds report photos. Leave false: the photos are people's uploads."
   type        = bool
