@@ -676,41 +676,102 @@ a:hover {
   font-weight: 600;
 }
 
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+/* Back link on the left, share icon on the right. */
+.detail__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
 .detail__head {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+/* When and where: two plain rows, no boxes. */
+.facts {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
   gap: 1rem;
 }
 
-.tile {
-  padding: 1.25rem;
-  border-radius: 0.75rem;
-  background: var(--accent-tint);
+.facts__row {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.125rem;
 }
 
-.tile__label {
-  font-family: var(--font-body);
+.facts dt {
   font-size: 0.875rem;
   font-weight: 600;
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: var(--muted);
 }
 
-.tile__value {
+.facts dd {
+  margin: 0;
+  font-size: 1.25rem;
   font-weight: 600;
-  font-size: 1.125rem;
   overflow-wrap: break-word;
+}
+
+.facts__link {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.detail__whatsapp {
+  align-self: flex-start;
+}
+
+.detail__footer {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.share-button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.share-button__status {
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.share-button__status:empty {
+  display: none;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap);
+  height: var(--tap);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.icon-button:hover {
+  background: var(--accent-tint);
 }
 
 .detail__section {
@@ -928,32 +989,11 @@ a:hover {
   overflow-wrap: break-word;
 }
 
-.share {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 1.25rem;
-  border-radius: 0.75rem;
-  background: var(--accent-tint);
-}
-
-.share__actions,
 .confirmation__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
-}
-
-.share__url {
-  min-height: 0;
-  resize: none;
-  overflow-wrap: anywhere;
-  field-sizing: content;
-}
-
-.share__status {
-  font-weight: 600;
 }
 
 /* Phones */
@@ -963,11 +1003,6 @@ a:hover {
   :root {
     --gutter: min(1rem, 4vw);
     --inset: min(1rem, 4vw);
-  }
-
-  .tile,
-  .share {
-    padding: var(--inset);
   }
 
   .container {

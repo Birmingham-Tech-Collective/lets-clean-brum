@@ -3,7 +3,7 @@ import { useLocation } from 'preact-iso'
 import { isUnauthorised } from '../api'
 import { AttendeeList } from '../components/AttendeeList'
 import { ConfirmDialog } from '../components/ConfirmDialog'
-import { ShareLink } from '../components/ShareLink'
+import { ShareButton } from '../components/ShareButton'
 import { SignupPanel } from '../components/SignupPanel'
 import { StatusPill } from '../components/StatusPill'
 import { LoadError, Loading } from '../components/States'
@@ -115,13 +115,54 @@ export function EventDetailPage({ id }: { id: string }) {
           {notice}
         </p>
       )}
-      <article class="card detail">
-        <BackLink />
-        <div class="detail__head">
-          <StatusPill status={event.status} overdue={isOverdue(event, now)} />
-          <h1 class="page-title">{event.title}</h1>
-          <p class="muted">Organised by {event.organiser_name ?? FORMER_ORGANISER}</p>
+      <article class="detail">
+        <div class="detail__bar">
+          <BackLink />
+          {upcoming && <ShareButton title={event.title} url={`${window.location.origin}/events/${encoded}`} />}
         </div>
+
+        <header class="detail__head">
+          {(event.status !== 'upcoming' || isOverdue(event, now)) && (
+            <StatusPill status={event.status} overdue={isOverdue(event, now)} />
+          )}
+          <h1 class="page-title">{event.title}</h1>
+        </header>
+
+        <dl class="facts">
+          <div class="facts__row">
+            <dt>When</dt>
+            <dd>
+              {when ? `${longDate(when)} at ${time(when)}` : event.date_time}
+            </dd>
+          </div>
+          <div class="facts__row">
+            <dt>Where</dt>
+            <dd>
+              {event.location}
+              <a class="facts__link" href={mapsUrl(event.location, event.place_id)} target="_blank" rel="noopener noreferrer">
+                Open in Google Maps<span class="visually-hidden"> (opens in a new tab)</span>
+              </a>
+            </dd>
+          </div>
+        </dl>
+
+        {event.description && (
+          <section class="detail__section">
+            <h2>Details &amp; what to bring</h2>
+            <p class="pre-line">{event.description}</p>
+          </section>
+        )}
+
+        {upcoming && <SignupPanel key={user?.user_id ?? 'guest'} event={event} />}
+
+        {upcoming && event.whatsapp_url && (
+          <a class="button button--secondary detail__whatsapp" href={event.whatsapp_url} target="_blank" rel="noopener noreferrer">
+            Join the WhatsApp group<span class="visually-hidden"> (opens WhatsApp in a new tab)</span>
+          </a>
+        )}
+
+        {event.can_view_attendees && <AttendeeList event={event} />}
+
         {event.can_edit && (
           <div class="detail__manage">
             <a class="button button--secondary" href={`/events/${encoded}/edit`}>
@@ -142,50 +183,16 @@ export function EventDetailPage({ id }: { id: string }) {
             )}
           </div>
         )}
-        <div class="tiles">
-          <div class="tile">
-            <h2 class="tile__label">When</h2>
-            <p class="tile__value">{when ? longDate(when) : event.date_time}</p>
-            {when && <p>Starts {time(when)}</p>}
-            {upcoming && <p class="muted">Signing up is optional, just turn up if you'd rather</p>}
-          </div>
-          <div class="tile">
-            <h2 class="tile__label">Meeting point</h2>
-            <p class="tile__value">{event.location}</p>
-            <p>
-              <a href={mapsUrl(event.location, event.place_id)} target="_blank" rel="noopener noreferrer">
-                Open in Google Maps<span class="visually-hidden"> (opens in a new tab)</span>
-              </a>
-            </p>
-          </div>
-        </div>
-        {event.description && (
-          <section class="detail__section">
-            <h2>Details &amp; what to bring</h2>
-            <p class="pre-line">{event.description}</p>
-          </section>
-        )}
-        {upcoming && event.whatsapp_url && (
-          <section class="detail__section">
-            <h2>WhatsApp group</h2>
-            <p>The organiser has set up a group chat for this clean-up.</p>
-            <a class="button button--secondary" href={event.whatsapp_url} target="_blank" rel="noopener noreferrer">
-              Join the WhatsApp group<span class="visually-hidden"> (opens WhatsApp in a new tab)</span>
-            </a>
-          </section>
-        )}
-        {event.report_id && (
-          <p class="detail__report">
-            Started from a <a href={`/reports/${encodeURIComponent(event.report_id)}`}>litter report</a>
-          </p>
-        )}
-        {upcoming && <SignupPanel key={user?.user_id ?? 'guest'} event={event} />}
-        {event.can_view_attendees && <AttendeeList event={event} />}
-        {upcoming && (
-          <ShareLink title={event.title} url={`${window.location.origin}/events/${encoded}`} />
-        )}
-        <p class="muted detail__posted">Posted {postedDate(event.created_at)}</p>
-        <BackLink />
+
+        <p class="muted detail__footer">
+          Organised by {event.organiser_name ?? FORMER_ORGANISER} · Posted {postedDate(event.created_at)}
+          {event.report_id && (
+            <>
+              {' · '}
+              <a href={`/reports/${encodeURIComponent(event.report_id)}`}>Started from a litter report</a>
+            </>
+          )}
+        </p>
       </article>
 
       {confirming && (

@@ -673,14 +673,14 @@ describe('edit and cancel buttons', () => {
     const { edit, cancel } = await shown(OLIVIA, 'e1')
     expect(edit).toHaveAttribute('href', '/events/e1/edit')
     expect(cancel).toBeInTheDocument()
-    expect(screen.getByText('Organised by Olivia Organiser')).toBeInTheDocument()
+    expect(screen.getByText(/Organised by Olivia Organiser/)).toBeInTheDocument()
   })
 
   it('shows both to a moderator, including on clean-ups from before accounts', async () => {
     const { edit, cancel } = await shown(MO, 'legacy')
     expect(edit).toBeInTheDocument()
     expect(cancel).toBeInTheDocument()
-    expect(screen.getByText('Organised by a former organiser')).toBeInTheDocument()
+    expect(screen.getByText(/Organised by a former organiser/)).toBeInTheDocument()
   })
 
   it('shows nothing to the organiser of a legacy-free clean-up that has finished', async () => {
@@ -986,7 +986,7 @@ describe('organising needs an account', () => {
     fill({ ...typed, Date: '2027-01-16', 'Start time': '10:00' })
     await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
     await userEvent.click(await screen.findByRole('link', { name: 'View your clean-up' }))
-    expect(await screen.findByText('Organised by Olivia Organiser')).toBeInTheDocument()
+    expect(await screen.findByText(/Organised by Olivia Organiser/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Edit details' })).toBeInTheDocument()
   })
 })

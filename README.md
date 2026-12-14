@@ -141,7 +141,7 @@ Paths are relative to the `frontend` URL shown in the Aspire dashboard.
 | `/events` | All clean-ups: search, upcoming grouped by weekend, then finished or cancelled |
 | `/events/<id>` | One clean-up: when, where, what to bring, who's going, and a sign-up form. Organisers see Edit and Cancel |
 | `/events/<id>/edit` | Organisers and moderators: change a clean-up's details (people signed up are emailed) |
-| `/organise` | Post a clean-up (needs an account; asks you to sign in first and keeps what you typed), then a confirmation with a link to share |
+| `/organise` | Post a clean-up (needs an account; asks you to sign in first and keeps what you typed), then a confirmation with a Share button |
 | `/signin` | Sign in with Google or email, or carry on as a guest. In mock and local mode, pick a demo user instead |
 | `/auth/callback` | Where Cognito sends you back after signing in |
 | `/my` | Your clean-ups: ones you organise and ones you're going to |

@@ -40,6 +40,7 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 1. Anyone can visit an `/events` page
 2. Sees a list/table of upcoming events: title, location, date & time, status
 3. Can click into an event to see the full detail on its own page
+4. **The event page is kept simple:** a back link and a share icon on one row, then the title, **When** and **Where** (with an "Open in Google Maps" link), the optional details, the sign-up panel, an optional WhatsApp group button and, for the organiser only, the "Who's coming" list and Edit and Cancel buttons. Organiser and posted date sit in one quiet line at the bottom. A status badge only appears when a clean-up is cancelled, completed or its date has passed. The share icon opens the share sheet where there is one, and otherwise copies the link and says "Link copied": there is no box showing the link. See `Docs/screenshots/` for before and after.
 
 ### Flow C: Manage events (Update / Delete)
 1. The organiser of an event sees "Edit details" and "Cancel this clean-up" on its page. Editing reuses the organise form, pre-filled, and covers the title, description, location and date & time.

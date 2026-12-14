@@ -232,7 +232,7 @@ describe('deleting your account', () => {
 
   it('shows an anonymised clean-up as organised by "a former organiser"', async () => {
     renderAt('/events/e1', makeBackend({ seed: [event({ organiser_id: null, organiser_name: null })] }).api)
-    expect(await screen.findByText('Organised by a former organiser')).toBeInTheDocument()
+    expect(await screen.findByText(/Organised by a former organiser/)).toBeInTheDocument()
   })
 
   it('describes the field before any mistake is made', async () => {

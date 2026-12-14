@@ -400,8 +400,7 @@ describe('organising from a report', () => {
 
   it('shows "Started from a litter report" on the clean-up', async () => {
     renderAs(null, '/events/e1', { seed: [event({ report_id: 'r1' })], reports: [source] })
-    expect(await screen.findByRole('link', { name: 'litter report' })).toHaveAttribute('href', '/reports/r1')
-    expect(screen.getByText(/Started from a/)).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Started from a litter report' })).toHaveAttribute('href', '/reports/r1')
   })
 })
 
