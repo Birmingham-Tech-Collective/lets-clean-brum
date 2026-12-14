@@ -15,6 +15,16 @@ logger = logging.getLogger(__name__)
 class LoggingNotifier:
     """Writes each email to the log instead of sending it. Mock mode uses this."""
 
+    def __init__(self) -> None:
+        # Under uvicorn nothing sets up the app's own loggers, so these INFO lines would never be
+        # shown and every email would vanish. Where logging is already set up (AWS, tests) this
+        # does nothing.
+        if not logging.getLogger().handlers and not logger.handlers:
+            handler = logging.StreamHandler()
+            handler.setFormatter(logging.Formatter("INFO:     %(message)s"))
+            logger.addHandler(handler)
+            logger.setLevel(logging.INFO)
+
     def send(self, email: Email) -> None:
         logger.info("Email to %s: %s\n%s", email.to, email.subject, email.text)
 

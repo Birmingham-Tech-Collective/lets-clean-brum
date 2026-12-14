@@ -34,6 +34,20 @@ def test_logging_notifier_logs_instead_of_sending(caplog):
     assert "See you there!" in caplog.text
 
 
+def test_logging_notifier_is_visible_where_nothing_has_set_up_logging(monkeypatch, capsys):
+    """Under uvicorn the root logger has no handler, so the app's INFO lines used to vanish and
+    mock mode silently dropped every email."""
+    root = logging.getLogger()
+    app_logger = logging.getLogger("app.infrastructure.notifiers")
+    monkeypatch.setattr(root, "handlers", [])
+    monkeypatch.setattr(app_logger, "handlers", [])
+    monkeypatch.setattr(app_logger, "level", logging.NOTSET)
+
+    LoggingNotifier().send(EMAIL)
+
+    assert "gail@example.org" in capsys.readouterr().err
+
+
 def test_smtp_notifier_sends_a_multipart_message(monkeypatch):
     smtp = MagicMock()
     smtp_class = MagicMock()
