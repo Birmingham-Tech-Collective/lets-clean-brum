@@ -1,5 +1,7 @@
 """Who may do what to an event. The one place these rules live."""
 
+from datetime import datetime
+
 from app.domain import Event, EventStatus, NotAllowed, Principal, Report, ReportStatus
 
 
@@ -21,17 +23,20 @@ def can_edit_details(event: Event, principal: Principal | None) -> bool:
     return is_organiser(event, principal) and event.status is EventStatus.UPCOMING
 
 
-def can_set_status(event: Event, principal: Principal | None, status: EventStatus) -> bool:
-    """Moderators can set any status; an organiser can only cancel their own upcoming event."""
+def can_set_status(
+    event: Event, principal: Principal | None, status: EventStatus, now: datetime
+) -> bool:
+    """Moderators can set any status. An organiser can cancel their own upcoming event, and mark
+    it completed once it has started (Birmingham time); only a moderator can reopen one."""
     if principal is None:
         return False
     if principal.is_moderator:
         return True
-    return (
-        is_organiser(event, principal)
-        and event.status is EventStatus.UPCOMING
-        and status is EventStatus.CANCELLED
-    )
+    if not is_organiser(event, principal) or event.status is not EventStatus.UPCOMING:
+        return False
+    if status is EventStatus.CANCELLED:
+        return True
+    return status is EventStatus.COMPLETED and event.has_started(now)
 
 
 def can_view_attendees(event: Event, principal: Principal | None) -> bool:

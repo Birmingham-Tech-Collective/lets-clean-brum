@@ -9,8 +9,8 @@ import { SignupPanel } from '../components/SignupPanel'
 import { StatusPill } from '../components/StatusPill'
 import { LoadError, Loading } from '../components/States'
 import { longDate, parseLocal, postedDate, shortDate, time } from '../domain/dates'
-import type { CleanUpEvent } from '../domain/event'
-import { isOverdue, isUpcoming } from '../domain/listing'
+import type { CleanUpEvent, EventStatus } from '../domain/event'
+import { hasStarted, isOverdue, isUpcoming } from '../domain/listing'
 import { mapsUrl } from '../domain/places'
 import { useUser } from '../hooks/useAuth'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
@@ -36,13 +36,14 @@ export function EventDetailPage({ id }: { id: string }) {
   const user = useUser()
   const { url } = useLocation()
   const [state, reload] = useLoad(() => api.get(id), `${id}:${user?.user_id ?? ''}`)
-  // The event after the organiser cancels it here, laid over what was loaded.
-  const [cancelled, setCancelled] = useState<CleanUpEvent | null>(null)
-  const [confirming, setConfirming] = useState(false)
-  const [cancelling, setCancelling] = useState(false)
-  const [cancelError, setCancelError] = useState<string | null>(null)
+  // The event after the organiser cancels it or marks it done here, laid over what was loaded.
+  const [changed, setChanged] = useState<CleanUpEvent | null>(null)
+  const [confirming, setConfirming] = useState<Change | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [changeError, setChangeError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
+  const doneButton = useRef<HTMLButtonElement>(null)
   const noticeRef = useRef<HTMLParagraphElement>(null)
 
   useEffect(() => {
@@ -50,7 +51,7 @@ export function EventDetailPage({ id }: { id: string }) {
   }, [notice])
 
   const loaded = state.status === 'ready' ? state.data : null
-  const event = cancelled && loaded && cancelled.event_id === loaded.event_id ? cancelled : loaded
+  const event = changed && loaded && changed.event_id === loaded.event_id ? changed : loaded
   const when = event ? parseLocal(event.date_time) : null
   // "<title> · Sat 16 Jan": the date tells same-named monthly picks apart in tabs and history.
   useDocumentTitle(
@@ -88,25 +89,35 @@ export function EventDetailPage({ id }: { id: string }) {
   const upcoming = isUpcoming(event, now)
   const encoded = encodeURIComponent(event.event_id)
 
-  async function cancelEvent() {
-    setCancelling(true)
-    setCancelError(null)
+  // Marking it done is for once it has started (the server checks this too).
+  const canMarkDone = event.can_edit && event.status === 'upcoming' && hasStarted(event, now)
+  const change = confirming ? CHANGES[confirming] : null
+
+  async function changeStatus(which: Change) {
+    const { status, verb, failed, done } = CHANGES[which]
+    setSaving(true)
+    setChangeError(null)
     try {
-      const updated = await api.updateStatus(event!.event_id, 'cancelled')
-      setCancelled(updated)
-      setConfirming(false)
-      setNotice(`${updated.title} has been cancelled. Everyone who signed up has been emailed.`)
+      const updated = await api.updateStatus(event!.event_id, status)
+      setChanged(updated)
+      setConfirming(null)
+      setNotice(done(updated.title))
     } catch (error) {
-      setCancelError(
+      setChangeError(
         isUnauthorised(error)
-          ? 'Your sign-in has run out. Sign in again to cancel it.'
+          ? `Your sign-in has run out. Sign in again to ${verb}.`
           : error instanceof Error
-            ? `Couldn't cancel: ${error.message}`
-            : "Couldn't cancel. Try again.",
+            ? `${failed}: ${error.message}`
+            : `${failed}. Try again.`,
       )
     } finally {
-      setCancelling(false)
+      setSaving(false)
     }
+  }
+
+  function ask(which: Change) {
+    setChangeError(null)
+    setConfirming(which)
   }
 
   return (
@@ -167,19 +178,16 @@ export function EventDetailPage({ id }: { id: string }) {
 
         {event.can_edit && (
           <div class="detail__manage">
+            {canMarkDone && (
+              <button ref={doneButton} type="button" class="button button--primary" onClick={() => ask('complete')}>
+                Mark as done
+              </button>
+            )}
             <a class="button button--secondary" href={`/events/${encoded}/edit`}>
               Edit details
             </a>
             {event.status === 'upcoming' && (
-              <button
-                ref={cancelButton}
-                type="button"
-                class="button button--secondary"
-                onClick={() => {
-                  setCancelError(null)
-                  setConfirming(true)
-                }}
-              >
+              <button ref={cancelButton} type="button" class="button button--secondary" onClick={() => ask('cancel')}>
                 Cancel this clean-up
               </button>
             )}
@@ -197,23 +205,32 @@ export function EventDetailPage({ id }: { id: string }) {
         </p>
       </article>
 
-      {confirming && (
+      {confirming && change && (
         <ConfirmDialog
-          title="Cancel this clean-up?"
-          confirmLabel="Yes, cancel it"
-          cancelLabel="Keep it on"
-          busyLabel="Cancelling…"
-          busy={cancelling}
-          error={cancelError}
-          returnFocusTo={cancelButton.current}
-          onConfirm={cancelEvent}
-          onCancel={() => setConfirming(false)}
+          title={change.title}
+          confirmLabel={change.confirmLabel}
+          cancelLabel={change.cancelLabel}
+          busyLabel={change.busyLabel}
+          tone={confirming === 'complete' ? 'primary' : 'danger'}
+          busy={saving}
+          error={changeError}
+          returnFocusTo={confirming === 'complete' ? doneButton.current : cancelButton.current}
+          onConfirm={() => changeStatus(confirming)}
+          onCancel={() => setConfirming(null)}
         >
-          <p>
-            <strong>{event.title}</strong> will be marked as cancelled, and everyone who has signed up will be emailed to
-            let them know.
-          </p>
-          {cancelError && isSessionError(cancelError) && <a href={signInPath(url)}>Sign in again</a>}
+          {confirming === 'complete' ? (
+            <p>
+              <strong>{event.title}</strong> will show as done and sign-ups will close.
+              {event.report_id ? ' The litter report it was organised for will show as cleaned.' : ''}
+              {user?.is_moderator ? '' : ' Only a moderator can undo this.'}
+            </p>
+          ) : (
+            <p>
+              <strong>{event.title}</strong> will be marked as cancelled, and everyone who has signed up will be emailed
+              to let them know.
+            </p>
+          )}
+          {changeError && isSessionError(changeError) && <a href={signInPath(url)}>Sign in again</a>}
         </ConfirmDialog>
       )}
     </div>
@@ -221,3 +238,41 @@ export function EventDetailPage({ id }: { id: string }) {
 }
 
 const isSessionError = (message: string) => message.startsWith('Your sign-in has run out')
+
+type Change = 'cancel' | 'complete'
+
+/** What the organiser can do to their clean-up's status from its page, and the words for it. */
+const CHANGES: Record<
+  Change,
+  {
+    status: EventStatus
+    verb: string
+    failed: string
+    title: string
+    confirmLabel: string
+    cancelLabel: string
+    busyLabel: string
+    done: (title: string) => string
+  }
+> = {
+  cancel: {
+    status: 'cancelled',
+    verb: 'cancel it',
+    failed: "Couldn't cancel",
+    title: 'Cancel this clean-up?',
+    confirmLabel: 'Yes, cancel it',
+    cancelLabel: 'Keep it on',
+    busyLabel: 'Cancelling…',
+    done: (title) => `${title} has been cancelled. Everyone who signed up has been emailed.`,
+  },
+  complete: {
+    status: 'completed',
+    verb: 'mark it as done',
+    failed: "Couldn't mark it as done",
+    title: 'Mark this clean-up as done?',
+    confirmLabel: "Yes, it's done",
+    cancelLabel: 'Not yet',
+    busyLabel: 'Saving…',
+    done: (title) => `${title} is marked as done. Thank you for organising it!`,
+  },
+}

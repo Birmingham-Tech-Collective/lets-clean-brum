@@ -10,6 +10,8 @@ interface Props {
   /** Shown on the confirm button while `busy`, e.g. "Deleting…". */
   busyLabel?: string
   busy?: boolean
+  /** How the confirm button looks: red for something destructive (the default), or the main green. */
+  tone?: 'danger' | 'primary'
   error?: string | null
   /** Where focus goes back to when the dialog closes (if it's still on the page). */
   returnFocusTo?: HTMLElement | null
@@ -28,7 +30,7 @@ const FOCUSABLE = 'button, a[href], input, select, textarea, [tabindex]:not([tab
  * keyboard focus to the page, which would break the Tab trap and Escape.
  */
 export function ConfirmDialog(props: Props) {
-  const { title, children, confirmLabel, cancelLabel, busyLabel, busy, error, onConfirm, onCancel } = props
+  const { title, children, confirmLabel, cancelLabel, busyLabel, busy, tone = 'danger', error, onConfirm, onCancel } = props
   const dialogRef = useRef<HTMLDivElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   const titleId = useId()
@@ -100,7 +102,7 @@ export function ConfirmDialog(props: Props) {
           <button ref={cancelRef} type="button" class="button button--secondary" aria-disabled={busy} onClick={cancel}>
             {cancelLabel}
           </button>
-          <button type="button" class="button button--danger" aria-disabled={busy} onClick={confirm}>
+          <button type="button" class={`button button--${tone}`} aria-disabled={busy} onClick={confirm}>
             {busy && busyLabel ? busyLabel : confirmLabel}
           </button>
         </div>

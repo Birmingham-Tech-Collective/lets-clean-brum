@@ -17,6 +17,7 @@ import type {
 } from '../domain/account'
 import { isBefore, localNow, parseLocal, toIso, whenShort } from '../domain/dates'
 import { type CleanUpEvent, type EventStatus, MAX_LENGTHS, type NewEvent, STATUSES } from '../domain/event'
+import { hasStarted } from '../domain/listing'
 import { MIN_SEARCH_LENGTH, type PlaceSuggestion } from '../domain/places'
 import { cleanWhatsAppUrl, WHATSAPP_ERROR } from '../domain/whatsapp'
 import {
@@ -268,7 +269,11 @@ export class InMemoryEventsApi implements EventsApi {
     if (!STATUSES.includes(status)) throw new ValidationError({ status: 'Must be one of: upcoming, cancelled, completed' })
     const event = this.events.get(eventId)
     if (!event) throw new ApiError('Event not found', 404)
-    const allowed = user.is_moderator || (this.isOrganiser(event, user) && event.status === 'upcoming' && status === 'cancelled')
+    // An organiser can cancel their upcoming clean-up, or mark it completed once it has started.
+    const started = hasStarted(event, localNow(this.now()))
+    const allowed =
+      user.is_moderator ||
+      (this.isOrganiser(event, user) && event.status === 'upcoming' && (status === 'cancelled' || (status === 'completed' && started)))
     if (!allowed) throw new ApiError("You can't change this clean-up's status", 403)
     if (event.status === status) return this.view(event)
 

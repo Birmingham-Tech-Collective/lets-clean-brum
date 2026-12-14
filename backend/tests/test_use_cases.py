@@ -36,9 +36,9 @@ def notifications(signups, notifier) -> AttendeeNotifications:
 
 
 @pytest.fixture
-def update_status(repository, notifications) -> UpdateEventStatus:
+def update_status(repository, notifications, clock) -> UpdateEventStatus:
     return UpdateEventStatus(
-        repository, notifications, ReportLinks(InMemoryReportRepository(), repository)
+        repository, notifications, ReportLinks(InMemoryReportRepository(), repository), clock
     )
 
 
@@ -177,12 +177,26 @@ def test_update_status_rejects_unknown_statuses_and_events(create, update_status
         update_status.execute("missing", "cancelled", MODERATOR)
 
 
-def test_organisers_may_only_cancel(create, update_status):
+def test_before_it_starts_organisers_may_only_cancel(create, update_status):
     created = create.execute(new_event(), ORGANISER)
     with pytest.raises(NotAllowed):
         update_status.execute(created.event_id, "completed", ORGANISER)
     assert update_status.execute(created.event_id, "cancelled", ORGANISER).status == "cancelled"
     with pytest.raises(NotAllowed):  # ...and can't undo it either
+        update_status.execute(created.event_id, "upcoming", ORGANISER)
+
+
+@pytest.mark.parametrize("status", ["cancelled", "completed"])
+def test_an_organiser_can_repeat_a_finished_change(create, update_status, clock, status):
+    created = create.execute(new_event(), ORGANISER)
+    clock.current = NOW.replace(day=9, hour=11)
+    update_status.execute(created.event_id, status, ORGANISER)
+    # A retry after a half-finished change is accepted and changes nothing...
+    assert update_status.execute(created.event_id, status, ORGANISER).status == status
+    # ...but other people still can't, and the organiser still can't reopen it.
+    with pytest.raises(NotAllowed):
+        update_status.execute(created.event_id, status, OTHER_USER)
+    with pytest.raises(NotAllowed):
         update_status.execute(created.event_id, "upcoming", ORGANISER)
 
 
