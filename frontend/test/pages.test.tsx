@@ -138,6 +138,55 @@ describe('event detail', () => {
   })
 })
 
+describe('adding to a calendar', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('offers a calendar file and a Google Calendar link on an upcoming clean-up', async () => {
+    renderAt('/events/sample-2')
+    await screen.findByRole('heading', { level: 1, name: 'Digbeth canal towpath clean-up' })
+    expect(screen.getByRole('button', { name: 'Add to calendar' })).toBeInTheDocument()
+    const google = screen.getByRole('link', { name: /Google Calendar/ })
+    expect(google).toHaveAttribute('target', '_blank')
+    const url = new URL(google.getAttribute('href')!)
+    expect(url.hostname).toBe('calendar.google.com')
+    expect(url.searchParams.get('text')).toBe('Digbeth canal towpath clean-up')
+  })
+
+  it('downloads an .ics file named after the clean-up when pressed', async () => {
+    const clicked: { download: string; href: string }[] = []
+    URL.createObjectURL = vi.fn(() => 'blob:calendar')
+    URL.revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push({ download: this.download, href: this.href })
+    })
+    renderAt('/events/sample-2')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add to calendar' }))
+    expect(clicked).toHaveLength(1)
+    expect(clicked[0]!.download).toBe('clean-up-digbeth-canal-towpath-clean-up.ics')
+    expect(clicked[0]!.href).toMatch(/^blob:/)
+    const blob = vi.mocked(URL.createObjectURL).mock.calls.at(-1)![0] as Blob
+    expect(blob.type).toBe('text/calendar;charset=utf-8')
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.readAsText(blob)
+    })
+    expect(text).toContain('BEGIN:VCALENDAR')
+    expect(text).toContain('SUMMARY:Digbeth canal towpath clean-up')
+    expect(text).toContain(`URL:${window.location.origin}/events/sample-2`)
+  })
+
+  it('is not offered for a cancelled or finished clean-up', async () => {
+    renderAt('/events/e1', makeApi([event({ status: 'cancelled' })]))
+    await screen.findByRole('heading', { level: 1, name: 'Cannon Hill Park litter pick' })
+    expect(screen.queryByRole('button', { name: 'Add to calendar' })).toBeNull()
+    cleanup()
+    renderAt('/events/e1', makeApi([event({ status: 'completed' })]))
+    await screen.findByRole('heading', { level: 1, name: 'Cannon Hill Park litter pick' })
+    expect(screen.queryByRole('button', { name: 'Add to calendar' })).toBeNull()
+  })
+})
+
 describe('sharing from the event page', () => {
   const setShare = (share: unknown) => Object.defineProperty(navigator, 'share', { value: share, configurable: true })
   const setClipboard = (writeText: unknown) => Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })

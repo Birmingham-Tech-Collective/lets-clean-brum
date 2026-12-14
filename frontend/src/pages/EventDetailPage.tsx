@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { isUnauthorised } from '../api'
+import { AddToCalendar } from '../components/AddToCalendar'
 import { AttendeeList } from '../components/AttendeeList'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { ShareButton } from '../components/ShareButton'
@@ -133,6 +134,7 @@ export function EventDetailPage({ id }: { id: string }) {
             <dt>When</dt>
             <dd>
               {when ? `${longDate(when)} at ${time(when)}` : event.date_time}
+              {upcoming && <AddToCalendar event={event} url={`${window.location.origin}/events/${encoded}`} />}
             </dd>
           </div>
           <div class="facts__row">
