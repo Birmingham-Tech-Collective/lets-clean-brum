@@ -1,3 +1,4 @@
+import type { Profile } from '../domain/badges'
 import type {
   Attendee,
   EventChanges,
@@ -49,6 +50,8 @@ export interface EventsApi {
   myEvents(): Promise<CleanUpEvent[]>
   /** Clean-ups the signed-in person is going to, soonest first. */
   mySignups(): Promise<MySignup[]>
+  /** The signed-in person's own badge counts (ApiError 401 if signed out). */
+  myProfile(): Promise<Profile>
   /**
    * Deletes the signed-in person's account and data: their sign-ups go, clean-ups they organise
    * are cancelled (if upcoming; attendees are emailed) and lose their name, and their sign-in is

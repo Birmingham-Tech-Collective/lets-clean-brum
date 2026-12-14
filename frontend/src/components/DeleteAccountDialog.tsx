@@ -84,7 +84,7 @@ export function DeleteAccountDialog({ returnFocusTo, onCancel }: Props) {
     >
       <p class="dialog__warning">This can't be undone.</p>
       <ul>
-        <li>Your sign-ups are removed.</li>
+        <li>Your sign-ups and your badges are removed.</li>
         <li>Clean-ups you organise that haven't happened yet are cancelled, and everyone signed up is emailed.</li>
         <li>Clean-ups that have already happened stay on the site, shown as organised by "a former organiser".</li>
         <li>Your sign-in is deleted, so you'd need a new account to use the site as a member again.</li>

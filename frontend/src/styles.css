@@ -1824,6 +1824,218 @@ h2[tabindex='-1']:focus {
   }
 }
 
+/* ---- Badges (/my): the card, its grid of six, and the new-badge sheet ---- */
+
+.badge-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.badge-card__hero {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.badge-card__count {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.badge-card__count p,
+.badge-card__start,
+.badge-card__all,
+.badge-card__breakdown {
+  margin: 0;
+}
+
+.badge-card__number {
+  font-family: var(--font-heading);
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.badge-card__label {
+  font-weight: 600;
+}
+
+.badge-card__latest,
+.badge-card__breakdown,
+.badge-card__progress-text {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.badge-card__latest strong,
+.badge-card__progress-text strong {
+  color: var(--text);
+}
+
+.badge-card__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.badge-card__progress-text {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.badge-card__all {
+  font-weight: 600;
+}
+
+.progress {
+  height: 0.625rem;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.progress__bar {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+.badge-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.875rem 0.5rem;
+}
+
+@media (min-width: 40rem) {
+  .badge-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.badge-grid__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  text-align: center;
+}
+
+.badge-grid__name {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.badge-grid__at {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.badge-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 50%;
+}
+
+.badge-icon svg {
+  width: 50%;
+  height: 50%;
+}
+
+.badge-icon--small {
+  width: 3.25rem;
+  height: 3.25rem;
+}
+
+.badge-icon--large {
+  width: 5.25rem;
+  height: 5.25rem;
+}
+
+.badge-icon--huge {
+  width: 7rem;
+  height: 7rem;
+}
+
+.badge-icon--light {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
+.badge-icon--green {
+  background: var(--pill-upcoming-bg);
+  color: var(--pill-upcoming-fg);
+}
+
+.badge-icon--star,
+.badge-icon--champion {
+  background: var(--accent);
+  color: var(--yellow);
+}
+
+.badge-icon--royal {
+  background: var(--yellow);
+  color: var(--text);
+}
+
+/* The bigger ones get a ring: deep green, or gold for the champion. */
+.badge-icon--large.badge-icon--star,
+.badge-icon--huge.badge-icon--star,
+.badge-icon--large.badge-icon--royal,
+.badge-icon--huge.badge-icon--royal {
+  box-shadow:
+    0 0 0 4px var(--surface),
+    0 0 0 6px var(--accent);
+}
+
+.badge-icon--large.badge-icon--champion,
+.badge-icon--huge.badge-icon--champion {
+  box-shadow:
+    0 0 0 4px var(--surface),
+    0 0 0 6px var(--yellow);
+}
+
+.badge-icon--locked {
+  border: 2px dashed var(--input-border);
+  color: #8a877a;
+}
+
+.new-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 1.25rem;
+  padding: 0.5rem 0 0.5rem;
+}
+
+.new-badge__line {
+  margin: 0;
+  max-width: 20rem;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.new-badge__done {
+  width: 100%;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

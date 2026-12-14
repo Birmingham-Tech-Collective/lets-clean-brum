@@ -23,6 +23,8 @@ export async function createEventsApi(auth: AuthClient): Promise<EventsApi> {
       currentUser: () => auth.currentUser(),
       signups: sampleSignups(events),
       reports: sampleReports(),
+      // Olivia has a Street star badge, 9 from Park champion; Mo hasn't done one yet.
+      profiles: { 'dev-olivia': { joined: 29, organised: 8, spots_cleaned: 4 } },
     })
   }
   return new HttpEventsApi(import.meta.env.VITE_API_BASE_URL || '/api', undefined, auth)

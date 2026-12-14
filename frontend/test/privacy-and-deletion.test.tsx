@@ -34,7 +34,7 @@ describe('the privacy notice', () => {
   it('has headings, a last-updated date and the retention and visibility rules', async () => {
     renderAt('/privacy')
     expect(await screen.findByRole('heading', { level: 1, name: 'Privacy notice' })).toBeInTheDocument()
-    expect(screen.getByText('Last updated:').closest('p')).toHaveTextContent('Last updated: 10 December 2026')
+    expect(screen.getByText('Last updated:').closest('p')).toHaveTextContent('Last updated: 14 December 2026')
     expect(document.title).toBe("Privacy notice · Let's Clean Brum")
     for (const name of [
       'Who is responsible',

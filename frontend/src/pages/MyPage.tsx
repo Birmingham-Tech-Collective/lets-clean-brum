@@ -1,11 +1,14 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Ref } from 'preact'
+import { BadgeCard } from '../components/BadgeCard'
 import { DeleteAccountDialog } from '../components/DeleteAccountDialog'
 import { LeaveDialog } from '../components/LeaveDialog'
+import { NewBadgeSheet } from '../components/NewBadgeSheet'
 import { EventList } from '../components/EventRow'
 import { ReportList } from '../components/ReportCard'
 import { LoadError, Loading } from '../components/States'
+import { type Badge, badgeProgress, badgeSeenKey } from '../domain/badges'
 import type { CleanUpEvent } from '../domain/event'
 import { splitEvents } from '../domain/listing'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
@@ -130,6 +133,58 @@ function Lists({ user }: { user: AuthUser }) {
   )
 }
 
+/** The highest badge this device has told the person about (0 for none), and remembering a new one. */
+function seenTier(userId: string): number {
+  try {
+    const value = Number(window.localStorage.getItem(badgeSeenKey(userId)))
+    return Number.isFinite(value) ? value : 0
+  } catch {
+    return 0 // storage blocked: the sheet may show again, which is harmless
+  }
+}
+
+function rememberTier(userId: string, tier: number) {
+  try {
+    window.localStorage.setItem(badgeSeenKey(userId), String(tier))
+  } catch {
+    // as above
+  }
+}
+
+/**
+ * Your badges, at the top of the page. Loads on its own, so a failure here doesn't hide your
+ * clean-ups. A badge earned since you last looked is announced once, in a sheet.
+ */
+function Badges({ user }: { user: AuthUser }) {
+  const api = useEventsApi()
+  const [state, reload] = useLoad(() => api.myProfile(), user.user_id)
+  const [newBadge, setNewBadge] = useState<Badge | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const count = state.status === 'ready' ? state.data.cleanups : null
+
+  // After the card has rendered, so the sheet can hand focus back to it when it closes.
+  useEffect(() => {
+    if (count === null) return
+    const { current } = badgeProgress(count)
+    if (current && current.at > seenTier(user.user_id)) {
+      rememberTier(user.user_id, current.at)
+      setNewBadge(current)
+    }
+  }, [count, user.user_id])
+
+  if (state.status === 'loading') return <Loading label="Loading your badges…" />
+  if (state.status === 'error') {
+    const error = new Error(`Couldn't load your badges. ${state.error.message}`.trim())
+    return <LoadError error={error} onRetry={reload} />
+  }
+  return (
+    <>
+      <BadgeCard profile={state.data} headingRef={heading} />
+      {newBadge && <NewBadgeSheet badge={newBadge} returnFocusTo={heading.current} onClose={() => setNewBadge(null)} />}
+    </>
+  )
+}
+
 /** The litter reports you've posted, including any a moderator has hidden. */
 function MyReports({ user }: { user: AuthUser }) {
   const api = useEventsApi()
@@ -159,7 +214,7 @@ function DeleteAccountSection() {
     <section class="section" aria-labelledby="delete-account-heading">
       <h2 id="delete-account-heading">Delete my account</h2>
       <p>
-        This removes your sign-ups and your sign-in, cancels any upcoming clean-ups you organise, and takes your name off the reports you posted (the reports and photos stay). See{' '}
+        This removes your sign-ups, your badges and your sign-in, cancels any upcoming clean-ups you organise, and takes your name off the reports you posted (the reports and photos stay). See{' '}
         <a href="/privacy">how we use your details</a> for the full picture.
       </p>
       <button ref={button} type="button" class="button button--danger" onClick={() => setConfirming(true)}>
@@ -170,7 +225,7 @@ function DeleteAccountSection() {
   )
 }
 
-/** /my: the clean-ups you've posted and the ones you're going to. */
+/** /my: your badges, the clean-ups you've posted and the ones you're going to. */
 export function MyPage() {
   const user = useRequireSignIn()
   const signOut = useSignOut()
@@ -192,6 +247,7 @@ export function MyPage() {
           </button>
         </div>
       </div>
+      <Badges user={user} />
       <Lists user={user} />
       <MyReports user={user} />
       <DeleteAccountSection />

@@ -1,5 +1,11 @@
 import { render } from '@testing-library/preact'
-import { InMemoryEventsApi, type StoredEvent, type StoredReport, type StoredSignup } from '../src/api/InMemoryEventsApi'
+import {
+  InMemoryEventsApi,
+  type InMemoryOptions,
+  type StoredEvent,
+  type StoredReport,
+  type StoredSignup,
+} from '../src/api/InMemoryEventsApi'
 import { sampleEvents, sampleSignups } from '../src/api/sampleEvents'
 import { App } from '../src/app'
 import type { AuthClient } from '../src/auth/AuthClient'
@@ -32,12 +38,14 @@ export interface TestOptions {
   seed?: StoredEvent[]
   signups?: StoredSignup[]
   reports?: StoredReport[]
+  /** Badge counts by user id (default: none for anyone). */
+  profiles?: InMemoryOptions['profiles']
   /** Who is signed in to start with (default: nobody). */
   user?: AuthUser | null
 }
 
 /** A mock API and an auth client that agree about who is signed in. */
-export function makeBackend({ seed, signups, reports, user = null }: TestOptions = {}) {
+export function makeBackend({ seed, signups, reports, profiles, user = null }: TestOptions = {}) {
   const auth = new DevAuthClient(memoryStorage())
   if (user) void auth.signInAs(user)
   let n = 0
@@ -50,6 +58,7 @@ export function makeBackend({ seed, signups, reports, user = null }: TestOptions
     currentUser: () => auth.currentUser(),
     signups: signups ?? (seed ? [] : sampleSignups(events, NOW)),
     reports: reports ?? [],
+    profiles,
     siteUrl: 'https://clean.test',
   })
   return { api, auth }

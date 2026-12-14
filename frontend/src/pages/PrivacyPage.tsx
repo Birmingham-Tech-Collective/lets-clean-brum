@@ -8,8 +8,8 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle'
  * If the app starts collecting something new (e.g. a new kind of upload), this page must change in the same pull
  * request.
  */
-const LAST_UPDATED = '2026-12-10'
-const LAST_UPDATED_TEXT = '10 December 2026'
+const LAST_UPDATED = '2026-12-14'
+const LAST_UPDATED_TEXT = '14 December 2026'
 
 const GITHUB_URL = 'https://github.com/Birmingham-Tech-Collective'
 const ICO_COMPLAINT_URL = 'https://ico.org.uk/make-a-complaint/'
@@ -71,6 +71,11 @@ export function PrivacyPage() {
               see them, so please don't photograph people or anything private. We remove the information hidden
               inside a photo, including where it was taken, before storing it, so only the picture itself is kept.
             </li>
+            <li>
+              <strong>Your badges (with an account):</strong> which clean-ups you took part in or organised, once
+              they're marked as done, and which littered spots you marked as cleaned. We keep this to count your
+              badges, because sign-ups themselves are deleted after a clean-up. Only you can see it.
+            </li>
           </ul>
           <p>We don't use advertising or tracking cookies, and we don't sell or share your details for marketing.</p>
         </section>
@@ -90,6 +95,7 @@ export function PrivacyPage() {
           <h2 id="privacy-see">Who can see what</h2>
           <ul>
             <li>Everyone can see clean-ups, including the organiser's name.</li>
+            <li>Only you can see your badges and the count behind them. There are no public profiles or leaderboards.</li>
             <li>
               Everyone can see reports of littered areas, including the reporter's name and the photos. Moderators can
               hide or delete a report or a photo.
@@ -128,6 +134,11 @@ export function PrivacyPage() {
               <strong>Accounts:</strong> kept until you delete yours.
             </li>
             <li>
+              <strong>Your badge record:</strong> kept until you delete your account, when it is deleted with it. An
+              entry also goes if what it counts is undone (a clean-up is no longer marked as done, or is deleted; a
+              spot is marked as not cleaned, or its report is deleted).
+            </li>
+            <li>
               <strong>Clean-ups you organised:</strong> kept after the date so there's a record, until you delete your
               account. Then ones that haven't happened yet are cancelled, and the rest stay without your name (they
               show "a former organiser").
@@ -161,7 +172,7 @@ export function PrivacyPage() {
           <ul>
             <li>
               <strong>With an account:</strong> sign in, go to <a href="/my">My clean-ups</a> and choose "Delete my
-              account". It removes your sign-ups and your sign-in straight away, and takes your name off the clean-ups you
+              account". It removes your sign-ups, your badge record and your sign-in straight away, and takes your name off the clean-ups you
               organised and the reports you posted (copies in database backups go within 35 days, as above).
             </li>
             <li>

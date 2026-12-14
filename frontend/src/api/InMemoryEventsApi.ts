@@ -15,6 +15,7 @@ import type {
   Signup,
   SignupNotice,
 } from '../domain/account'
+import type { Profile } from '../domain/badges'
 import { isBefore, localNow, parseLocal, toIso, whenShort } from '../domain/dates'
 import { type CleanUpEvent, type EventStatus, MAX_LENGTHS, type NewEvent, STATUSES } from '../domain/event'
 import { hasStarted } from '../domain/listing'
@@ -85,6 +86,11 @@ export interface InMemoryOptions {
   /** Where to keep things between page loads (mock mode uses sessionStorage). Omit for memory only. */
   storage?: Pick<Storage, 'getItem' | 'setItem'>
   storageKey?: string
+  /**
+   * Each account's badge counts, by user id (anyone else has none). The mock doesn't work them
+   * out from what happens in it: they're fixed, to show the badge card in its different states.
+   */
+  profiles?: Record<string, Omit<Profile, 'cleanups'>>
 }
 
 const TEXT_FIELDS = ['event_id', 'title', 'description', 'location', 'date_time', 'created_at'] as const
@@ -153,6 +159,7 @@ export class InMemoryEventsApi implements EventsApi {
   private readonly newToken: () => string
   private readonly currentUser: () => AuthUser | null
   private readonly siteUrl?: string
+  private readonly profiles: Record<string, Omit<Profile, 'cleanups'>>
   private readonly storage?: InMemoryOptions['storage']
   private readonly storageKey: string
   private counter = 0
@@ -174,6 +181,7 @@ export class InMemoryEventsApi implements EventsApi {
     this.newToken = options.newToken ?? (() => crypto.randomUUID().replace(/-/g, ''))
     this.currentUser = options.currentUser ?? (() => null)
     this.siteUrl = options.siteUrl
+    this.profiles = options.profiles ?? {}
   }
 
   // ---- events ----
@@ -440,11 +448,20 @@ export class InMemoryEventsApi implements EventsApi {
     return rows.sort((a, b) => byDate(a.event, b.event))
   }
 
+  async myProfile(): Promise<Profile> {
+    await this.pause()
+    const user = this.currentUser()
+    if (!user) throw unauthorised()
+    const { joined = 0, organised = 0, spots_cleaned = 0 } = this.profiles[user.user_id] ?? {}
+    return { cleanups: joined + organised + spots_cleaned, joined, organised, spots_cleaned }
+  }
+
   async deleteAccount(): Promise<void> {
     await this.pause()
     const user = this.currentUser()
     if (!user) throw unauthorised()
     const email = user.email.toLowerCase()
+    delete this.profiles[user.user_id] // their badge credits
     // Their sign-ups first, so they aren't emailed about clean-ups they organise.
     for (const signup of [...this.signups.values()]) {
       if (signup.email === email || signup.user_id === user.user_id) this.signups.delete(signup.signup_id)

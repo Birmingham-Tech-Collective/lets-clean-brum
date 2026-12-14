@@ -1,3 +1,4 @@
+import type { Profile } from '../domain/badges'
 import type { Attendee, EventChanges, GuestDetails, MySignup, SignUpResult, Signup, SignupNotice } from '../domain/account'
 import type { CleanUpEvent, EventStatus, NewEvent } from '../domain/event'
 import type { PlaceSuggestion } from '../domain/places'
@@ -97,6 +98,10 @@ export class HttpEventsApi implements EventsApi {
 
   mySignups(): Promise<MySignup[]> {
     return this.request<MySignup[]>('/me/signups')
+  }
+
+  myProfile(): Promise<Profile> {
+    return this.request<Profile>('/me/profile')
   }
 
   deleteAccount(): Promise<void> {
