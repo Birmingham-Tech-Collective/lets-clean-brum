@@ -187,7 +187,7 @@ export function EventForm({ values, onValues, submitLabel, busyLabel, onSubmit, 
               />
             )}
           </Field>
-          <Field id="time" label="Start time" error={errors.time}>
+          <Field id="time" label="Start time" hint="For example, 10:00" error={errors.time}>
             {(describedBy, invalid) => (
               <input
                 id="time"

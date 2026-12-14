@@ -55,11 +55,30 @@ class GooglePlaceSearch:
         headers = {"Content-Type": "application/json", "X-Goog-Api-Key": self._api_key}
         try:
             payload = self._post(self._url, body, headers)
+        except urllib.error.HTTPError as error:
+            # Google said no. Its reason (a status such as PERMISSION_DENIED and a sentence like
+            # "Places API (New) has not been enabled") is what tells the owner what to fix.
+            logger.warning(
+                "Place search failed: Google answered HTTP %s: %s",
+                error.code,
+                _google_reason(error, self._api_key),
+            )
+            raise PlaceSearchUnavailable("Google Places refused the request") from None
         except (urllib.error.URLError, TimeoutError, ValueError, OSError) as error:
             # The reason is logged, the request (which carries the key) is not.
             logger.warning("Place search failed: %s", type(error).__name__)
             raise PlaceSearchUnavailable("Google Places didn't answer") from None
         return parse_suggestions(payload)
+
+
+def _google_reason(error: urllib.error.HTTPError, api_key: str) -> str:
+    """Google's own explanation from an error answer, short and with the key scrubbed out."""
+    try:
+        detail = json.loads(error.read(4096)).get("error", {})
+        reason = f"{detail.get('status', '')} {detail.get('message', '')}".strip()
+    except (ValueError, AttributeError, OSError):
+        reason = ""
+    return (reason or "no reason given").replace(api_key, "***")[:300]
 
 
 def parse_suggestions(payload: dict[str, Any]) -> list[PlaceSuggestion]:
