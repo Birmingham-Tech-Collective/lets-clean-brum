@@ -49,8 +49,8 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 4. Anyone else who opens `/admin` sees a friendly "Moderators only" message with a link to sign in.
 
 ### Flow D: Sign up to a clean-up
-1. On an event page, a "Sign up" panel shows how many people are going
-2. A guest enters their name and email; someone signed in just presses a button (their name and email come from their account, whose email Cognito has verified)
+1. On an event page, a "Sign up" bar shows how many people are going, with a **Sign up** button
+2. A guest presses it and a dialog opens (the form isn't on the page all the time) where they enter their name and email, with Cancel, a close button and Escape to back out; someone signed in just presses the button, with no dialog (their name and email come from their account, whose email Cognito has verified)
 3. A signed-in user sees "You're signed up". A guest sees "Check your email": they're sent **one** email asking them to confirm, and are only signed up, counted and emailed once they click the link (`/confirm?token=...`). Then it's "you're going: we'll email you if anything changes and on the morning of the clean-up". This stops anyone using the form to make the app email a stranger.
 4. The answer to a guest never depends on whether that email had already signed up (so nobody can discover who is going). Signing up again with the same email never makes a second sign-up; while unconfirmed it re-sends the confirmation at most once every 10 minutes, and unconfirmed sign-ups expire after 7 days.
 5. Every email has an unsubscribe link, which cancels that sign-up without needing an account

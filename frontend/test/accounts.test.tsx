@@ -311,9 +311,11 @@ describe('sign-in when it is not set up', () => {
 
   it('keeps browsing and guest sign-up working', async () => {
     renderAt('/events/sample-1', makeBackend({ seed: [mine({ event_id: 'sample-1' })], signups: [] }).api, none())
-    await userEvent.type(await screen.findByLabelText('Your name'), 'Gus')
-    await userEvent.type(screen.getByLabelText('Your email address'), 'gus@example.com')
-    await userEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign up' }))
+    const dialog = await screen.findByRole('dialog', { name: /Sign up to/ })
+    await userEvent.type(within(dialog).getByLabelText('Your name'), 'Gus')
+    await userEvent.type(within(dialog).getByLabelText('Your email address'), 'gus@example.com')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign up' }))
     expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument()
   })
 
@@ -363,6 +365,13 @@ describe('the callback page', () => {
 describe('signing up to a clean-up', () => {
   const seed = [mine()]
 
+  /** A guest presses Sign up, which opens a dialog with the form. */
+  async function openForm() {
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign up' }))
+    return screen.findByRole('dialog', { name: /Sign up to/ })
+  }
+  const submit = (dialog: HTMLElement) => userEvent.click(within(dialog).getByRole('button', { name: 'Sign up' }))
+
   it('shows how many people are going', async () => {
     renderAs(null, '/events/e1', { seed, signups: [signup(), signup({ signup_id: 's2', email: 'b@example.com' }), signup({ signup_id: 's3', email: 'c@example.com', confirmed: false })] })
     expect(await screen.findByText('2 people going')).toBeInTheDocument()
@@ -378,15 +387,20 @@ describe('signing up to a clean-up', () => {
 
   it('asks a guest for their name and email, and sends them to check their email', async () => {
     const { api } = renderAs(null, '/events/e1', { seed })
-    await screen.findByRole('heading', { name: 'Sign up' })
-    await userEvent.type(screen.getByLabelText('Your name'), 'Gus Guest')
-    await userEvent.type(screen.getByLabelText('Your email address'), 'gus@example.com')
-    await userEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+    expect(await screen.findByRole('heading', { name: 'Sign up' })).toBeInTheDocument()
+    // The form isn't on the page until someone asks to sign up.
+    expect(screen.queryByLabelText('Your name')).toBeNull()
+    const dialog = await openForm()
+    expect(within(dialog).getByLabelText('Your name')).toHaveFocus()
+    await userEvent.type(within(dialog).getByLabelText('Your name'), 'Gus Guest')
+    await userEvent.type(within(dialog).getByLabelText('Your email address'), 'gus@example.com')
+    await submit(dialog)
 
     const heading = await screen.findByRole('heading', { name: 'Check your email' })
     await waitFor(() => expect(heading).toHaveFocus())
     expect(screen.getByText('gus@example.com', { selector: 'strong' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Your name')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull() // the dialog closes once they've signed up
     expect(screen.queryByText("You're signed up")).toBeNull()
     expect(screen.getByText('Nobody has signed up yet. Be the first!')).toBeInTheDocument() // not counted until they confirm
     expect(api.outbox()[0]).toMatchObject({ to: 'gus@example.com', subject: expect.stringContaining('Confirm') })
@@ -394,19 +408,22 @@ describe('signing up to a clean-up', () => {
 
   it('lets a guest go back and use a different address', async () => {
     renderAs(null, '/events/e1', { seed })
-    await userEvent.type(await screen.findByLabelText('Your name'), 'Gus')
-    await userEvent.type(screen.getByLabelText('Your email address'), 'gus@example.com')
-    await userEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+    const dialog = await openForm()
+    await userEvent.type(within(dialog).getByLabelText('Your name'), 'Gus')
+    await userEvent.type(within(dialog).getByLabelText('Your email address'), 'gus@example.com')
+    await submit(dialog)
     await userEvent.click(await screen.findByRole('button', { name: 'Use a different email' }))
-    expect(screen.getByLabelText('Your email address')).toHaveValue('gus@example.com')
+    const again = await openForm()
+    expect(within(again).getByLabelText('Your email address')).toHaveValue('gus@example.com')
   })
 
   it('tells a guest they are signed up when the site does not ask guests to confirm', async () => {
     const { api } = renderAs(null, '/events/e1', { seed })
     vi.spyOn(api, 'signUp').mockResolvedValue({ kind: 'guest_signed_up' })
-    await userEvent.type(await screen.findByLabelText('Your name'), 'Gus')
-    await userEvent.type(screen.getByLabelText('Your email address'), 'gus@example.com')
-    await userEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+    const dialog = await openForm()
+    await userEvent.type(within(dialog).getByLabelText('Your name'), 'Gus')
+    await userEvent.type(within(dialog).getByLabelText('Your email address'), 'gus@example.com')
+    await submit(dialog)
     expect(await screen.findByRole('heading', { name: "You're signed up" })).toBeInTheDocument()
     expect(screen.queryByText('Check your email')).toBeNull()
   })
@@ -414,16 +431,17 @@ describe('signing up to a clean-up', () => {
   it('checks the guest form, focusing the first problem', async () => {
     const { api } = renderAs(null, '/events/e1', { seed })
     const send = vi.spyOn(api, 'signUp')
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign up' }))
-    expect(screen.getByLabelText('Your name')).toHaveFocus()
-    expect(screen.getByLabelText('Your name')).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByText('Enter your name')).toBeInTheDocument()
-    expect(screen.getByText('Enter your email address')).toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText('Your name'), 'Gus')
-    await userEvent.type(screen.getByLabelText('Your email address'), 'gus@')
-    await userEvent.click(screen.getByRole('button', { name: 'Sign up' }))
-    expect(screen.getByLabelText('Your email address')).toHaveFocus()
-    expect(screen.getByText('Enter an email address like name@example.com')).toBeInTheDocument()
+    const dialog = await openForm()
+    await submit(dialog)
+    expect(within(dialog).getByLabelText('Your name')).toHaveFocus()
+    expect(within(dialog).getByLabelText('Your name')).toHaveAttribute('aria-invalid', 'true')
+    expect(within(dialog).getByText('Enter your name')).toBeInTheDocument()
+    expect(within(dialog).getByText('Enter your email address')).toBeInTheDocument()
+    await userEvent.type(within(dialog).getByLabelText('Your name'), 'Gus')
+    await userEvent.type(within(dialog).getByLabelText('Your email address'), 'gus@')
+    await submit(dialog)
+    expect(within(dialog).getByLabelText('Your email address')).toHaveFocus()
+    expect(within(dialog).getByText('Enter an email address like name@example.com')).toBeInTheDocument()
     expect(send).not.toHaveBeenCalled()
   })
 
@@ -431,21 +449,23 @@ describe('signing up to a clean-up', () => {
     const { api } = renderAs(null, '/events/e1', { seed })
     const { ValidationError } = await import('../src/api/EventsApi')
     vi.spyOn(api, 'signUp').mockRejectedValue(new ValidationError({ email: 'Must be a valid email address' }))
-    await userEvent.type(await screen.findByLabelText('Your name'), 'Gus')
-    await userEvent.type(screen.getByLabelText('Your email address'), 'gus@example.com')
-    await userEvent.click(screen.getByRole('button', { name: 'Sign up' }))
-    expect(await screen.findByText('Must be a valid email address')).toBeInTheDocument()
-    expect(screen.getByLabelText('Your name')).toHaveValue('Gus')
+    const dialog = await openForm()
+    await userEvent.type(within(dialog).getByLabelText('Your name'), 'Gus')
+    await userEvent.type(within(dialog).getByLabelText('Your email address'), 'gus@example.com')
+    await submit(dialog)
+    expect(await within(dialog).findByText('Must be a valid email address')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Your name')).toHaveValue('Gus')
   })
 
   it('shows other failures in an alert and keeps the form', async () => {
     const { api } = renderAs(null, '/events/e1', { seed })
     vi.spyOn(api, 'signUp').mockRejectedValue(new ApiError("Couldn't reach the server."))
-    await userEvent.type(await screen.findByLabelText('Your name'), 'Gus')
-    await userEvent.type(screen.getByLabelText('Your email address'), 'gus@example.com')
-    await userEvent.click(screen.getByRole('button', { name: 'Sign up' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the server.")
-    expect(screen.getByLabelText('Your name')).toHaveValue('Gus')
+    const dialog = await openForm()
+    await userEvent.type(within(dialog).getByLabelText('Your name'), 'Gus')
+    await userEvent.type(within(dialog).getByLabelText('Your email address'), 'gus@example.com')
+    await submit(dialog)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent("Couldn't reach the server.")
+    expect(within(dialog).getByLabelText('Your name')).toHaveValue('Gus')
   })
 
   it('gives signed-in people one button, then says they are signed up and updates the count', async () => {
@@ -464,6 +484,28 @@ describe('signing up to a clean-up', () => {
     expect(api.outbox()).toEqual([]) // signed in: no confirmation email needed
   })
 
+  it('closes the dialog with Cancel, the close button or Escape, and nothing is sent', async () => {
+    const { api } = renderAs(null, '/events/e1', { seed })
+    const send = vi.spyOn(api, 'signUp')
+    let dialog = await openForm()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    dialog = await openForm()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await openForm()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('does not open a dialog for someone signed in: one press signs them up', async () => {
+    renderAs(STRANGER, '/events/e1', { seed, signups: [] })
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign up' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(await screen.findByRole('heading', { name: "You're signed up" })).toBeInTheDocument()
+  })
+
   it('remembers a signed-in person is already going', async () => {
     renderAs(STRANGER, '/events/e1', { seed, signups: [signup({ name: 'Ann Other', email: 'ann@example.com' })] })
     expect(await screen.findByRole('heading', { name: "You're signed up" })).toBeInTheDocument()
@@ -472,8 +514,8 @@ describe('signing up to a clean-up', () => {
 
   it('invites guests to sign in for one-click sign-up', async () => {
     renderAs(null, '/events/e1', { seed })
-    await screen.findByRole('heading', { name: 'Sign up' })
-    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/signin?next=%2Fevents%2Fe1')
+    const dialog = await openForm()
+    expect(within(dialog).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/signin?next=%2Fevents%2Fe1')
   })
 
   it('offers a signed-in person to sign in again if their session ran out', async () => {

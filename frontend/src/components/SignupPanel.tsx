@@ -8,6 +8,7 @@ import { useEventsApi } from '../hooks/useEventsApi'
 import { signInPath } from '../hooks/useRequireSignIn'
 import { Field } from './Field'
 import { LeaveDialog } from './LeaveDialog'
+import { Modal } from './Modal'
 
 type Phase = 'form' | 'sending' | 'check_email' | 'signed_up'
 
@@ -39,6 +40,9 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
   const [leaving, setLeaving] = useState(false)
   const [left, setLeft] = useState(false)
   const [refocus, setRefocus] = useState(false)
+  // The guest's sign-up dialog.
+  const [asking, setAsking] = useState(false)
+  const signUpButton = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const leaveButton = useRef<HTMLButtonElement>(null)
 
@@ -82,13 +86,13 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
   // After the dialog has unmounted (the page behind it is inert), and the Leave button is gone.
   useEffect(() => {
     if (refocus && !leaving) {
-      heading.current?.focus()
+      signUpButton.current?.focus()
       setRefocus(false)
     }
   }, [refocus, leaving])
 
-  async function submit(e: Event) {
-    e.preventDefault()
+  async function submit(e?: Event) {
+    e?.preventDefault()
     if (sending.current) return
     setProblem(null)
     setLeft(false)
@@ -112,9 +116,11 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
       const outcome: SignUpResult = await api.signUp(event.event_id, user ? undefined : { name: name.trim(), email: email.trim() })
       if (outcome.kind === 'check_your_email') {
         setSentTo(email.trim())
+        setAsking(false)
         setPhase('check_email')
       } else {
         // Signed in, or a guest while the site doesn't ask guests to confirm: they count now.
+        setAsking(false)
         setPhase('signed_up')
         void loadCount()
       }
@@ -134,21 +140,115 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
     }
   }
 
+  const guestForm = (
+    <form onSubmit={submit} noValidate class="signup__form">
+      {problem && (
+        <p class="notice notice--error" role="alert">
+          {problem.message}{' '}
+          {problem.signIn && <a href={signInPath(here)}>Sign in again</a>}
+        </p>
+      )}
+      <p class="muted">
+        No account needed. Tell us who you are and we'll email you if plans change.{' '}
+        <a href="/privacy">How we use your details</a>
+      </p>
+      <Field id="signup-name" label="Your name" error={errors.name || undefined}>
+        {(describedBy, invalid) => (
+          <input
+            id="signup-name"
+            class="input"
+            type="text"
+            value={name}
+            onInput={(e) => setName(e.currentTarget.value)}
+            autocomplete="name"
+            aria-describedby={describedBy}
+            aria-invalid={invalid || undefined}
+          />
+        )}
+      </Field>
+      <Field
+        id="signup-email"
+        label="Your email address"
+        hint="We'll send you a link to confirm. We only use it for clean-ups you sign up to."
+        error={errors.email || undefined}
+      >
+        {(describedBy, invalid) => (
+          <input
+            id="signup-email"
+            class="input"
+            type="email"
+            value={email}
+            onInput={(e) => setEmail(e.currentTarget.value)}
+            autocomplete="email"
+            aria-describedby={describedBy}
+            aria-invalid={invalid || undefined}
+          />
+        )}
+      </Field>
+      {/* aria-disabled rather than disabled, so keyboard focus stays put while sending. */}
+      <div class="dialog__actions">
+        <button type="button" class="button button--secondary" onClick={() => setAsking(false)}>
+          Cancel
+        </button>
+        <button type="submit" class="button button--primary" aria-disabled={phase === 'sending'}>
+          {phase === 'sending' ? 'Signing you up…' : 'Sign up'}
+        </button>
+      </div>
+      <p class="muted">
+        Got an account? <a href={signInPath(here)}>Sign in</a> to sign up in one click.
+      </p>
+    </form>
+  )
+
+  const choosing = phase === 'form' || phase === 'sending'
+
   return (
     <section class="card signup" aria-labelledby="signup-title">
-      <h2 id="signup-title" ref={heading} tabIndex={-1}>
+      <h2 id="signup-title" ref={heading} tabIndex={-1} class="visually-hidden">
         Sign up
       </h2>
-      <p class="signup__count" aria-live="polite">
-        {countText(count)}
-      </p>
 
       <p class="visually-hidden" role="status">
         {left ? "You've left this clean-up." : ''}
       </p>
 
+      {choosing && (
+        <div class="signup__bar">
+          <p class="signup__count" aria-live="polite">
+            {countText(count)}
+          </p>
+          {/* A guest fills in a short form in a dialog; someone signed in just presses the button. */}
+          <button
+            ref={signUpButton}
+            type="button"
+            class="button button--primary"
+            aria-disabled={phase === 'sending'}
+            onClick={() => (user ? void submit() : setAsking(true))}
+          >
+            {phase === 'sending' && user ? 'Signing you up…' : 'Sign up'}
+          </button>
+        </div>
+      )}
+
+      {choosing && user && (
+        <p class="muted signup__as">
+          Signing up as <strong>{user.name}</strong> ({user.email}). We'll email you if plans change.{' '}
+          <a href="/privacy">How we use your details</a>
+        </p>
+      )}
+
+      {choosing && user && problem && (
+        <p class="notice notice--error" role="alert">
+          {problem.message}{' '}
+          {problem.signIn && <a href={signInPath(here)}>Sign in again</a>}
+        </p>
+      )}
+
       {phase === 'check_email' && (
         <div class="signup__done">
+          <p class="signup__count" aria-live="polite">
+            {countText(count)}
+          </p>
           <h3 ref={result} tabIndex={-1}>
             Check your email
           </h3>
@@ -165,6 +265,9 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
 
       {phase === 'signed_up' && (
         <div class="signup__done">
+          <p class="signup__count" aria-live="polite">
+            {countText(count)}
+          </p>
           <h3 ref={result} tabIndex={-1}>
             You're signed up
           </h3>
@@ -195,72 +298,15 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
         />
       )}
 
-      {(phase === 'form' || phase === 'sending') && (
-        <form onSubmit={submit} noValidate class="signup__form">
-          {problem && (
-            <p class="notice notice--error" role="alert">
-              {problem.message}{' '}
-              {problem.signIn && <a href={signInPath(here)}>Sign in again</a>}
-            </p>
-          )}
-          {user ? (
-            <p>
-              Signing up as <strong>{user.name}</strong> ({user.email}). We'll email you if plans change.{' '}
-              <a href="/privacy">How we use your details</a>
-            </p>
-          ) : (
-            <>
-              <p class="muted">
-                No account needed. Tell us who you are and we'll email you if plans change.{' '}
-                <a href="/privacy">How we use your details</a>
-              </p>
-              <Field id="signup-name" label="Your name" error={errors.name || undefined}>
-                {(describedBy, invalid) => (
-                  <input
-                    id="signup-name"
-                    class="input"
-                    type="text"
-                    value={name}
-                    onInput={(e) => setName(e.currentTarget.value)}
-                    autocomplete="name"
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid || undefined}
-                  />
-                )}
-              </Field>
-              <Field
-                id="signup-email"
-                label="Your email address"
-                hint="We'll send you a link to confirm. We only use it for clean-ups you sign up to."
-                error={errors.email || undefined}
-              >
-                {(describedBy, invalid) => (
-                  <input
-                    id="signup-email"
-                    class="input"
-                    type="email"
-                    value={email}
-                    onInput={(e) => setEmail(e.currentTarget.value)}
-                    autocomplete="email"
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid || undefined}
-                  />
-                )}
-              </Field>
-            </>
-          )}
-          {/* aria-disabled rather than disabled, so keyboard focus stays put while sending. */}
-          <div>
-            <button type="submit" class="button button--primary" aria-disabled={phase === 'sending'}>
-              {phase === 'sending' ? 'Signing you up…' : 'Sign up'}
-            </button>
-          </div>
-          {!user && (
-            <p class="muted">
-              Got an account? <a href={signInPath(here)}>Sign in</a> to sign up in one click.
-            </p>
-          )}
-        </form>
+      {asking && !user && choosing && (
+        <Modal
+          title={`Sign up to ${event.title}`}
+          onClose={() => setAsking(false)}
+          returnFocusTo={signUpButton.current}
+          busy={phase === 'sending'}
+        >
+          {guestForm}
+        </Modal>
       )}
     </section>
   )

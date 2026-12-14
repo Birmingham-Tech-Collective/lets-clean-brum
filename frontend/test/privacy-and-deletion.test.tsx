@@ -84,6 +84,7 @@ describe('the privacy notice', () => {
   it('is linked from the sign-up panel', async () => {
     const seed = [mine()]
     const { unmount } = renderAt('/events/e1', makeBackend({ seed, signups: [] }).api)
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign up' }))
     expect(await screen.findByRole('link', { name: 'How we use your details' })).toHaveAttribute('href', '/privacy')
     unmount()
     renderAs(STRANGER, '/events/e1', { seed, signups: [] })

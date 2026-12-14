@@ -1233,8 +1233,20 @@ a:hover {
   gap: 1rem;
 }
 
+.dialog__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
 .dialog__title {
   font-size: 1.375rem;
+  overflow-wrap: anywhere;
+}
+
+.dialog__close {
+  flex: none;
 }
 
 .dialog__body {
@@ -1369,6 +1381,18 @@ a:hover {
 
 .signup h2 {
   font-size: 1.25rem;
+}
+
+.signup__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.signup__bar .signup__count {
+  margin: 0;
 }
 
 .signup__count {
