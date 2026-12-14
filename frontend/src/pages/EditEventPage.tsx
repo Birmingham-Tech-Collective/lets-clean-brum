@@ -20,6 +20,7 @@ const valuesFor = (event: CleanUpEvent): OrganiseValues => ({
   date: event.date_time.slice(0, 10),
   time: event.date_time.slice(11, 16),
   whatsapp: event.whatsapp_url ?? '',
+  place_id: event.place_id ?? '',
 })
 
 function Saved({ event }: { event: CleanUpEvent }) {
@@ -109,6 +110,8 @@ export function EditEventPage({ id }: { id: string }) {
     if (next.title !== event!.title) changes.title = next.title
     if (next.description !== event!.description) changes.description = next.description
     if (next.location !== event!.location) changes.location = next.location
+    // The place goes with the location: a new one if picked, '' if the text was typed over it.
+    if (v.place_id !== (event!.place_id ?? '')) changes.place_id = v.place_id
     if (next.date_time !== event!.date_time) changes.date_time = next.date_time
     const whatsapp = cleanWhatsAppUrl(v.whatsapp) ?? ''
     if (whatsapp !== (event!.whatsapp_url ?? '')) changes.whatsapp_url = whatsapp

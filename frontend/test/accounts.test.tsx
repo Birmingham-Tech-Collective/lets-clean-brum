@@ -820,6 +820,40 @@ describe('the edit page', () => {
     expect((await api.get('e1'))?.whatsapp_url ?? null).toBeNull()
   })
 
+  it('keeps the place when only other details change, and swaps it when a new one is picked', async () => {
+    const withPlace = mine({ place_id: 'mock-place-sutton-park', location: 'Sutton Park, Sutton Coldfield, UK' })
+    const { api } = renderAs(OLIVIA, '/events/e1/edit', { seed: [withPlace] })
+    const update = vi.spyOn(api, 'update')
+    fireEvent.input(await screen.findByLabelText('Name of your clean-up'), { target: { value: 'Renamed' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByRole('heading', { name: 'Changes saved' })
+    expect(update).toHaveBeenLastCalledWith('e1', { title: 'Renamed' })
+    expect((await api.get('e1'))?.place_id).toBe('mock-place-sutton-park')
+
+    cleanup()
+    const second = renderAs(OLIVIA, '/events/e1/edit', { seed: [withPlace] })
+    const updateAgain = vi.spyOn(second.api, 'update')
+    const box = await screen.findByRole('combobox', { name: 'Meeting point' })
+    await userEvent.clear(box)
+    await userEvent.type(box, 'selly')
+    await userEvent.click(await screen.findByRole('option', { name: /Selly Oak Park/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByRole('heading', { name: 'Changes saved' })
+    expect(updateAgain).toHaveBeenLastCalledWith('e1', {
+      location: 'Selly Oak Park, Gibbins Rd, Birmingham, UK',
+      place_id: 'mock-place-selly-oak-park',
+    })
+  })
+
+  it('forgets the place when the meeting point is typed over', async () => {
+    const withPlace = mine({ place_id: 'mock-place-sutton-park', location: 'Sutton Park, Sutton Coldfield, UK' })
+    const { api } = renderAs(OLIVIA, '/events/e1/edit', { seed: [withPlace] })
+    fireEvent.input(await screen.findByRole('combobox', { name: 'Meeting point' }), { target: { value: 'The boating lake' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByRole('heading', { name: 'Changes saved' })
+    expect((await api.get('e1'))?.place_id ?? null).toBeNull()
+  })
+
   it('says so when nothing has changed, and sends nothing', async () => {
     const { api } = renderAs(OLIVIA, '/events/e1/edit', { seed })
     const update = vi.spyOn(api, 'update')

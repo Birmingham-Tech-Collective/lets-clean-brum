@@ -17,6 +17,7 @@ import type {
 } from '../domain/account'
 import { isBefore, localNow, parseLocal, toIso, whenShort } from '../domain/dates'
 import { type CleanUpEvent, type EventStatus, MAX_LENGTHS, type NewEvent, STATUSES } from '../domain/event'
+import { MIN_SEARCH_LENGTH, type PlaceSuggestion } from '../domain/places'
 import { cleanWhatsAppUrl, WHATSAPP_ERROR } from '../domain/whatsapp'
 import {
   MAX_PHOTO_BYTES,
@@ -78,6 +79,17 @@ export interface InMemoryOptions {
 }
 
 const TEXT_FIELDS = ['event_id', 'title', 'description', 'location', 'date_time', 'created_at'] as const
+/** A few Birmingham places for the demo: the location box suggests these in mock mode. */
+const MOCK_PLACES: readonly [string, string, string][] = [
+  ['mock-place-cannon-hill-park', 'Cannon Hill Park', 'Edgbaston Rd, Birmingham, UK'],
+  ['mock-place-digbeth-high-street', 'Digbeth High Street', 'Digbeth, Birmingham, UK'],
+  ['mock-place-typhoo-wharf', 'Typhoo Wharf', 'Digbeth, Birmingham B5, UK'],
+  ['mock-place-selly-oak-park', 'Selly Oak Park', 'Gibbins Rd, Birmingham, UK'],
+  ['mock-place-sutton-park', 'Sutton Park', 'Sutton Coldfield, UK'],
+  ['mock-place-bullring', 'Bullring & Grand Central', 'Birmingham, UK'],
+  ['mock-place-edgbaston-reservoir', 'Edgbaston Reservoir', 'Reservoir Rd, Birmingham, UK'],
+]
+
 const PENDING_LIFETIME_MS = 7 * 86_400_000
 const RESEND_AFTER_MS = 10 * 60_000
 const EMAIL_SHAPE = /^[a-z0-9!#$%&'*+/=?^_`{|}~.-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/
@@ -191,6 +203,7 @@ export class InMemoryEventsApi implements EventsApi {
       organiser_id: user.user_id,
       organiser_name: user.name,
       ...(report ? { report_id: report.report_id } : {}),
+      ...(input.place_id ? { place_id: input.place_id } : {}),
       ...(whatsapp ? { whatsapp_url: whatsapp } : {}),
     }
     this.events.set(event.event_id, event)
@@ -207,7 +220,7 @@ export class InMemoryEventsApi implements EventsApi {
     if (!event) throw new ApiError('Event not found', 404)
     if (!this.canEdit(event, user)) throw new ApiError('Only the organiser or a moderator can edit this clean-up', 403)
 
-    const merged = { title: event.title, description: event.description, location: event.location, date_time: event.date_time, whatsapp_url: event.whatsapp_url ?? '', ...definedOnly(changes) }
+    const merged = { title: event.title, description: event.description, location: event.location, date_time: event.date_time, whatsapp_url: event.whatsapp_url ?? '', place_id: event.place_id ?? undefined, ...definedOnly(changes) }
     const fields = this.checkDetails(merged, event, Object.keys(changes) as (keyof EventChanges)[])
     if (Object.keys(fields).length > 0) throw new ValidationError(fields)
 
@@ -221,6 +234,10 @@ export class InMemoryEventsApi implements EventsApi {
     const whatsapp = cleanWhatsAppUrl(merged.whatsapp_url) ?? ''
     if (whatsapp) next.whatsapp_url = whatsapp
     else delete next.whatsapp_url
+    // Typing over the location forgets the place it was picked from, as the API does.
+    const place = changes.place_id !== undefined ? changes.place_id : merged.location.trim() === event.location ? merged.place_id : ''
+    if (place) next.place_id = place
+    else delete next.place_id
     const labels: [string, string, string][] = [
       ['Title', event.title, next.title],
       ['Description', event.description || 'none', next.description || 'none'],
@@ -229,9 +246,9 @@ export class InMemoryEventsApi implements EventsApi {
       ['WhatsApp group', event.whatsapp_url || 'none', next.whatsapp_url || 'none'],
     ]
     const changed = labels.filter(([, before, after]) => before !== after)
-    if (changed.length === 0) return this.view(event)
+    if (changed.length === 0 && (next.place_id ?? null) === (event.place_id ?? null)) return this.view(event)
     this.events.set(eventId, next)
-    if (next.status === 'upcoming') this.emailAttendees(next, 'updated', changed)
+    if (changed.length > 0 && next.status === 'upcoming') this.emailAttendees(next, 'updated', changed)
     this.persist()
     return this.view(next)
   }
@@ -273,6 +290,16 @@ export class InMemoryEventsApi implements EventsApi {
   }
 
   // ---- sign-ups ----
+
+  async searchPlaces(text: string): Promise<PlaceSuggestion[]> {
+    await this.pause()
+    if (!this.currentUser()) throw unauthorised()
+    const needle = text.trim().toLowerCase()
+    if (needle.length < MIN_SEARCH_LENGTH) return []
+    return MOCK_PLACES.filter(([, main, secondary]) => `${main} ${secondary}`.toLowerCase().includes(needle))
+      .slice(0, 5)
+      .map(([place_id, main_text, secondary_text]) => ({ place_id, main_text, secondary_text, text: `${main_text}, ${secondary_text}` }))
+  }
 
   async signUp(eventId: string, guest?: GuestDetails): Promise<SignUpResult> {
     await this.pause()

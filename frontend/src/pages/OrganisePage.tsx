@@ -98,6 +98,7 @@ function OrganiseFlow({ report, unusable, userName }: { report: Report | null; u
         date_time: combineDateTime(v),
         ...(reportId ? { report_id: reportId } : {}),
         ...(whatsapp ? { whatsapp_url: whatsapp } : {}),
+        ...(v.place_id ? { place_id: v.place_id } : {}),
       })
       clearDraft()
       setCreated(event)

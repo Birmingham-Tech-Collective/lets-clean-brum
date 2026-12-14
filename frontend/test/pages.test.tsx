@@ -285,6 +285,121 @@ describe('organise', () => {
     expect((await api.get('new-1'))?.description).toBe('')
   })
 
+  describe('the meeting point search', () => {
+    const type = async (text: string) => {
+      const box = screen.getByRole('combobox', { name: 'Meeting point' })
+      await userEvent.clear(box)
+      await userEvent.type(box, text)
+      return box
+    }
+
+    it('suggests places while typing, and picking one fills in the box', async () => {
+      renderAt('/organise', makeApi([], OLIVIA))
+      const box = await type('cannon')
+      const option = await screen.findByRole('option', { name: /Cannon Hill Park/ })
+      expect(box).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.getByText('Powered by Google')).toBeInTheDocument()
+      await userEvent.click(option)
+      expect(box).toHaveValue('Cannon Hill Park, Edgbaston Rd, Birmingham, UK')
+      expect(box).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByRole('option')).toBeNull()
+    })
+
+    it('works from the keyboard: arrows, Enter to pick (without posting), Escape to close', async () => {
+      const api = makeApi([], OLIVIA)
+      const create = vi.spyOn(api, 'create')
+      renderAt('/organise', api)
+      const box = await type('digbeth')
+      await screen.findAllByRole('option')
+      await userEvent.keyboard('{ArrowDown}')
+      expect(box.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[0]!.id)
+      await userEvent.keyboard('{ArrowDown}{ArrowUp}{Enter}')
+      expect(box).toHaveValue('Digbeth High Street, Digbeth, Birmingham, UK')
+      expect(create).not.toHaveBeenCalled() // Enter picked the place, it didn't submit the form
+
+      await type('sutton')
+      await screen.findByRole('option', { name: /Sutton Park/ })
+      await userEvent.keyboard('{Escape}')
+      expect(screen.queryByRole('option')).toBeNull()
+    })
+
+    it('searches only from three characters', async () => {
+      const api = makeApi([], OLIVIA)
+      const search = vi.spyOn(api, 'searchPlaces')
+      renderAt('/organise', api)
+      await type('ca')
+      await new Promise((r) => setTimeout(r, 400))
+      expect(search).not.toHaveBeenCalled()
+    })
+
+    it('sends the picked place with the clean-up, and a typed one without', async () => {
+      const api = makeApi([], OLIVIA)
+      const create = vi.spyOn(api, 'create')
+      renderAt('/organise', api)
+      await fill({ location: '' })
+      await type('cannon')
+      await userEvent.click(await screen.findByRole('option', { name: /Cannon Hill Park/ }))
+      await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+      await screen.findByRole('heading', { name: 'Your clean-up is live' })
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ location: 'Cannon Hill Park, Edgbaston Rd, Birmingham, UK', place_id: 'mock-place-cannon-hill-park' }),
+      )
+      cleanup()
+      window.sessionStorage.clear()
+
+      const typed = makeApi([], OLIVIA)
+      const createTyped = vi.spyOn(typed, 'create')
+      renderAt('/organise', typed)
+      await fill()
+      await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+      await screen.findByRole('heading', { name: 'Your clean-up is live' })
+      expect(createTyped.mock.calls[0]![0]).not.toHaveProperty('place_id')
+    })
+
+    it('forgets the place when the text is typed over, so the link can not point somewhere else', async () => {
+      const api = makeApi([], OLIVIA)
+      const create = vi.spyOn(api, 'create')
+      renderAt('/organise', api)
+      await fill({ location: '' })
+      await type('cannon')
+      await userEvent.click(await screen.findByRole('option', { name: /Cannon Hill Park/ }))
+      await userEvent.type(screen.getByRole('combobox', { name: 'Meeting point' }), ' car park')
+      await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+      await screen.findByRole('heading', { name: 'Your clean-up is live' })
+      expect(create.mock.calls[0]![0]).not.toHaveProperty('place_id')
+    })
+
+    it('is still a plain text box when place search is not set up, and stops asking', async () => {
+      const api = makeApi([], OLIVIA)
+      const search = vi.spyOn(api, 'searchPlaces').mockRejectedValue(new ApiError("Place search isn't available right now", 503))
+      renderAt('/organise', api)
+      await type('typhoo')
+      await waitFor(() => expect(search).toHaveBeenCalledTimes(1))
+      expect(screen.queryByRole('option')).toBeNull()
+      await userEvent.type(screen.getByRole('combobox', { name: 'Meeting point' }), ' wharf')
+      await new Promise((r) => setTimeout(r, 400))
+      expect(search).toHaveBeenCalledTimes(1) // not asked again
+      expect(screen.getByRole('combobox', { name: 'Meeting point' })).toHaveValue('typhoo wharf')
+    })
+  })
+
+  it('links the meeting point to Google Maps, exactly when it was picked from the search', async () => {
+    const api = makeApi([], OLIVIA)
+    renderAt('/organise', api)
+    await fill({ location: '' })
+    const box = screen.getByRole('combobox', { name: 'Meeting point' })
+    await userEvent.type(box, 'cannon')
+    await userEvent.click(await screen.findByRole('option', { name: /Cannon Hill Park/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'View your clean-up' }))
+    const link = await screen.findByRole('link', { name: /Open in Google Maps/ })
+    const url = new URL(link.getAttribute('href')!)
+    expect(url.origin + url.pathname).toBe('https://www.google.com/maps/search/')
+    expect(url.searchParams.get('query_place_id')).toBe('mock-place-cannon-hill-park')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link.getAttribute('rel')).toContain('noopener')
+  })
+
   it('opens the posted clean-up from the confirmation and lists it', async () => {
     renderAt('/organise', makeApi([], OLIVIA))
     await fill()

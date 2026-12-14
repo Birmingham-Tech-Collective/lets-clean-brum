@@ -1,5 +1,6 @@
 import type { Attendee, EventChanges, GuestDetails, MySignup, SignUpResult, Signup, SignupNotice } from '../domain/account'
 import type { CleanUpEvent, EventStatus, NewEvent } from '../domain/event'
+import type { PlaceSuggestion } from '../domain/places'
 import type { NewReport, Report, ReportChanges, UploadedPhoto } from '../domain/report'
 import type { TokenSource } from '../auth/AuthClient'
 import { ApiError, type EventsApi, ValidationError } from './EventsApi'
@@ -54,6 +55,10 @@ export class HttpEventsApi implements EventsApi {
 
   remove(eventId: string): Promise<void> {
     return this.request<void>(`/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' })
+  }
+
+  searchPlaces(text: string, signal?: AbortSignal): Promise<PlaceSuggestion[]> {
+    return this.request<PlaceSuggestion[]>(`/locations/autocomplete?${new URLSearchParams({ input: text })}`, { signal })
   }
 
   async signUp(eventId: string, guest?: GuestDetails): Promise<SignUpResult> {

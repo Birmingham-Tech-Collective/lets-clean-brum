@@ -14,6 +14,7 @@ import {
 import { useLocalNow } from '../hooks/useNow'
 import { ErrorSummary } from './ErrorSummary'
 import { Field } from './Field'
+import { LocationField } from './LocationField'
 
 const FIELD_ORDER: OrganiseField[] = ['title', 'description', 'location', 'date', 'time', 'whatsapp']
 
@@ -151,26 +152,15 @@ export function EventForm({ values, onValues, submitLabel, busyLabel, onSubmit, 
           )}
         </Field>
 
-        <Field
+        <LocationField
           id="location"
           label="Meeting point"
-          hint="Be specific so people can find you, e.g. “Typhoo Wharf steps, Digbeth B9”."
+          hint="Start typing and pick a place, or type your own. Be specific so people can find you, e.g. “Typhoo Wharf steps, Digbeth B9”."
           error={errors.location}
-        >
-          {(describedBy, invalid) => (
-            <input
-              id="location"
-              class="input"
-              type="text"
-              value={values.location}
-              onInput={set('location')}
-              maxLength={MAX_LENGTHS.location}
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              autocomplete="off"
-            />
-          )}
-        </Field>
+          value={values.location}
+          maxLength={MAX_LENGTHS.location}
+          onChange={(location, placeId) => onValues({ ...values, location, place_id: placeId })}
+        />
 
         <div class="form__row">
           <Field

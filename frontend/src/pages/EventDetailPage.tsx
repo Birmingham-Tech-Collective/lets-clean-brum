@@ -10,6 +10,7 @@ import { LoadError, Loading } from '../components/States'
 import { longDate, parseLocal, postedDate, shortDate, time } from '../domain/dates'
 import type { CleanUpEvent } from '../domain/event'
 import { isOverdue, isUpcoming } from '../domain/listing'
+import { mapsUrl } from '../domain/places'
 import { useUser } from '../hooks/useAuth'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useEventsApi } from '../hooks/useEventsApi'
@@ -151,6 +152,11 @@ export function EventDetailPage({ id }: { id: string }) {
           <div class="tile">
             <h2 class="tile__label">Meeting point</h2>
             <p class="tile__value">{event.location}</p>
+            <p>
+              <a href={mapsUrl(event.location, event.place_id)} target="_blank" rel="noopener noreferrer">
+                Open in Google Maps<span class="visually-hidden"> (opens in a new tab)</span>
+              </a>
+            </p>
           </div>
         </div>
         {event.description && (
