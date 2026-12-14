@@ -9,6 +9,7 @@ from app.application.permissions import (
     can_edit_details,
     can_set_status,
     can_view_attendees,
+    is_organiser,
     require_moderator,
 )
 from app.application.ports import (
@@ -296,11 +297,13 @@ class UpdateEventStatus:
         event = self._repository.get(event_id)
         if event is None:
             raise EventNotFound(event_id)
+        if event.status is new_status and self._may_repeat(event, principal):
+            # Finish a change that stopped half-way (the linked report). The organiser can repeat
+            # a cancel or completion even though the clean-up is no longer theirs to change.
+            self._links.event_status_is(event, new_status)
+            return event
         if not can_set_status(event, principal, new_status, self._clock.now()):
             raise NotAllowed("You can't change this clean-up's status")
-        if event.status is new_status:
-            self._links.event_status_is(event, new_status)  # finish a change that stopped half-way
-            return event
         updated = self._repository.update_status(event_id, new_status)
         if updated is None:
             raise EventNotFound(event_id)
@@ -315,6 +318,12 @@ class UpdateEventStatus:
                 self._notifications.attendees(event_id),
             )
         return updated
+
+    @staticmethod
+    def _may_repeat(event: Event, principal: Principal) -> bool:
+        if principal.is_moderator:
+            return True
+        return is_organiser(event, principal) and event.status is not EventStatus.UPCOMING
 
 
 class DeleteEvent:

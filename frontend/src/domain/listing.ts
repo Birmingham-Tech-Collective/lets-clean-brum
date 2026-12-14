@@ -12,7 +12,7 @@ export function isUpcoming(event: CleanUpEvent, now: LocalDateTime): boolean {
 }
 
 /** Its start time (Birmingham) has come. An unreadable date never has. */
-export function hasStarted(event: CleanUpEvent, now: LocalDateTime): boolean {
+export function hasStarted(event: Pick<CleanUpEvent, 'date_time'>, now: LocalDateTime): boolean {
   const when = parseLocal(event.date_time)
   return when !== null && !isBefore(now, when)
 }

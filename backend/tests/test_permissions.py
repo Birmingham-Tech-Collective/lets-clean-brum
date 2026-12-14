@@ -1,6 +1,6 @@
 """Who can do what: guests get a 401 (sign in), the wrong user gets a 403 (not allowed)."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -88,14 +88,14 @@ def test_the_organiser_cannot_mark_it_completed_before_it_starts(
 
 
 def test_the_start_is_birmingham_time(client, valid_body, clock, organiser):
-    # 10:00 in July is 09:00 UTC (BST), so 09:30 UTC is after the start.
+    # 10:00 in Birmingham in July is 09:00 UTC (summer time).
     body = {**valid_body, "date_time": "2027-07-10T10:00"}
     event_id = client.post("/events", json=body, headers=organiser).json()["event_id"]
-    clock.current = NOW.replace(year=2027, month=7, day=10, hour=9, minute=59)
+    clock.current = datetime(2027, 7, 10, 8, 59, tzinfo=UTC)
     assert (
         client.patch(f"/events/{event_id}", json={"status": "completed"}, headers=organiser)
     ).status_code == 403
-    clock.current = clock.current + timedelta(minutes=1)
+    clock.current = datetime(2027, 7, 10, 9, 0, tzinfo=UTC)
     assert (
         client.patch(f"/events/{event_id}", json={"status": "completed"}, headers=organiser)
     ).status_code == 200
@@ -238,7 +238,7 @@ def test_organisers_cannot_touch_an_event_that_is_no_longer_upcoming(
         client.patch("/events/event-1", json={"title": "x"}, headers=organiser).status_code == 403
     )
     assert (
-        client.patch("/events/event-1", json={"status": "cancelled"}, headers=organiser).status_code
+        client.patch("/events/event-1", json={"status": "upcoming"}, headers=organiser).status_code
         == 403
     )
     assert (

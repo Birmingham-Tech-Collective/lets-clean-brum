@@ -221,8 +221,8 @@ export function EventDetailPage({ id }: { id: string }) {
           {confirming === 'complete' ? (
             <p>
               <strong>{event.title}</strong> will show as done and sign-ups will close.
-              {event.report_id ? ' The litter report it was organised for will show as cleaned.' : ''} Only a moderator
-              can undo this.
+              {event.report_id ? ' The litter report it was organised for will show as cleaned.' : ''}
+              {user?.is_moderator ? '' : ' Only a moderator can undo this.'}
             </p>
           ) : (
             <p>

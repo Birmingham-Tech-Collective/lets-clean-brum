@@ -44,7 +44,7 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 
 ### Flow C: Manage events (Update / Delete)
 1. The organiser of an event sees "Edit details" and "Cancel this clean-up" on its page. Editing reuses the organise form, pre-filled, and covers the title, description, location and date & time.
-1a. **Marking it done:** once the clean-up's start time (Birmingham time) has passed, its organiser also sees **Mark as done**. A dialog asks "Mark this clean-up as done?" ("Not yet" / "Yes, it's done"), saying that sign-ups close, that a linked litter report will show as cleaned, and that only a moderator can undo it. It then shows as Completed. Nobody is emailed. An organiser can't mark it done before it starts, or reopen it afterwards.
+1a. **Marking it done:** once the clean-up's start time (Birmingham time) has passed, its organiser also sees **Mark as done**. A dialog asks "Mark this clean-up as done?" ("Not yet" / "Yes, it's done"), saying that sign-ups close, that a linked litter report will show as cleaned, and (to an organiser) that only a moderator can undo it. Moderators, who can edit any clean-up, see the button too. It then shows as Completed. Nobody is emailed. An organiser can't mark it done before it starts, or reopen it afterwards; sending the status it already has is accepted and changes nothing, so a change that stopped half-way can be retried.
 2. A simple `/admin` page, for moderators only, lists all events with a status dropdown (Upcoming / Cancelled / Completed) and a "Delete" button next to each
 3. Delete removes the event (with a confirmation prompt — "are you sure?")
 4. Anyone else who opens `/admin` sees a friendly "Moderators only" message with a link to sign in.
