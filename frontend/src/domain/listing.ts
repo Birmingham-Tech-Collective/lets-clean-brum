@@ -1,6 +1,6 @@
 /** How events are split, grouped and searched on the public pages. */
 import type { CleanUpEvent } from './event'
-import { daysBetween, type LocalDateTime, parseLocal, weekday } from './dates'
+import { daysBetween, type LocalDateTime, minutesBetween, parseLocal, weekday } from './dates'
 
 /**
  * Upcoming means status "upcoming" and the day hasn't finished yet. A pick that started at 10:00
@@ -24,6 +24,30 @@ export function splitEvents(events: CleanUpEvent[], now: LocalDateTime) {
   const upcoming = events.filter((e) => isUpcoming(e, now)).sort(byDate)
   const finished = events.filter((e) => !isUpcoming(e, now)).sort((a, b) => byDate(b, a))
   return { upcoming, finished }
+}
+
+/** A clean-up drops off the main list once it started more than this long ago. */
+export const EXPIRES_AFTER_MINUTES = 24 * 60
+
+/** Under "Past", only the most recent this many are shown. */
+export const MAX_PAST_SHOWN = 10
+
+/** Started more than a day ago, whatever its status. An unreadable date is never expired. */
+export function isExpired(event: CleanUpEvent, now: LocalDateTime): boolean {
+  const when = parseLocal(event.date_time)
+  return when !== null && minutesBetween(when, now) > EXPIRES_AFTER_MINUTES
+}
+
+/**
+ * What the Clean-ups page shows. `current` is everything that hasn't expired, soonest first
+ * (cancelled ones stay, with their badge, until a day after their date, so nobody turns up to a
+ * cancelled pick). `past` is the expired ones, newest first: the page only shows these when there
+ * is nothing current to show.
+ */
+export function splitForListing(events: CleanUpEvent[], now: LocalDateTime) {
+  const current = events.filter((e) => !isExpired(e, now)).sort(byDate)
+  const past = events.filter((e) => isExpired(e, now)).sort((a, b) => byDate(b, a))
+  return { current, past }
 }
 
 export interface EventGroup {

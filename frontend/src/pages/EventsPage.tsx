@@ -2,7 +2,7 @@ import { useRef, useState } from 'preact/hooks'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { EventList } from '../components/EventRow'
 import { Empty, LoadError, Loading } from '../components/States'
-import { groupByWeekend, matchesSearch, splitEvents } from '../domain/listing'
+import { groupByWeekend, matchesSearch, MAX_PAST_SHOWN, splitForListing } from '../domain/listing'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useLoad } from '../hooks/useLoad'
 import { useLocalNow } from '../hooks/useNow'
@@ -32,8 +32,10 @@ export function EventsPage() {
         state.data.length > 0 &&
         (() => {
           const matching = state.data.filter((e) => matchesSearch(e, query))
-          const { upcoming, finished } = splitEvents(matching, now)
-          const groups = groupByWeekend(upcoming, now)
+          const { current, past } = splitForListing(matching, now)
+          const groups = groupByWeekend(current, now)
+          // Old clean-ups only appear when there's nothing current to show, so the page isn't bare.
+          const shownPast = groups.length === 0 ? past.slice(0, MAX_PAST_SHOWN) : []
           return (
             <>
               <div class="search">
@@ -82,10 +84,10 @@ export function EventsPage() {
                 ))}
               </section>
 
-              {finished.length > 0 && (
-                <section class="section" aria-labelledby="finished">
-                  <h2 id="finished">Finished or cancelled</h2>
-                  <EventList events={finished} now={now} />
+              {shownPast.length > 0 && (
+                <section class="section" aria-labelledby="past">
+                  <h2 id="past">Past</h2>
+                  <EventList events={shownPast} now={now} />
                 </section>
               )}
             </>

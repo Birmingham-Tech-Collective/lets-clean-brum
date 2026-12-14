@@ -38,7 +38,7 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 
 ### Flow B: Browse events (Read)
 1. Anyone can visit an `/events` page
-2. Sees a list/table of upcoming events: title, location, date & time, status
+2. Sees a list of clean-ups grouped by week: title, location, date & time, with a badge only for a cancelled one. **A clean-up drops off the list a day after it started** (cancelled ones too). If nothing is left to show, the page shows the most recent 10 under a "Past" heading instead, so it is never bare; searching also finds old ones. Past clean-ups aren't deleted: their pages and links keep working
 3. Can click into an event to see the full detail on its own page
 4. **The event page is kept simple:** a back link and a share icon on one row, then the title, **When** and **Where** (with an "Open in Google Maps" link), the optional details, the sign-up panel, an optional WhatsApp group button and, for the organiser only, the "Who's coming" list and Edit and Cancel buttons. Organiser and posted date sit in one quiet line at the bottom. A status badge only appears when a clean-up is cancelled, completed or its date has passed. The share icon opens the share sheet where there is one, and otherwise copies the link and says "Link copied": there is no box showing the link. See `Docs/screenshots/` for before and after.
 

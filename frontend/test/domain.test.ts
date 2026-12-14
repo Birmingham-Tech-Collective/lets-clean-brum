@@ -8,7 +8,7 @@ import {
   shortDate,
   whenShort,
 } from '../src/domain/dates'
-import { groupByWeekend, isOverdue, matchesSearch, splitEvents } from '../src/domain/listing'
+import { groupByWeekend, isExpired, isOverdue, matchesSearch, splitEvents, splitForListing } from '../src/domain/listing'
 import { validateOrganise } from '../src/domain/validation'
 import { mapsUrl } from '../src/domain/places'
 import { cleanWhatsAppUrl } from '../src/domain/whatsapp'
@@ -56,6 +56,30 @@ describe('listing', () => {
     expect(upcoming.map((e) => e.event_id)).toEqual(['soon', 'later'])
     expect(finished.map((e) => e.event_id)).toEqual(['cancelled', 'overdue', 'old'])
     expect(isOverdue(events[4]!, now)).toBe(true)
+  })
+
+  it('expires a clean-up a day after it started, whatever its status', () => {
+    // NOW is 09:00 on 4 January 2027.
+    const at = (date_time: string, status: 'upcoming' | 'cancelled' | 'completed' = 'upcoming') => event({ date_time, status })
+    expect(isExpired(at('2027-01-03T09:00'), now)).toBe(false) // exactly a day ago: not yet
+    expect(isExpired(at('2027-01-03T08:59'), now)).toBe(true)
+    expect(isExpired(at('2027-01-04T08:00'), now)).toBe(false)
+    expect(isExpired(at('2027-03-01T10:00', 'cancelled'), now)).toBe(false) // cancelled but still ahead
+    expect(isExpired(at('2026-12-01T10:00', 'completed'), now)).toBe(true)
+    expect(isExpired(event({ date_time: 'soon' }), now)).toBe(false) // unreadable: never hidden
+  })
+
+  it('splits the Clean-ups page into current (soonest first) and past (latest first)', () => {
+    const events = [
+      event({ event_id: 'later', date_time: '2027-02-01T10:00' }),
+      event({ event_id: 'cancelled', date_time: '2027-01-20T10:00', status: 'cancelled' }),
+      event({ event_id: 'yesterday', date_time: '2027-01-03T14:00' }),
+      event({ event_id: 'old', date_time: '2026-12-01T10:00', status: 'completed' }),
+      event({ event_id: 'older', date_time: '2026-11-01T10:00', status: 'completed' }),
+    ]
+    const { current, past } = splitForListing(events, now)
+    expect(current.map((e) => e.event_id)).toEqual(['yesterday', 'cancelled', 'later'])
+    expect(past.map((e) => e.event_id)).toEqual(['old', 'older'])
   })
 
   it('keeps a clean-up that started earlier today in Upcoming until the day ends', () => {

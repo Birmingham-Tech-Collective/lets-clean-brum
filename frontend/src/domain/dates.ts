@@ -112,6 +112,11 @@ export function daysBetween(from: LocalDateTime, to: LocalDateTime): number {
   return Math.round((end - start) / 86_400_000)
 }
 
+/** Minutes from `from` to `to` (negative if `to` is earlier). Wall-clock: DST can make it an hour out. */
+export function minutesBetween(from: LocalDateTime, to: LocalDateTime): number {
+  return Math.round((asUtc(to).getTime() - asUtc(from).getTime()) / 60_000)
+}
+
 /** 0 = Sunday … 6 = Saturday. */
 export function weekday(d: LocalDateTime): number {
   return asUtc(d).getUTCDay()
