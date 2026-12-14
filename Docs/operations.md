@@ -301,6 +301,14 @@ each *recipient's* address, and the API's role may only send as `notify_from_ema
 logs `Couldn't email …` with `AccessDeniedException … ses:SendEmail … identity/<recipient>`.
 Production access fixes it with no code change (see issue #46).
 
+**Guest sign-ups in the meantime.** Guests normally confirm by clicking an emailed link, which
+can't work in the sandbox. The repository variable `REQUIRE_GUEST_CONFIRMATION=false` (then run
+**Terraform apply** from the Actions tab) lets them count at once, with no email. Check the current
+value with `aws lambda get-function-configuration --function-name lets-clean-brum-dev-api --query
+'Environment.Variables.REQUIRE_GUEST_CONFIRMATION'`. It isn't verified that the address belongs to
+them, so switch it back on (delete the variable and apply again) once `production` is `true`. The
+sign-ups made while it was off stay confirmed, and those people will get event and reminder emails.
+
 ## Deploys
 
 Everything deploys from GitHub Actions on `main` (the **Actions** tab):

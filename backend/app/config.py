@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     smtp_port: int = 1025
     notify_from_email: str = "noreply@lets-clean-brum.local"
     site_url: str = "http://localhost:5173"
+    # Guests prove their email by clicking a link before they count. Set
+    # REQUIRE_GUEST_CONFIRMATION=false only while SES can't email the public (its sandbox):
+    # guests then count at once and are sent nothing.
+    require_guest_confirmation: bool = True
 
     @property
     def cors_origins(self) -> list[str]:

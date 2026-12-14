@@ -56,6 +56,12 @@ variable "notify_from_email" {
   }
 }
 
+variable "require_guest_confirmation" {
+  description = "Guests must click a link emailed to them before their sign-up counts. Set false only while SES is in its sandbox and can't email the public: guests then count at once and are sent nothing, and nobody has proved the address is theirs. Turn it back on (true) once SES has production access."
+  type        = bool
+  default     = true
+}
+
 variable "signups_point_in_time_recovery" {
   description = "Continuous backups for the Signups table."
   type        = bool

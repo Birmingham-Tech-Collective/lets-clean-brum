@@ -392,6 +392,16 @@ describe('signing up to a clean-up', () => {
     expect(screen.getByLabelText('Your email address')).toHaveValue('gus@example.com')
   })
 
+  it('tells a guest they are signed up when the site does not ask guests to confirm', async () => {
+    const { api } = renderAs(null, '/events/e1', { seed })
+    vi.spyOn(api, 'signUp').mockResolvedValue({ kind: 'guest_signed_up' })
+    await userEvent.type(await screen.findByLabelText('Your name'), 'Gus')
+    await userEvent.type(screen.getByLabelText('Your email address'), 'gus@example.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+    expect(await screen.findByRole('heading', { name: "You're signed up" })).toBeInTheDocument()
+    expect(screen.queryByText('Check your email')).toBeNull()
+  })
+
   it('checks the guest form, focusing the first problem', async () => {
     const { api } = renderAs(null, '/events/e1', { seed })
     const send = vi.spyOn(api, 'signUp')

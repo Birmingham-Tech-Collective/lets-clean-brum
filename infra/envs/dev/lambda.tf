@@ -18,6 +18,8 @@ locals {
     NOTIFIER              = "ses"
     NOTIFY_FROM_EMAIL     = var.notify_from_email
     SITE_URL              = local.site_url
+    # false = guests count at once with no confirmation email (a stopgap while SES is in its sandbox).
+    REQUIRE_GUEST_CONFIRMATION = tostring(var.require_guest_confirmation)
     # Explicit, though both default to false: in AWS the tables are Terraform's (no CreateTable
     # or DescribeTable calls, which the roles can't make anyway) and real data isn't seeded.
     AUTO_CREATE_TABLE = "false"

@@ -37,8 +37,13 @@ export interface GuestDetails {
 /**
  * Guests always get `check_your_email` (whether or not that address had signed up before, so
  * nobody can find out who is going). Signed-in people are confirmed straight away.
+ * While the site has guest confirmation switched off (`REQUIRE_GUEST_CONFIRMATION=false`) guests
+ * get `guest_signed_up` instead, again whether or not they'd signed up before.
  */
-export type SignUpResult = { kind: 'check_your_email' } | { kind: 'signed_up'; signup: Signup }
+export type SignUpResult =
+  | { kind: 'check_your_email' }
+  | { kind: 'guest_signed_up' }
+  | { kind: 'signed_up'; signup: Signup }
 
 /** The answer to confirming or unsubscribing. `event_title` is null if the clean-up has gone. */
 export interface SignupNotice {

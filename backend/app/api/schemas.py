@@ -113,6 +113,13 @@ class SignupPending(BaseModel):
     status: Literal["check_your_email"] = "check_your_email"
 
 
+class SignupAccepted(BaseModel):
+    """What every guest gets back while `REQUIRE_GUEST_CONFIRMATION` is off: they count at once and
+    no email is sent. Like SignupPending, it is the same whether or not they'd signed up before."""
+
+    status: Literal["signed_up"] = "signed_up"
+
+
 class AttendeeOut(BaseModel):
     """One person who's coming. Names only: the organiser never sees email addresses."""
 

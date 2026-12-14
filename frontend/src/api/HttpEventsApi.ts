@@ -57,11 +57,12 @@ export class HttpEventsApi implements EventsApi {
   }
 
   async signUp(eventId: string, guest?: GuestDetails): Promise<SignUpResult> {
-    const body = await this.request<Signup | { status: 'check_your_email' }>(
+    const body = await this.request<Signup | { status: 'check_your_email' | 'signed_up' }>(
       `/events/${encodeURIComponent(eventId)}/signups`,
       { method: 'POST', ...(guest ? { body: JSON.stringify(guest) } : {}) },
     )
-    return 'status' in body ? { kind: 'check_your_email' } : { kind: 'signed_up', signup: body }
+    if (!('status' in body)) return { kind: 'signed_up', signup: body }
+    return body.status === 'signed_up' ? { kind: 'guest_signed_up' } : { kind: 'check_your_email' }
   }
 
   async signupCount(eventId: string): Promise<number> {

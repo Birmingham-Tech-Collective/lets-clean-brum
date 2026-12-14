@@ -339,7 +339,11 @@ class SignUp:
     Signed-in users (whose email their account has verified) are confirmed at once. Guests start
     unconfirmed and get one email with a link to confirm: until they do they're not counted and
     get no other email, so nobody can make the app email a stranger repeatedly. Signing up again
-    with the same email never creates a second sign-up."""
+    with the same email never creates a second sign-up.
+
+    With `require_guest_confirmation` off (a stopgap while SES is in its sandbox and can't email
+    the public) a guest is confirmed at once and sent nothing. Nobody has proved the address is
+    theirs, so turn it back on as soon as email works."""
 
     def __init__(
         self,
@@ -348,12 +352,14 @@ class SignUp:
         notifications: AttendeeNotifications,
         clock: Clock,
         ids: IdGenerator,
+        require_guest_confirmation: bool = True,
     ) -> None:
         self._repository = repository
         self._signups = signups
         self._notifications = notifications
         self._clock = clock
         self._ids = ids
+        self._require_guest_confirmation = require_guest_confirmation
 
     def execute(self, event_id: str, new: NewSignup, principal: Principal | None) -> Signup:
         event = self._repository.get(event_id)
@@ -376,6 +382,8 @@ class SignUp:
 
         if principal is not None:
             return self._signed_in(event, name, email, principal, existing, now)
+        if not self._require_guest_confirmation:
+            return self._guest_without_confirmation(event, name, email, existing, now)
         if existing is not None:
             if not existing.confirmed:
                 self._resend_confirmation(event, existing, now)
@@ -410,6 +418,25 @@ class SignUp:
             name,
             email,
             principal.user_id,
+            now,
+            confirmed=True,
+            expires_at=retention_expiry(event),
+        )
+        if self._signups.create(signup):
+            return signup
+        return self._signups.find(event.event_id, email) or signup
+
+    def _guest_without_confirmation(
+        self, event: Event, name: str, email: str, existing: Signup | None, now: datetime
+    ) -> Signup:
+        if existing is not None:
+            # One made while confirmation was still required counts now too.
+            return existing if existing.confirmed else self._confirm(existing, event)
+        signup = self._new(
+            event.event_id,
+            name,
+            email,
+            None,
             now,
             confirmed=True,
             expires_at=retention_expiry(event),

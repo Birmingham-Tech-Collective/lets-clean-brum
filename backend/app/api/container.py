@@ -108,6 +108,7 @@ class Container:
     """Serves pictures through the API: only for local and in-memory storage. In AWS the CDN
     serves them, and this is None."""
     photo_base_url: str
+    require_guest_confirmation: bool
 
     @classmethod
     def build(
@@ -126,6 +127,7 @@ class Container:
         quota: DailyQuota | None = None,
         photo_base_url: str = "/",
         serve_photos: bool = True,
+        require_guest_confirmation: bool = True,
     ) -> "Container":
         notifications = AttendeeNotifications(signups, notifier, site_url)
         reports = reports or InMemoryReportRepository()
@@ -140,7 +142,14 @@ class Container:
             update_event_details=UpdateEventDetails(repository, signups, notifications, clock),
             update_event_status=UpdateEventStatus(repository, notifications, links),
             delete_event=DeleteEvent(repository, signups, notifications, links),
-            sign_up=SignUp(repository, signups, notifications, clock, ids),
+            sign_up=SignUp(
+                repository,
+                signups,
+                notifications,
+                clock,
+                ids,
+                require_guest_confirmation,
+            ),
             confirm_signup=ConfirmSignup(repository, signups, clock),
             count_signups=CountSignups(repository, signups),
             unsubscribe=Unsubscribe(repository, signups),
@@ -173,6 +182,7 @@ class Container:
             delete_photo=DeletePhoto(reports, repository, photos),
             get_photo=GetPhoto(photos) if serve_photos else None,
             photo_base_url=photo_base_url,
+            require_guest_confirmation=require_guest_confirmation,
         )
 
 
@@ -290,6 +300,7 @@ def build_container(settings: Settings) -> Container:
         quota=quota,
         photo_base_url=settings.photo_base_url.rstrip("/") + "/",
         serve_photos=settings.photo_storage != "s3",
+        require_guest_confirmation=settings.require_guest_confirmation,
     )
 
 

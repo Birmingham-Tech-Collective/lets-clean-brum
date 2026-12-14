@@ -114,6 +114,7 @@ export function SignupPanel({ event }: { event: CleanUpEvent }) {
         setSentTo(email.trim())
         setPhase('check_email')
       } else {
+        // Signed in, or a guest while the site doesn't ask guests to confirm: they count now.
         setPhase('signed_up')
         void loadCount()
       }

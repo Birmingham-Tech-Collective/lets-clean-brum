@@ -17,6 +17,7 @@ from app.api.schemas import (
     ReportCreate,
     ReportOut,
     ReportUpdate,
+    SignupAccepted,
     SignupCount,
     SignupCreate,
     SignupOut,
@@ -94,22 +95,28 @@ def delete_event(
 
 
 @router.post(
-    "/events/{event_id}/signups", response_model=SignupOut | SignupPending, tags=["sign-ups"]
+    "/events/{event_id}/signups",
+    response_model=SignupOut | SignupPending | SignupAccepted,
+    tags=["sign-ups"],
 )
 def sign_up(
     event_id: EventId,
     container: ContainerDep,
     principal: OptionalPrincipal,
     body: SignupCreate | None = None,
-) -> SignupOut | SignupPending:
+) -> SignupOut | SignupPending | SignupAccepted:
     """Say you're coming.
 
     Guests send a name and email and always get `{"status": "check_your_email"}`: they're sent a
     link to confirm, and the response never says whether that address had already signed up.
+    (With `REQUIRE_GUEST_CONFIRMATION=false` they always get `{"status": "signed_up"}` instead:
+    they count at once and nothing is emailed.)
     Signed-in users can send nothing and get their own sign-up back, already confirmed."""
     new = NewSignup(**body.model_dump()) if body else NewSignup()
     signup = container.sign_up.execute(event_id, new, principal)
-    return SignupOut.from_domain(signup) if principal else SignupPending()
+    if principal:
+        return SignupOut.from_domain(signup)
+    return SignupPending() if container.require_guest_confirmation else SignupAccepted()
 
 
 @router.get("/events/{event_id}/signups/count", response_model=SignupCount, tags=["sign-ups"])

@@ -197,6 +197,14 @@ access** in `eu-west-2` and explain the use (community clean-up notifications to
 signed up, with unsubscribe links). Cognito's own account emails don't go through SES, so sign-up
 verification and password resets work either way.
 
+*Stopgap while you wait:* guests normally have to click an emailed link before they count, which
+can't work in the sandbox. Set the repository variable `REQUIRE_GUEST_CONFIRMATION` to `false`
+and run **Terraform apply** (Actions → Run workflow) and guests count at once and are sent
+nothing. That also means **nobody has proved the address is theirs**, so anyone can put someone
+else's email on a sign-up; later change and reminder emails would go to them. Once `aws sesv2
+get-account` shows `ProductionAccessEnabled: true`, delete the variable (or set it to `true`)
+and apply again. Sign-ups made in the meantime stay confirmed.
+
 **4. (Optional) Google sign-in.** Without it people can still use email and password.
 1. In the [Google Cloud console](https://console.cloud.google.com/), open **APIs & Services →
    OAuth consent screen** and set it up (external; the app name, support email and the
