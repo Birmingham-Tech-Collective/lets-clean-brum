@@ -89,7 +89,9 @@ jobs:
         # The plan runs this pull request's own Terraform, so it never gets the real Google secret:
         # a placeholder satisfies the variable's validation. The plan therefore shows a
         # client_secret change on the Google identity provider; that is expected, and apply (on
-        # main only) uses the real secret.
+        # main only) uses the real secret. The same goes for GOOGLE_PLACES_API_KEY, which the plan
+        # never gets: once it is set, the API function's settings (sensitive, so shown as hidden)
+        # may appear as a change in a plan, and that is expected too.
         env:
           TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}
           TF_VAR_google_client_secret: ${{ vars.GOOGLE_CLIENT_ID != '' && 'plan-placeholder' || '' }}

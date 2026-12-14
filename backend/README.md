@@ -35,6 +35,9 @@ app/
 | `AUTH_MODE` | `cognito` | `cognito` checks real ID tokens; `dev` accepts fake ones (local only) |
 | `COGNITO_USER_POOL_ID` | unset | The user pool whose tokens are accepted. With this or the client id unset, nobody can sign in (browsing still works) |
 | `COGNITO_APP_CLIENT_ID` | unset | The app client id: tokens must be issued for it |
+| `PLACE_SEARCH` | `none` | Suggestions for the meeting point box: `none` (off, a plain text box), `google` (needs `GOOGLE_PLACES_API_KEY`) or `mock` (a few fixed Birmingham places, for running without a key) |
+| `GOOGLE_PLACES_API_KEY` | unset | A Google Cloud key for the Places API (New). A secret: set it as a secret, never in a file |
+| `GOOGLE_PLACES_BASE_URL` | `https://places.googleapis.com` | Aspire points this at WireMock locally |
 | `NOTIFIER` | `log` | `log` (write emails to the log), `smtp` (e.g. Mailpit) or `ses` |
 | `SMTP_HOST` / `SMTP_PORT` | unset / `1025` | Where `NOTIFIER=smtp` sends |
 | `NOTIFY_FROM_EMAIL` | `noreply@lets-clean-brum.local` | The From address (must be a verified SES identity with `NOTIFIER=ses`) |

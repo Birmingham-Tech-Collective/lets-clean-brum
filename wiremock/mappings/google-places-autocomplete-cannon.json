@@ -1,0 +1,52 @@
+{
+  "name": "cannon",
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/places:autocomplete",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": {
+          "expression": "$.input",
+          "matches": "(?is).*cannon.*"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "suggestions": [
+        {
+          "placePrediction": {
+            "place": "places/mock-place-cannon-hill-park",
+            "placeId": "mock-place-cannon-hill-park",
+            "text": {
+              "text": "Cannon Hill Park, Edgbaston Rd, Birmingham, UK",
+              "matches": [
+                {
+                  "endOffset": 3
+                }
+              ]
+            },
+            "structuredFormat": {
+              "mainText": {
+                "text": "Cannon Hill Park"
+              },
+              "secondaryText": {
+                "text": "Edgbaston Rd, Birmingham, UK"
+              }
+            },
+            "types": [
+              "establishment",
+              "point_of_interest"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

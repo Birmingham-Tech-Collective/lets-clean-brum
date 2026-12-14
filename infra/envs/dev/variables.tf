@@ -56,6 +56,13 @@ variable "notify_from_email" {
   }
 }
 
+variable "google_places_api_key" {
+  description = "A Google Cloud API key for the Places API (New), which suggests places as people type a clean-up's meeting point. Empty (the default) switches suggestions off: the box is plain text. Never put it in a file: supply it as TF_VAR_google_places_api_key (in GitHub Actions, the GOOGLE_PLACES_API_KEY secret). See \"Place search\" in infra/README.md."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "require_guest_confirmation" {
   description = "Guests must click a link emailed to them before their sign-up counts. Set false only while SES is in its sandbox and can't email the public: guests then count at once and are sent nothing, and nobody has proved the address is theirs. Turn it back on (true) once SES has production access."
   type        = bool

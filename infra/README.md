@@ -471,6 +471,38 @@ curl -sI "$SITE/events/anything" | head -1     # HTTP/2 200: app routes open the
 curl -sI "https://$BUCKET.s3.amazonaws.com/index.html" | head -1   # 403: S3 itself refuses
 ```
 
+### Place search
+
+The meeting point box suggests places as people type, using Google's **Places API (New)**
+(Autocomplete). The suggestions come through the API (`GET /locations/autocomplete`), so the key
+stays on the server and is never sent to browsers. The box works without it: with no key it is a
+plain text box. Each clean-up's "Open in Google Maps" link needs no key at all.
+
+Locally nothing is needed: `aspire run` starts WireMock as a stand-in for Google (see
+`wiremock/README.md`).
+
+To switch it on in AWS:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), pick or create a project with
+   billing on, and enable **Places API (New)**. (The older "Places API" can't be enabled on new
+   projects, and this app doesn't use it.)
+2. **APIs & Services → Credentials → Create credentials → API key.** Under *API restrictions*
+   choose *Restrict key* and tick only **Places API (New)**. Don't use *HTTP referrer* restrictions:
+   the calls come from AWS, not a browser. Under **Quotas** set a daily cap on Autocomplete requests
+   so a bug or abuse can't run up a bill, and add a billing budget alert.
+3. In GitHub, **Settings → Secrets and variables → Actions → Secrets**, add `GOOGLE_PLACES_API_KEY`.
+4. Run **Terraform apply** from the Actions tab (changing a secret doesn't start a run). It sets
+   `PLACE_SEARCH=google` and the key on the API function only, and nothing on the reminders function.
+5. Deploy the API code as usual. Then, signed in, type a meeting point on `/organise`.
+
+To switch it off, delete the secret and apply again.
+
+**Cost and limits.** Google bills per Autocomplete request beyond a monthly free allowance (check
+Google's current pricing). The app only searches from three typed characters, waits 300 ms between
+keystrokes, needs an account, and allows each person **300 searches a day** (then the box carries on
+as plain text). The key is held in the API function's settings, like the Google sign-in secret, so
+anyone who can read that function's configuration in AWS can read it.
+
 ### Custom domain
 
 The site can live at its own address, e.g. **https://letscleanbrum.birminghamtechcollective.org**,

@@ -11,6 +11,9 @@
 # letscleanbrum.birminghamtechcollective.org), then USE_SITE_DOMAIN = true once its certificate is
 # issued. Changing a variable doesn't start a run: start one from the Actions tab (Run workflow).
 #
+# Optional, for place suggestions on the meeting point box: GOOGLE_PLACES_API_KEY (secret). Without it
+# the box is plain text. See "Place search" in infra/README.md.
+#
 # Optional: REQUIRE_GUEST_CONFIRMATION = false (variable) lets guests sign up without the emailed
 # confirmation link, while SES is still in its sandbox and can't email anyone. Anything else (or
 # deleting the variable) turns confirmation back on. See step 3 in infra/README.md.
@@ -90,6 +93,7 @@ jobs:
           TF_VAR_site_domain: ${{ vars.SITE_DOMAIN }}
           TF_VAR_use_site_domain: ${{ vars.USE_SITE_DOMAIN == 'true' }}
           TF_VAR_require_guest_confirmation: ${{ vars.REQUIRE_GUEST_CONFIRMATION != 'false' }}
+          TF_VAR_google_places_api_key: ${{ secrets.GOOGLE_PLACES_API_KEY }}
         run: |
           set -o pipefail
           terraform apply -input=false -auto-approve -lock-timeout=5m 2>&1 | bash "$GITHUB_WORKSPACE/.github/scripts/redact.sh"

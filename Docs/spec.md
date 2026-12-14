@@ -30,7 +30,7 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
 3. Fills in a form:
    - Title (free text, e.g. "Cannon Hill Park litter pick")
    - Description (optional free text: what to bring, how long it lasts; left out of the page if empty)
-   - Location (free-text field, e.g. "Cannon Hill Park, main gate")
+   - Location (e.g. "Cannon Hill Park, main gate"): a text box that suggests places as you type (Google Places autocomplete, through the API; from three characters, signed in only, 300 searches a person a day). Picking a suggestion fills the box and remembers Google's place id; typing over it forgets the id. It stays a plain text box when search isn't set up. The clean-up page links the location to Google Maps (the exact place when there's a place id, otherwise a search for the text)
    - Date & time (date/time picker)
    - WhatsApp group link (optional): a `https://chat.whatsapp.com/…` invite, shown as a "Join the WhatsApp group" button on the clean-up's public page, so anyone who sees the clean-up can join. Nothing but a WhatsApp group invite is accepted. Organisers can add, change or remove it later (`whatsapp_url: ""` removes it), and changing it emails the people who are coming like any other change.
 4. Submits → sees a confirmation screen with a reference number
@@ -111,6 +111,7 @@ DynamoDB is NoSQL, so there's no schema to enforce — but the app should always
 | `title` | String | e.g. "Cannon Hill Park litter pick" |
 | `description` | String | what to bring, meeting point details |
 | `location` | String | free text, e.g. "Cannon Hill Park, main gate" |
+| `place_id` | String, optional | Google's id for the place `location` was picked from; left out when it was typed |
 | `date_time` | String (ISO 8601) | when the clean-up happens |
 | `whatsapp_url` | String, optional | invite link to the organiser's WhatsApp group; left out when there isn't one |
 | `status` | String | upcoming / cancelled / completed — default "upcoming" |
@@ -169,6 +170,7 @@ All bodies are JSON. Send `Authorization: Bearer <Cognito ID token>` where an ac
 | `DELETE /events/{id}` | moderator | Delete |
 | `POST /events/{id}/signups` | anyone | Sign up. Guests send `{name, email}` and always get `{"status": "check_your_email"}`; signed-in users can send nothing and get their own sign-up back |
 | `POST /signups/confirm` | anyone with the token | `{token}` from the confirmation email confirms a guest sign-up |
+| `GET /locations/autocomplete?input=` | signed in | Place suggestions `[{place_id, text, main_text, secondary_text}]` for the location box. Empty under three characters; `429` after 300 searches a day; `503` if place search isn't set up (the box is then plain text) |
 | `GET /events/{id}/signups/count` | anyone | `{count}` of confirmed sign-ups |
 | `GET /events/{id}/signups` | organiser or moderator | Who's coming: `[{name, signed_up_at, guest}]` for confirmed sign-ups, in sign-up order. Names only, never emails. `403` for anyone else |
 | `DELETE /events/{id}/signups/me` | signed in | Leave: removes your own sign-up. `204`; `404` if you weren't signed up; `409` if the clean-up isn't upcoming |

@@ -1,0 +1,52 @@
+{
+  "name": "typhoo",
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/places:autocomplete",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": {
+          "expression": "$.input",
+          "matches": "(?is).*typhoo.*"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "suggestions": [
+        {
+          "placePrediction": {
+            "place": "places/mock-place-typhoo-wharf",
+            "placeId": "mock-place-typhoo-wharf",
+            "text": {
+              "text": "Typhoo Wharf, Digbeth, Birmingham B5, UK",
+              "matches": [
+                {
+                  "endOffset": 3
+                }
+              ]
+            },
+            "structuredFormat": {
+              "mainText": {
+                "text": "Typhoo Wharf"
+              },
+              "secondaryText": {
+                "text": "Digbeth, Birmingham B5, UK"
+              }
+            },
+            "types": [
+              "establishment",
+              "point_of_interest"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
