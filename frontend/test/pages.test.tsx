@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EventsApi } from '../src/api'
 import { ApiError } from '../src/api/EventsApi'
-import { event, makeApi, OLIVIA, renderAt } from './helpers'
+import { sampleEvents } from '../src/api/sampleEvents'
+import { event, makeApi, NOW, OLIVIA, renderAt } from './helpers'
 
 describe('home', () => {
   it('shows the hero and the next three upcoming clean-ups', async () => {
@@ -29,17 +30,55 @@ describe('footer', () => {
 })
 
 describe('events list', () => {
-  it('groups upcoming events and lists finished or cancelled ones separately', async () => {
+  it('groups what is coming up, keeps a cancelled one visible with its badge, and hides expired ones', async () => {
     renderAt('/events')
     expect(await screen.findByRole('heading', { name: 'This weekend' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Next weekend' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Later' })).toBeInTheDocument()
-    const finished = screen.getByRole('heading', { name: 'Finished or cancelled' }).parentElement!
-    expect(within(finished).getByText('Cancelled')).toBeInTheDocument()
-    expect(within(finished).getByText('Completed')).toBeInTheDocument()
-    // Upcoming rows carry no badge.
     const upcoming = screen.getByRole('heading', { name: 'Upcoming' }).parentElement!
+    // The cancelled one is still in the future, so people can see it was called off.
+    expect(within(upcoming).getByText('Cancelled')).toBeInTheDocument()
+    // Upcoming rows carry no badge.
     expect(within(upcoming).queryByText('Upcoming', { selector: '.pill' })).toBeNull()
+    // The completed clean-up from two weeks ago has expired, and there is plenty to show instead.
+    expect(screen.queryByText('Selly Oak park clear-up')).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Past' })).toBeNull()
+  })
+
+  describe('past clean-ups', () => {
+    const past = (n: number, extra = {}) =>
+      event({ event_id: `p${n}`, title: `Old pick ${n}`, date_time: `2026-12-${String(30 - n).padStart(2, '0')}T10:00`, status: 'completed', ...extra })
+
+    it('shows them under "Past", most recent first, when nothing else is on', async () => {
+      renderAt('/events', makeApi([past(1), past(2), past(3)]))
+      const heading = await screen.findByRole('heading', { name: 'Past' })
+      expect(screen.getByText('Nothing coming up right now.')).toBeInTheDocument()
+      const titles = within(heading.parentElement!).getAllByRole('link').map((l) => l.textContent)
+      expect(titles[0]).toContain('Old pick 1')
+      expect(titles[2]).toContain('Old pick 3')
+    })
+
+    it('shows only the 10 most recent', async () => {
+      renderAt('/events', makeApi(Array.from({ length: 14 }, (_, i) => past(i + 1))))
+      const heading = await screen.findByRole('heading', { name: 'Past' })
+      expect(within(heading.parentElement!).getAllByRole('link')).toHaveLength(10)
+      expect(screen.queryByText('Old pick 14')).toBeNull()
+    })
+
+    it('keeps something that started less than a day ago in the main list', async () => {
+      // NOW is 09:00 on 4 January 2027: this started 20 hours earlier, so it hasn't expired.
+      renderAt('/events', makeApi([event({ event_id: 'recent', title: 'Last night pick', date_time: '2027-01-03T13:00' }), past(1)]))
+      expect(await screen.findByText('Last night pick')).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'Past' })).toBeNull()
+      expect(screen.queryByText('Old pick 1')).toBeNull()
+    })
+
+    it('lets a search find an old one, under Past', async () => {
+      renderAt('/events', makeApi([...sampleEvents(NOW), past(1, { title: 'Moseley bog tidy' })]))
+      await userEvent.type(await screen.findByLabelText('Search by name or place'), 'moseley')
+      expect(await screen.findByRole('heading', { name: 'Past' })).toBeInTheDocument()
+      expect(screen.getByText('Moseley bog tidy')).toBeInTheDocument()
+    })
   })
 
   it('filters by name or place', async () => {
