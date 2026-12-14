@@ -10,6 +10,8 @@ interface Props {
   returnFocusTo?: HTMLElement | null
   /** Ignore Escape and a click outside, e.g. while something is being sent. */
   busy?: boolean
+  /** On a phone, slide up from the bottom of the screen like a sheet instead of floating in the middle. */
+  sheet?: boolean
 }
 
 const FOCUSABLE = 'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
@@ -19,7 +21,7 @@ const FOCUSABLE = 'button, a[href], input, select, textarea, [tabindex]:not([tab
  * focus; Escape or a click outside closes it; Tab stays inside; the page behind can't be reached or
  * scrolled; focus goes back to the opener when it closes.
  */
-export function Modal({ title, children, onClose, returnFocusTo, busy = false }: Props) {
+export function Modal({ title, children, onClose, returnFocusTo, busy = false, sheet = false }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const opener = useRef(returnFocusTo)
@@ -31,7 +33,7 @@ export function Modal({ title, children, onClose, returnFocusTo, busy = false }:
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     // The first thing to fill in, not the close button.
-    const first = dialogRef.current?.querySelector<HTMLElement>('input, select, textarea')
+    const first = dialogRef.current?.querySelector<HTMLElement>('input:not([aria-hidden="true"]), select, textarea')
     ;(first ?? dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE))?.focus()
     return () => {
       app?.removeAttribute('inert')
@@ -64,10 +66,10 @@ export function Modal({ title, children, onClose, returnFocusTo, busy = false }:
   }
 
   return createPortal(
-    <div class="dialog-backdrop" onClick={(e) => e.target === e.currentTarget && close()}>
+    <div class={sheet ? 'dialog-backdrop dialog-backdrop--sheet' : 'dialog-backdrop'} onClick={(e) => e.target === e.currentTarget && close()}>
       <div
         ref={dialogRef}
-        class="dialog"
+        class={sheet ? 'dialog dialog--sheet' : 'dialog'}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

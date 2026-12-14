@@ -1272,6 +1272,18 @@ a:hover {
   .dialog__actions .button {
     flex: 1 1 100%;
   }
+
+  /* A dialog that slides up from the bottom of a phone screen. */
+  .dialog-backdrop--sheet {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .dialog--sheet {
+    max-width: none;
+    max-height: 92vh;
+    border-radius: 20px 20px 0 0;
+  }
 }
 
 @media (max-width: 40rem) {
@@ -1806,4 +1818,129 @@ h2[tabindex='-1']:focus {
   .card > .button {
     align-self: stretch;
   }
+}
+
+/* Mark as cleaned: the sheet's form */
+.resolve {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.resolve__photos {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.resolve__add {
+  align-self: flex-start;
+}
+
+.resolve__hint {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.detail__quote {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--accent);
+  background: var(--accent-tint);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+
+/* Our work */
+.stats {
+  margin: 0;
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column-reverse;
+  flex: 1 1 10rem;
+  padding: 1rem 1.25rem;
+  border-radius: 0.75rem;
+  background: var(--accent-tint);
+}
+
+.stat__number {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--accent);
+}
+
+.stat__label {
+  color: var(--muted);
+}
+
+.work-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+}
+
+.work-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.work-card__pair {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.work-card__shot {
+  position: relative;
+  margin: 0;
+}
+
+.work-card__shot img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: var(--radius-control);
+}
+
+.work-card__shot figcaption {
+  position: absolute;
+  left: 0.5rem;
+  bottom: 0.5rem;
+  padding: 0.125rem 0.6rem;
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.work-card__shot--after figcaption {
+  background: var(--accent);
+  color: #fff;
+}
+
+.work-card__title {
+  margin: 0.25rem 0 0;
+  font-size: 1.125rem;
+}
+
+.work-card__meta {
+  margin: 0;
+  font-size: 0.9375rem;
 }

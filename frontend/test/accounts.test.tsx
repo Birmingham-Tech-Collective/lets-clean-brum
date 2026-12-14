@@ -152,7 +152,7 @@ describe('the menu on small screens', () => {
   it('has the links, one button and the account, and no Report litter button', async () => {
     renderAt('/')
     const nav = within(screen.getByRole('navigation', { name: 'Main' }))
-    expect(nav.getAllByRole('link').map((l) => l.textContent)).toEqual(['Clean-ups', 'Reports', 'Organise a clean-up', 'Sign in'])
+    expect(nav.getAllByRole('link').map((l) => l.textContent)).toEqual(['Clean-ups', 'Reports', 'Our work', 'Organise a clean-up', 'Sign in'])
     expect(nav.queryByRole('link', { name: 'Report litter' })).toBeNull()
   })
 })

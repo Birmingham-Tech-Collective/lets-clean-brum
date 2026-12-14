@@ -1,7 +1,7 @@
 import type { Attendee, EventChanges, GuestDetails, MySignup, SignUpResult, Signup, SignupNotice } from '../domain/account'
 import type { CleanUpEvent, EventStatus, NewEvent } from '../domain/event'
 import type { PlaceSuggestion } from '../domain/places'
-import type { NewReport, Report, ReportChanges, UploadedPhoto } from '../domain/report'
+import type { NewReport, NewResolution, Report, ReportChanges, UploadedPhoto } from '../domain/report'
 import type { TokenSource } from '../auth/AuthClient'
 import { ApiError, type EventsApi, ValidationError } from './EventsApi'
 
@@ -131,6 +131,17 @@ export class HttpEventsApi implements EventsApi {
       method: 'PATCH',
       body: JSON.stringify(changes),
     })
+  }
+
+  resolveReport(reportId: string, resolution: NewResolution): Promise<Report> {
+    return this.request<Report>(`/reports/${encodeURIComponent(reportId)}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify(resolution),
+    })
+  }
+
+  unresolveReport(reportId: string): Promise<Report> {
+    return this.request<Report>(`/reports/${encodeURIComponent(reportId)}/unresolve`, { method: 'POST' })
   }
 
   deleteReport(reportId: string): Promise<void> {

@@ -1,15 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { MAX_REPORT_PHOTOS, photoAlt } from '../domain/report'
-import type { PhotoUploads, PickedPhoto } from '../hooks/usePhotoUploads'
-import { signInPath } from '../hooks/useRequireSignIn'
+import type { PhotoUploads } from '../hooks/usePhotoUploads'
 import { ErrorIcon } from './ErrorSummary'
-
-const STATUS_TEXT: Record<PickedPhoto['status'], string> = {
-  preparing: 'Preparing…',
-  uploading: 'Uploading…',
-  ready: 'Ready',
-  failed: 'Upload failed',
-}
+import { PhotoList } from './PhotoList'
 
 /**
  * Up to four photos: chosen with a file input, shrunk and uploaded straight away, each with its
@@ -68,58 +61,12 @@ export function PhotoPicker({ uploads, title, error }: { uploads: PhotoUploads; 
         {uploads.announcement}
       </p>
       {uploads.notice && <p class="muted">{uploads.notice}</p>}
-      {uploads.items.length > 0 && (
-        <ul class="photo-picker__list">
-          {uploads.items.map((item, index) => (
-            <li key={item.key} class={`photo-picker__item${item.status === 'failed' ? ' photo-picker__item--failed' : ''}`}>
-              {item.previewUrl ? (
-                <img class="photo-picker__preview" src={item.previewUrl} alt={alt(index)} />
-              ) : (
-                <span class="photo-picker__preview photo-picker__preview--empty" role="img" aria-label={alt(index)} />
-              )}
-              <div class="photo-picker__body">
-                <p class="photo-picker__name">
-                  <span class="visually-hidden">Photo {index + 1}: </span>
-                  {item.name}
-                </p>
-                <p class="photo-picker__status">
-                  {STATUS_TEXT[item.status]}
-                  {item.error && <>: {item.error}</>}
-                  {item.signIn && (
-                    <>
-                      {' '}
-                      <a href={signInPath('/reports/new')}>Sign in</a> (what you've typed is kept)
-                    </>
-                  )}
-                </p>
-                <div class="photo-picker__actions">
-                  {item.status === 'failed' && item.blob && item.retryable && (
-                    <button
-                      type="button"
-                      class="button button--secondary button--small"
-                      aria-label={`Retry uploading photo ${index + 1}`}
-                      onClick={() => uploads.retry(item.key)}
-                    >
-                      Retry
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    class="button button--secondary button--small"
-                    aria-label={`Remove photo ${index + 1} (${item.name})`}
-                    onClick={() => {
-                      uploads.remove(item.key)
-                      setRefocus((n) => n + 1)
-                    }}
-                  >
-                    Remove
-                  </button>
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      <PhotoList
+        uploads={uploads}
+        altFor={alt}
+        signInTo="/reports/new"
+        onRemoved={() => setRefocus((n) => n + 1)}
+      />
     </div>
   )
 }

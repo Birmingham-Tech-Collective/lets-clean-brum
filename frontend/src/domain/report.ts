@@ -42,9 +42,18 @@ export interface Report {
   /** Null once the reporter has deleted their account. */
   reporter_name: string | null
   photos: ReportPhoto[]
+  /** Pictures of the spot after it was cleaned, from when it was marked cleaned with a new photo. */
+  after_photos: ReportPhoto[]
+  /** When it was marked cleaned by hand (UTC, ISO 8601). Null for one set to cleaned some other way. */
+  resolved_at: string | null
+  resolution_note: string | null
   event_id: string | null
   event: LinkedEvent | null
   can_edit: boolean
+  /** The reporter or a moderator, while it isn't cleaned. */
+  can_resolve: boolean
+  /** The reporter or a moderator, once it is cleaned. */
+  can_unresolve: boolean
   can_delete: boolean
   can_moderate: boolean
 }
@@ -57,6 +66,14 @@ export interface NewReport {
   /** The place `location` was picked from in the search, if it was. */
   place_id?: string
 }
+
+/** Marking a report cleaned: the photos (uploaded first) and an optional note. */
+export interface NewResolution {
+  photo_ids: string[]
+  note?: string
+}
+
+export const MAX_RESOLUTION_NOTE = 500
 
 export type ReportChanges = Partial<{
   title: string

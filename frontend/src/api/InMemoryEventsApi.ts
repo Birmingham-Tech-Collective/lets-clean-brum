@@ -22,8 +22,10 @@ import { cleanWhatsAppUrl, WHATSAPP_ERROR } from '../domain/whatsapp'
 import {
   MAX_PHOTO_BYTES,
   MAX_REPORT_PHOTOS,
+  MAX_RESOLUTION_NOTE,
   REPORT_MAX_LENGTHS,
   type NewReport,
+  type NewResolution,
   type Report,
   type ReportChanges,
   type ReportPhoto,
@@ -34,9 +36,15 @@ import type { EventsApi } from './EventsApi'
 import { ApiError, ValidationError } from './EventsApi'
 
 /** A report as stored: the backend keeps who posted it, and works out the `can_*` flags per request. */
-export type StoredReport = Omit<Report, 'can_edit' | 'can_delete' | 'can_moderate' | 'event' | 'reporter_name'> & {
+export type StoredReport = Omit<
+  Report,
+  'can_edit' | 'can_resolve' | 'can_unresolve' | 'can_delete' | 'can_moderate' | 'event' | 'reporter_name' | 'after_photos' | 'resolved_at' | 'resolution_note'
+> & {
   reporter_id: string | null
   reporter_name: string | null
+  after_photos?: ReportPhoto[]
+  resolved_at?: string | null
+  resolution_note?: string | null
 }
 
 /** The same daily limits as the backend (per account, per UTC day). */
@@ -579,6 +587,60 @@ export class InMemoryEventsApi implements EventsApi {
     return this.reportView(next)
   }
 
+  async resolveReport(reportId: string, resolution: NewResolution): Promise<Report> {
+    await this.pause()
+    const user = this.currentUser()
+    if (!user) throw unauthorised()
+    const report = this.reports.get(reportId)
+    if (!report || !this.canSeeReport(report, user)) throw new ApiError('Report not found', 404)
+    if (!(user.is_moderator || this.isReporter(report, user))) {
+      throw new ApiError('Only the person who reported this, or a moderator, can mark it cleaned', 403)
+    }
+    if (report.status === 'cleaned') throw new ValidationError({ status: 'This report is already marked as cleaned' })
+    const fields: Record<string, string> = {}
+    const ids = [...new Set(resolution.photo_ids)]
+    if (ids.length === 0) fields.photo_ids = 'Add a photo of the spot as it is now'
+    else if (ids.length > MAX_REPORT_PHOTOS) fields.photo_ids = `At most ${MAX_REPORT_PHOTOS} pictures per report`
+    else if (ids.some((id) => this.staged.get(id)?.owner !== user.user_id)) fields.photo_ids = "A picture wasn't found: upload it again"
+    const note = (resolution.note ?? '').trim()
+    if (note.length > MAX_RESOLUTION_NOTE) fields.note = `Must be ${MAX_RESOLUTION_NOTE} characters or fewer`
+    if (Object.keys(fields).length > 0) throw new ValidationError(fields)
+
+    const after: ReportPhoto[] = ids.map((id) => ({ photo_id: id, url: this.staged.get(id)!.url }))
+    for (const id of ids) this.staged.delete(id)
+    // A clean-up planned for it is let go, so cancelling that later can't reopen the report.
+    const linked = report.event_id ? this.events.get(report.event_id) : undefined
+    if (linked) {
+      const { report_id: _dropped, ...rest } = linked
+      void _dropped
+      this.events.set(linked.event_id, rest)
+    }
+    const next: StoredReport = { ...report, status: 'cleaned', event_id: null, after_photos: after, resolved_at: this.stamp(), resolution_note: note || null }
+    this.reports.set(reportId, next)
+    this.persist()
+    return this.reportView(next)
+  }
+
+  async unresolveReport(reportId: string): Promise<Report> {
+    await this.pause()
+    const user = this.currentUser()
+    if (!user) throw unauthorised()
+    const report = this.reports.get(reportId)
+    if (!report || !this.canSeeReport(report, user)) throw new ApiError('Report not found', 404)
+    if (report.status !== 'cleaned') throw new ValidationError({ status: "This report isn't marked as cleaned" })
+    if (!(user.is_moderator || this.isReporter(report, user))) {
+      throw new ApiError('Only the person who reported this, or a moderator, can undo it', 403)
+    }
+    const { after_photos: _a, resolved_at: _r, resolution_note: _n, ...rest } = report
+    void _a
+    void _r
+    void _n
+    const next: StoredReport = { ...rest, status: 'open', event_id: null }
+    this.reports.set(reportId, next)
+    this.persist()
+    return this.reportView(next)
+  }
+
   async deleteReport(reportId: string): Promise<void> {
     await this.pause()
     const user = this.currentUser()
@@ -604,8 +666,14 @@ export class InMemoryEventsApi implements EventsApi {
     const report = this.reports.get(reportId)
     if (!report || !this.canSeeReport(report, user)) throw new ApiError('Report not found', 404)
     if (!this.canDeleteReport(report, user)) throw new ApiError("You can't remove this picture", 403)
-    if (!report.photos.some((p) => p.photo_id === photoId)) throw new ApiError('Photo not found', 404)
-    this.reports.set(reportId, { ...report, photos: report.photos.filter((p) => p.photo_id !== photoId) })
+    const inAfter = (report.after_photos ?? []).some((p) => p.photo_id === photoId)
+    if (!inAfter && !report.photos.some((p) => p.photo_id === photoId)) throw new ApiError('Photo not found', 404)
+    this.reports.set(
+      reportId,
+      inAfter
+        ? { ...report, after_photos: (report.after_photos ?? []).filter((p) => p.photo_id !== photoId) }
+        : { ...report, photos: report.photos.filter((p) => p.photo_id !== photoId) },
+    )
     this.persist()
   }
 
@@ -657,6 +725,11 @@ export class InMemoryEventsApi implements EventsApi {
     return {
       ...rest,
       reporter_name: report.reporter_name ?? null,
+      after_photos: report.after_photos ?? [],
+      resolved_at: report.resolved_at ?? null,
+      resolution_note: report.resolution_note ?? null,
+      can_resolve: user !== null && report.status !== 'cleaned' && (user.is_moderator || this.isReporter(report, user)),
+      can_unresolve: user !== null && report.status === 'cleaned' && (user.is_moderator || this.isReporter(report, user)),
       event: event
         ? { event_id: event.event_id, title: event.title, date_time: event.date_time, status: event.status }
         : null,

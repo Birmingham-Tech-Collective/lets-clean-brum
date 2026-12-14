@@ -8,7 +8,7 @@ import type {
 } from '../domain/account'
 import type { CleanUpEvent, EventStatus, NewEvent } from '../domain/event'
 import type { PlaceSuggestion } from '../domain/places'
-import type { NewReport, Report, ReportChanges, UploadedPhoto } from '../domain/report'
+import type { NewReport, NewResolution, Report, ReportChanges, UploadedPhoto } from '../domain/report'
 
 /** The port the UI depends on. HttpEventsApi talks to the backend; InMemoryEventsApi is the mock. */
 export interface EventsApi {
@@ -85,6 +85,13 @@ export interface EventsApi {
    * or set its status to open or cleaned.
    */
   updateReport(reportId: string, changes: ReportChanges): Promise<Report>
+  /**
+   * Marks it cleaned, with new photos of the spot (uploaded first; one to four) and an optional
+   * note: the reporter or a moderator. ValidationError without a photo or if it is already cleaned.
+   */
+  resolveReport(reportId: string, resolution: NewResolution): Promise<Report>
+  /** Takes "cleaned" back: the after photos go and it needs a clean-up again. */
+  unresolveReport(reportId: string): Promise<Report>
   /** The reporter or a moderator. Deletes its photos too. */
   deleteReport(reportId: string): Promise<void>
   /** The reporter or a moderator. ApiError 404 if the report or photo is already gone. */
