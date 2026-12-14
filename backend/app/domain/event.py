@@ -31,3 +31,6 @@ class Event:
     organiser_name: str | None = None
     report_id: str | None = None
     """The littered-area report this clean-up was organised for, if any."""
+    whatsapp_url: str | None = None
+    """An invite link to the organiser's WhatsApp group (https://chat.whatsapp.com/...), if any.
+    Shown on the clean-up's public page, so anyone with the page can join."""

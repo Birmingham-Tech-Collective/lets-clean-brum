@@ -157,6 +157,15 @@ export function EventDetailPage({ id }: { id: string }) {
           <h2>Details &amp; what to bring</h2>
           <p class="pre-line">{event.description}</p>
         </section>
+        {upcoming && event.whatsapp_url && (
+          <section class="detail__section">
+            <h2>WhatsApp group</h2>
+            <p>The organiser has set up a group chat for this clean-up.</p>
+            <a class="button button--secondary" href={event.whatsapp_url} target="_blank" rel="noopener noreferrer">
+              Join the WhatsApp group<span class="visually-hidden"> (opens WhatsApp in a new tab)</span>
+            </a>
+          </section>
+        )}
         {event.report_id && (
           <p class="detail__report">
             Started from a <a href={`/reports/${encodeURIComponent(event.report_id)}`}>litter report</a>

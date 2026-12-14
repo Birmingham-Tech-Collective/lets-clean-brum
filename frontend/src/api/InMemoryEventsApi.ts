@@ -17,6 +17,7 @@ import type {
 } from '../domain/account'
 import { isBefore, localNow, parseLocal, toIso, whenShort } from '../domain/dates'
 import { type CleanUpEvent, type EventStatus, MAX_LENGTHS, type NewEvent, STATUSES } from '../domain/event'
+import { cleanWhatsAppUrl, WHATSAPP_ERROR } from '../domain/whatsapp'
 import {
   MAX_PHOTO_BYTES,
   MAX_REPORT_PHOTOS,
@@ -172,6 +173,7 @@ export class InMemoryEventsApi implements EventsApi {
     const user = this.currentUser()
     if (!user) throw unauthorised()
     const fields = this.checkDetails(input, null)
+    const whatsapp = cleanWhatsAppUrl(input.whatsapp_url ?? '')
     const report = input.report_id ? this.reports.get(input.report_id) : undefined
     if (input.report_id && (!report || report.hidden || report.status !== 'open')) {
       fields.report_id = 'That report is not open for a clean-up'
@@ -189,6 +191,7 @@ export class InMemoryEventsApi implements EventsApi {
       organiser_id: user.user_id,
       organiser_name: user.name,
       ...(report ? { report_id: report.report_id } : {}),
+      ...(whatsapp ? { whatsapp_url: whatsapp } : {}),
     }
     this.events.set(event.event_id, event)
     if (report) this.reports.set(report.report_id, { ...report, status: 'planned', event_id: event.event_id })
@@ -204,7 +207,7 @@ export class InMemoryEventsApi implements EventsApi {
     if (!event) throw new ApiError('Event not found', 404)
     if (!this.canEdit(event, user)) throw new ApiError('Only the organiser or a moderator can edit this clean-up', 403)
 
-    const merged = { title: event.title, description: event.description, location: event.location, date_time: event.date_time, ...definedOnly(changes) }
+    const merged = { title: event.title, description: event.description, location: event.location, date_time: event.date_time, whatsapp_url: event.whatsapp_url ?? '', ...definedOnly(changes) }
     const fields = this.checkDetails(merged, event, Object.keys(changes) as (keyof EventChanges)[])
     if (Object.keys(fields).length > 0) throw new ValidationError(fields)
 
@@ -215,11 +218,15 @@ export class InMemoryEventsApi implements EventsApi {
       location: merged.location.trim(),
       date_time: toIso(parseLocal(merged.date_time)!),
     }
+    const whatsapp = cleanWhatsAppUrl(merged.whatsapp_url) ?? ''
+    if (whatsapp) next.whatsapp_url = whatsapp
+    else delete next.whatsapp_url
     const labels: [string, string, string][] = [
       ['Title', event.title, next.title],
       ['Description', event.description, next.description],
       ['Location', event.location, next.location],
       ['When', whenLabel(event.date_time), whenLabel(next.date_time)],
+      ['WhatsApp group', event.whatsapp_url || 'none', next.whatsapp_url || 'none'],
     ]
     const changed = labels.filter(([, before, after]) => before !== after)
     if (changed.length === 0) return this.view(event)
@@ -701,6 +708,7 @@ export class InMemoryEventsApi implements EventsApi {
       if (!value) fields[field] = 'This field is required'
       else if (value.length > MAX_LENGTHS[field]) fields[field] = `Must be ${MAX_LENGTHS[field]} characters or fewer`
     }
+    if (check('whatsapp_url') && cleanWhatsAppUrl(input.whatsapp_url ?? '') === null) fields.whatsapp_url = WHATSAPP_ERROR
     if (check('date_time')) {
       const when = parseLocal(input.date_time)
       if (!when) fields.date_time = 'Must be a valid date and time'

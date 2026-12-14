@@ -68,4 +68,5 @@ export interface MockEmail {
 }
 
 /** Fields an organiser can change on an existing clean-up. */
-export type EventChanges = Partial<{ title: string; description: string; location: string; date_time: string }>
+/** `whatsapp_url: ''` takes the link off. */
+export type EventChanges = Partial<{ title: string; description: string; location: string; date_time: string; whatsapp_url: string }>

@@ -10,6 +10,7 @@ import {
 } from '../src/domain/dates'
 import { groupByWeekend, isOverdue, matchesSearch, splitEvents } from '../src/domain/listing'
 import { validateOrganise } from '../src/domain/validation'
+import { cleanWhatsAppUrl } from '../src/domain/whatsapp'
 import { event, NOW } from './helpers'
 
 const now = localNow(NOW)
@@ -96,14 +97,14 @@ describe('listing', () => {
 })
 
 describe('validateOrganise', () => {
-  const valid = { title: 'Pick', description: 'Gloves', location: 'Park', date: '2027-01-09', time: '10:00' }
+  const valid = { title: 'Pick', description: 'Gloves', location: 'Park', date: '2027-01-09', time: '10:00', whatsapp: '' }
 
   it('accepts a complete future event', () => {
     expect(validateOrganise(valid, now)).toEqual({})
   })
 
   it('reports every missing field', () => {
-    expect(Object.keys(validateOrganise({ title: ' ', description: '', location: '', date: '', time: '' }, now))).toEqual([
+    expect(Object.keys(validateOrganise({ title: ' ', description: '', location: '', date: '', time: '', whatsapp: '' }, now))).toEqual([
       'title',
       'description',
       'location',
@@ -121,5 +122,25 @@ describe('validateOrganise', () => {
       time: 'That time has passed. Pick a later time',
     })
     expect(validateOrganise({ ...valid, title: 'x'.repeat(121) }, now).title).toMatch(/120 characters/)
+  })
+
+  it('treats the WhatsApp link as optional, but only accepts group invites', () => {
+    expect(validateOrganise({ ...valid, whatsapp: '' }, now)).toEqual({})
+    expect(validateOrganise({ ...valid, whatsapp: '  ' }, now)).toEqual({})
+    expect(validateOrganise({ ...valid, whatsapp: 'https://chat.whatsapp.com/AbCdEfGh12345' }, now)).toEqual({})
+    expect(validateOrganise({ ...valid, whatsapp: 'chat.whatsapp.com/AbCdEfGh12345' }, now)).toEqual({})
+    for (const bad of ['https://evil.example/AbCdEfGh12345', 'https://chat.whatsapp.com.evil.example/AbCdEfGh12345', 'https://wa.me/447700900123', 'hello']) {
+      expect(validateOrganise({ ...valid, whatsapp: bad }, now).whatsapp, bad).toMatch(/WhatsApp group invite link/)
+    }
+  })
+})
+
+describe('cleanWhatsAppUrl', () => {
+  it('trims, adds https and refuses anything that is not a group invite', () => {
+    expect(cleanWhatsAppUrl('')).toBe('')
+    expect(cleanWhatsAppUrl('  chat.whatsapp.com/AbCdEfGh12345?mode=r_t ')).toBe('https://chat.whatsapp.com/AbCdEfGh12345?mode=r_t')
+    expect(cleanWhatsAppUrl('http://chat.whatsapp.com/AbCdEfGh12345')).toBe('https://chat.whatsapp.com/AbCdEfGh12345')
+    expect(cleanWhatsAppUrl('javascript:alert(1)')).toBeNull()
+    expect(cleanWhatsAppUrl('https://chat.whatsapp.com/short')).toBeNull()
   })
 })

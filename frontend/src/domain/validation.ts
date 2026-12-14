@@ -1,6 +1,7 @@
 /** Client-side checks for the organise form. The API applies the same rules. */
 import { daysBetween, isBefore, type LocalDateTime, parseLocal } from './dates'
 import { MAX_LENGTHS } from './event'
+import { cleanWhatsAppUrl, WHATSAPP_ERROR, WHATSAPP_MAX_LENGTH } from './whatsapp'
 
 export interface OrganiseValues {
   title: string
@@ -8,14 +9,15 @@ export interface OrganiseValues {
   location: string
   date: string // YYYY-MM-DD from <input type="date">
   time: string // HH:MM from <input type="time">
+  whatsapp: string // optional: a WhatsApp group invite link
 }
 
 export type OrganiseField = keyof OrganiseValues
 export type FieldErrors = Partial<Record<OrganiseField, string>>
 
-export const EMPTY_VALUES: OrganiseValues = { title: '', description: '', location: '', date: '', time: '' }
+export const EMPTY_VALUES: OrganiseValues = { title: '', description: '', location: '', date: '', time: '', whatsapp: '' }
 
-const REQUIRED: Record<OrganiseField, string> = {
+const REQUIRED: Record<Exclude<OrganiseField, 'whatsapp'>, string> = {
   title: 'Enter a name for your clean-up',
   description: 'Say what to bring and how long it lasts',
   location: 'Enter a meeting point',
@@ -35,6 +37,9 @@ export function validateOrganise(values: OrganiseValues, now: LocalDateTime): Fi
     else if (value.length > MAX_LENGTHS[field]) {
       errors[field] = `Use ${MAX_LENGTHS[field]} characters or fewer`
     }
+  }
+  if (values.whatsapp.trim() && (values.whatsapp.trim().length > WHATSAPP_MAX_LENGTH || cleanWhatsAppUrl(values.whatsapp) === null)) {
+    errors.whatsapp = WHATSAPP_ERROR
   }
   if (!values.date) errors.date = REQUIRED.date
   if (!values.time) errors.time = REQUIRED.time

@@ -22,6 +22,8 @@ class EventCreate(BaseModel):
     date_time: str
     report_id: str | None = Field(default=None, max_length=100)
     """Organise this clean-up for a littered-area report (it must be open and not hidden)."""
+    whatsapp_url: str | None = Field(default=None, max_length=300)
+    """Optional invite link to a WhatsApp group (https://chat.whatsapp.com/...)."""
 
 
 class EventUpdate(BaseModel):
@@ -34,10 +36,12 @@ class EventUpdate(BaseModel):
     description: str | None = None
     location: str | None = None
     date_time: str | None = None
+    whatsapp_url: str | None = Field(default=None, max_length=300)
+    """A new invite link, or "" to take it off."""
 
     @model_validator(mode="after")
     def status_or_details(self) -> "EventUpdate":
-        details = [self.title, self.description, self.location, self.date_time]
+        details = [self.title, self.description, self.location, self.date_time, self.whatsapp_url]
         has_details = any(value is not None for value in details)
         if self.status is not None and has_details:
             raise ValueError("Send either a status or details to change, not both")
@@ -57,6 +61,8 @@ class EventOut(BaseModel):
     organiser_name: str | None
     report_id: str | None
     """The littered-area report this clean-up was organised for, if any."""
+    whatsapp_url: str | None
+    """The organiser's WhatsApp group invite link, if they added one. Public."""
     can_edit: bool
     """Whether the caller may edit this event's details."""
     can_view_attendees: bool
@@ -74,6 +80,7 @@ class EventOut(BaseModel):
             created_at=event.created_at,
             organiser_name=event.organiser_name,
             report_id=event.report_id,
+            whatsapp_url=event.whatsapp_url,
             can_edit=can_edit_details(event, principal),
             can_view_attendees=can_view_attendees(event, principal),
         )

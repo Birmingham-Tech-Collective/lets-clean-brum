@@ -157,20 +157,21 @@ describe('sharing from the event page', () => {
 
 describe('organise', () => {
   async function fill(values: Partial<Record<string, string>> = {}) {
-    const v = {
+    const defaults = {
       title: 'Canal pick',
       description: 'About an hour. Gloves provided.',
       location: 'Typhoo Wharf steps',
       date: '2027-01-16',
       time: '10:00',
-      ...values,
     }
+    const v = { ...defaults, ...values } as typeof defaults & { whatsapp?: string }
     const set = (label: string, value: string) => fireEvent.input(screen.getByLabelText(label), { target: { value } })
     set('Name of your clean-up', v.title)
     set('Details & what to bring', v.description)
     set('Meeting point', v.location)
     set('Date', v.date)
     set('Start time', v.time)
+    if (v.whatsapp !== undefined) set('WhatsApp group link (optional)', v.whatsapp)
   }
 
   it('shows an error summary, focuses it and keeps what was typed', async () => {
@@ -231,6 +232,46 @@ describe('organise', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Post another clean-up' }))
     expect(screen.getByLabelText('Name of your clean-up')).toHaveValue('')
     expect(screen.getByLabelText('Date')).toHaveValue('')
+  })
+
+  it('has an optional WhatsApp link, which is sent with the clean-up and shown on its page', async () => {
+    const api = makeApi([], OLIVIA)
+    const create = vi.spyOn(api, 'create')
+    renderAt('/organise', api)
+    expect(screen.getByText('All fields are required except the WhatsApp link.')).toBeInTheDocument()
+    await fill({ whatsapp: ' chat.whatsapp.com/AbCdEfGh12345 ' })
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'View your clean-up' }))
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ whatsapp_url: 'https://chat.whatsapp.com/AbCdEfGh12345' }))
+    const join = await screen.findByRole('link', { name: /Join the WhatsApp group/ })
+    expect(join).toHaveAttribute('href', 'https://chat.whatsapp.com/AbCdEfGh12345')
+    expect(join).toHaveAttribute('target', '_blank')
+    expect(join.getAttribute('rel')).toContain('noopener')
+  })
+
+  it('posts without a WhatsApp link, and the page then has no WhatsApp section', async () => {
+    const api = makeApi([], OLIVIA)
+    const create = vi.spyOn(api, 'create')
+    renderAt('/organise', api)
+    await fill()
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'View your clean-up' }))
+    expect(create.mock.calls[0]![0]).not.toHaveProperty('whatsapp_url')
+    await screen.findByRole('heading', { level: 1, name: 'Canal pick' })
+    expect(screen.queryByText('WhatsApp group')).toBeNull()
+  })
+
+  it('refuses a link that is not a WhatsApp group invite, next to the field', async () => {
+    const api = makeApi([], OLIVIA)
+    const create = vi.spyOn(api, 'create')
+    renderAt('/organise', api)
+    await fill({ whatsapp: 'https://evil.example/AbCdEfGh12345' })
+    await userEvent.click(screen.getByRole('button', { name: 'Post clean-up' }))
+    const field = screen.getByLabelText('WhatsApp group link (optional)')
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getAllByText(/WhatsApp group invite link/).length).toBeGreaterThan(0)
+    expect(create).not.toHaveBeenCalled()
+    window.sessionStorage.clear() // the form is kept as a draft: don't leak it into the next test
   })
 
   it('opens the posted clean-up from the confirmation and lists it', async () => {

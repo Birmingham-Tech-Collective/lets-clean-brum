@@ -24,6 +24,8 @@ def to_item(event: Event) -> dict[str, str]:
         item["organiser_name"] = event.organiser_name
     if event.report_id is not None:
         item["report_id"] = event.report_id
+    if event.whatsapp_url is not None:
+        item["whatsapp_url"] = event.whatsapp_url
     return item
 
 
@@ -39,6 +41,7 @@ def from_item(item: dict[str, Any]) -> Event:
         organiser_id=item.get("organiser_id"),
         organiser_name=item.get("organiser_name"),
         report_id=item.get("report_id"),
+        whatsapp_url=item.get("whatsapp_url"),
     )
 
 
@@ -88,28 +91,45 @@ class DynamoDbEventRepository:
         return from_item(response["Attributes"])
 
     def update_details(
-        self, event_id: str, title: str, description: str, location: str, date_time: str
+        self,
+        event_id: str,
+        title: str,
+        description: str,
+        location: str,
+        date_time: str,
+        whatsapp_url: str | None,
     ) -> Event | None:
+        sets = (
+            "#title = :title, #description = :description,"
+            " #location = :location, #date_time = :date_time"
+        )
+        names = {
+            "#title": "title",
+            "#description": "description",
+            "#location": "location",
+            "#date_time": "date_time",
+        }
+        values: dict[str, str] = {
+            ":title": title,
+            ":description": description,
+            ":location": location,
+            ":date_time": date_time,
+        }
+        expression = f"SET {sets}"
+        if whatsapp_url is not None:
+            expression += ", #whatsapp_url = :whatsapp_url"
+            names["#whatsapp_url"] = "whatsapp_url"
+            values[":whatsapp_url"] = whatsapp_url
+        else:
+            expression += " REMOVE #whatsapp_url"
+            names["#whatsapp_url"] = "whatsapp_url"
         try:
             response = self._table.update_item(
                 Key={"event_id": event_id},
-                UpdateExpression=(
-                    "SET #title = :title, #description = :description,"
-                    " #location = :location, #date_time = :date_time"
-                ),
+                UpdateExpression=expression,
                 ConditionExpression="attribute_exists(event_id)",
-                ExpressionAttributeNames={
-                    "#title": "title",
-                    "#description": "description",
-                    "#location": "location",
-                    "#date_time": "date_time",
-                },
-                ExpressionAttributeValues={
-                    ":title": title,
-                    ":description": description,
-                    ":location": location,
-                    ":date_time": date_time,
-                },
+                ExpressionAttributeNames=names,
+                ExpressionAttributeValues=values,
                 ReturnValues="ALL_NEW",
             )
         except ClientError as error:

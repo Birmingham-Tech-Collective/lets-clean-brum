@@ -32,6 +32,7 @@ Birmingham has plenty of people willing to spend an hour picking litter, but no 
    - Description (free text — what to bring, meeting point details)
    - Location (free-text field, e.g. "Cannon Hill Park, main gate")
    - Date & time (date/time picker)
+   - WhatsApp group link (optional): a `https://chat.whatsapp.com/…` invite, shown as a "Join the WhatsApp group" button on the clean-up's public page, so anyone who sees the clean-up can join. Nothing but a WhatsApp group invite is accepted. Organisers can add, change or remove it later (`whatsapp_url: ""` removes it), and changing it emails the people who are coming like any other change.
 4. Submits → sees a confirmation screen with a reference number
 5. Event is saved to the database with them as its organiser
 
@@ -111,6 +112,7 @@ DynamoDB is NoSQL, so there's no schema to enforce — but the app should always
 | `description` | String | what to bring, meeting point details |
 | `location` | String | free text, e.g. "Cannon Hill Park, main gate" |
 | `date_time` | String (ISO 8601) | when the clean-up happens |
+| `whatsapp_url` | String, optional | invite link to the organiser's WhatsApp group; left out when there isn't one |
 | `status` | String | upcoming / cancelled / completed — default "upcoming" |
 | `created_at` | String (ISO 8601) | set automatically on create |
 | `organiser_id` | String | the Cognito user id of whoever posted it. Missing on events from before accounts, which only moderators can edit |
@@ -163,7 +165,7 @@ All bodies are JSON. Send `Authorization: Bearer <Cognito ID token>` where an ac
 |---|---|---|
 | `GET /events`, `GET /events/{id}` | anyone | Read. Each event has `organiser_name`, `can_edit` (whether *you* may edit it) and `can_view_attendees` (whether you may see who's coming: the organiser at any status, or a moderator) |
 | `POST /events` | signed in | Post a clean-up; you become the organiser. Optionally send a `report_id` to organise it for an open, visible report (`422` if it isn't): the report becomes planned. Events have a `report_id` in responses |
-| `PATCH /events/{id}` | organiser or moderator | Send **either** `{status}` **or** any of `title`, `description`, `location`, `date_time` (not both). Organisers can only set status to `cancelled` |
+| `PATCH /events/{id}` | organiser or moderator | Send **either** `{status}` **or** any of `title`, `description`, `location`, `date_time`, `whatsapp_url` (not both). Organisers can only set status to `cancelled` |
 | `DELETE /events/{id}` | moderator | Delete |
 | `POST /events/{id}/signups` | anyone | Sign up. Guests send `{name, email}` and always get `{"status": "check_your_email"}`; signed-in users can send nothing and get their own sign-up back |
 | `POST /signups/confirm` | anyone with the token | `{token}` from the confirmation email confirms a guest sign-up |

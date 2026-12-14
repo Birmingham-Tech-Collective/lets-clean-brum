@@ -18,6 +18,31 @@ EMAIL_SHAPE = re.compile(rf"[a-z0-9!#$%&'*+/=?^_`{{|}}~.-]+@{_LABEL}(?:\.{_LABEL
 DATE_TIME_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
 
 
+# A WhatsApp group invite: https://chat.whatsapp.com/<code>, optionally with a query such as
+# ?mode=r_t. Nothing else is accepted, so the link can't point anywhere but a WhatsApp group.
+WHATSAPP_SHAPE = re.compile(
+    r"https://chat\.whatsapp\.com/[A-Za-z0-9_-]{8,64}(\?[A-Za-z0-9_=&.-]{1,100})?"
+)
+
+
+def check_whatsapp_url(value: str | None, errors: list[FieldError]) -> str | None:
+    """An optional group invite link. Blank means none (None). A link pasted without the
+    https:// is accepted and fixed up."""
+    cleaned = (value or "").strip()
+    if not cleaned:
+        return None
+    if cleaned.lower().startswith(("chat.whatsapp.com/", "http://chat.whatsapp.com/")):
+        cleaned = "https://" + cleaned.split("://", 1)[-1]
+    if not WHATSAPP_SHAPE.fullmatch(cleaned):
+        errors.append(
+            FieldError(
+                "whatsapp_url",
+                "Must be a WhatsApp group invite link, like https://chat.whatsapp.com/…",
+            )
+        )
+    return cleaned
+
+
 def check_text(
     field: str, value: str, errors: list[FieldError], max_length: int | None = None
 ) -> str:

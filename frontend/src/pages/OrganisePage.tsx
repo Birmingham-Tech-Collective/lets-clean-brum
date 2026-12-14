@@ -8,6 +8,7 @@ import { MAX_LENGTHS } from '../domain/event'
 import { clearDraft, loadDraft, saveDraft } from '../domain/draft'
 import type { Report } from '../domain/report'
 import { combineDateTime, EMPTY_VALUES, type OrganiseValues } from '../domain/validation'
+import { cleanWhatsAppUrl } from '../domain/whatsapp'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { useLoad } from '../hooks/useLoad'
@@ -88,6 +89,7 @@ function OrganiseFlow({ report, unusable, userName }: { report: Report | null; u
   }
 
   async function post(v: OrganiseValues) {
+    const whatsapp = cleanWhatsAppUrl(v.whatsapp)
     try {
       const event = await api.create({
         title: v.title,
@@ -95,6 +97,7 @@ function OrganiseFlow({ report, unusable, userName }: { report: Report | null; u
         location: v.location,
         date_time: combineDateTime(v),
         ...(reportId ? { report_id: reportId } : {}),
+        ...(whatsapp ? { whatsapp_url: whatsapp } : {}),
       })
       clearDraft()
       setCreated(event)

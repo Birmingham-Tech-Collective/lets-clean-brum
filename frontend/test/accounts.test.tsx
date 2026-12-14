@@ -789,6 +789,37 @@ describe('the edit page', () => {
     expect(screen.getByRole('link', { name: 'View your clean-up' })).toHaveAttribute('href', '/events/e1')
   })
 
+  it('adds, changes and removes the WhatsApp link, telling attendees', async () => {
+    const { api } = renderAs(OLIVIA, '/events/e1/edit', { seed, signups: [signup()] })
+    const field = await screen.findByLabelText('WhatsApp group link (optional)')
+    expect(field).toHaveValue('')
+    const update = vi.spyOn(api, 'update')
+
+    fireEvent.input(field, { target: { value: 'https://chat.whatsapp.com/AbCdEfGh12345' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByRole('heading', { name: 'Changes saved' })
+    expect(update).toHaveBeenLastCalledWith('e1', { whatsapp_url: 'https://chat.whatsapp.com/AbCdEfGh12345' })
+    expect((await api.get('e1'))?.whatsapp_url).toBe('https://chat.whatsapp.com/AbCdEfGh12345')
+    expect(api.outbox()[0]!.text).toContain('WhatsApp group')
+
+    cleanup()
+    renderAs(OLIVIA, '/events/e1/edit', { seed: [mine({ whatsapp_url: 'https://chat.whatsapp.com/AbCdEfGh12345' })] })
+    const again = await screen.findByLabelText('WhatsApp group link (optional)')
+    expect(again).toHaveValue('https://chat.whatsapp.com/AbCdEfGh12345')
+  })
+
+  it('takes the WhatsApp link off when the box is emptied', async () => {
+    const { api } = renderAs(OLIVIA, '/events/e1/edit', {
+      seed: [mine({ whatsapp_url: 'https://chat.whatsapp.com/AbCdEfGh12345' })],
+    })
+    const update = vi.spyOn(api, 'update')
+    fireEvent.input(await screen.findByLabelText('WhatsApp group link (optional)'), { target: { value: '' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByRole('heading', { name: 'Changes saved' })
+    expect(update).toHaveBeenCalledWith('e1', { whatsapp_url: '' })
+    expect((await api.get('e1'))?.whatsapp_url ?? null).toBeNull()
+  })
+
   it('says so when nothing has changed, and sends nothing', async () => {
     const { api } = renderAs(OLIVIA, '/events/e1/edit', { seed })
     const update = vi.spyOn(api, 'update')
@@ -839,8 +870,13 @@ describe('the edit page', () => {
   })
 
   it('goes to sign-in if the session ran out while saving', async () => {
-    const { api } = renderAs(OLIVIA, '/events/e1/edit', { seed })
-    vi.spyOn(api, 'update').mockRejectedValue(new ApiError('Sign in to do this', 401))
+    const { api, auth } = renderAs(OLIVIA, '/events/e1/edit', { seed })
+    // As in real life: the API says 401 after the token could not be refreshed, which also signs the
+    // person out here (someone still signed in is sent straight back from the sign-in page).
+    vi.spyOn(api, 'update').mockImplementation(async () => {
+      await auth.signOut()
+      throw new ApiError('Sign in to do this', 401)
+    })
     fireEvent.input(await screen.findByLabelText('Meeting point'), { target: { value: 'Elsewhere' } })
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     await screen.findByRole('heading', { name: 'Sign in' })

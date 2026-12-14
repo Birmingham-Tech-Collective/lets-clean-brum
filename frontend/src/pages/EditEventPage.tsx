@@ -7,6 +7,7 @@ import { longDateTime, parseLocal } from '../domain/dates'
 import type { EventChanges } from '../domain/account'
 import type { CleanUpEvent } from '../domain/event'
 import { combineDateTime, type OrganiseValues } from '../domain/validation'
+import { cleanWhatsAppUrl } from '../domain/whatsapp'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useEventsApi } from '../hooks/useEventsApi'
 import { useLoad } from '../hooks/useLoad'
@@ -18,6 +19,7 @@ const valuesFor = (event: CleanUpEvent): OrganiseValues => ({
   location: event.location,
   date: event.date_time.slice(0, 10),
   time: event.date_time.slice(11, 16),
+  whatsapp: event.whatsapp_url ?? '',
 })
 
 function Saved({ event }: { event: CleanUpEvent }) {
@@ -108,6 +110,8 @@ export function EditEventPage({ id }: { id: string }) {
     if (next.description !== event!.description) changes.description = next.description
     if (next.location !== event!.location) changes.location = next.location
     if (next.date_time !== event!.date_time) changes.date_time = next.date_time
+    const whatsapp = cleanWhatsAppUrl(v.whatsapp) ?? ''
+    if (whatsapp !== (event!.whatsapp_url ?? '')) changes.whatsapp_url = whatsapp
     if (Object.keys(changes).length === 0) {
       setNotice("You haven't changed anything yet.")
       return

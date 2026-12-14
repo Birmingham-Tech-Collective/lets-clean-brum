@@ -23,10 +23,16 @@ class EventRepository(Protocol):
         ...
 
     def update_details(
-        self, event_id: str, title: str, description: str, location: str, date_time: str
+        self,
+        event_id: str,
+        title: str,
+        description: str,
+        location: str,
+        date_time: str,
+        whatsapp_url: str | None,
     ) -> Event | None:
-        """Change only the four editable details. Returns the updated event, or None if it
-        doesn't exist."""
+        """Change only the editable details (None for `whatsapp_url` removes the link). Returns
+        the updated event, or None if it doesn't exist."""
         ...
 
     def delete(self, event_id: str) -> bool:

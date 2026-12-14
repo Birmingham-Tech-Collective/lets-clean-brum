@@ -20,7 +20,13 @@ from app.application.ports import (
     SignupRepository,
 )
 from app.application.report_use_cases import ReportLinks
-from app.application.validation import check_email, check_name, check_text, parse_local_date_time
+from app.application.validation import (
+    check_email,
+    check_name,
+    check_text,
+    check_whatsapp_url,
+    parse_local_date_time,
+)
 from app.domain import (
     BIRMINGHAM,
     Event,
@@ -47,6 +53,8 @@ class NewEvent:
     date_time: str
     report_id: str | None = None
     """Organise this clean-up for a littered-area report, which must be open and not hidden."""
+    whatsapp_url: str | None = None
+    """Optional invite link to a WhatsApp group for the people coming."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +65,8 @@ class EventChanges:
     description: str | None = None
     location: str | None = None
     date_time: str | None = None
+    whatsapp_url: str | None = None
+    """A new invite link, or "" to take the link off."""
 
 
 class CreateEvent:
@@ -75,6 +85,7 @@ class CreateEvent:
         description = check_text("description", new.description, errors)
         location = check_text("location", new.location, errors)
         date_time = parse_local_date_time(new.date_time, now, errors)
+        whatsapp_url = check_whatsapp_url(new.whatsapp_url, errors)
         if errors:
             raise InvalidEvent(errors)
 
@@ -94,6 +105,7 @@ class CreateEvent:
             organiser_id=principal.user_id,
             organiser_name=principal.name,
             report_id=new.report_id,
+            whatsapp_url=whatsapp_url,
         )
         try:
             self._repository.add(event)
@@ -152,6 +164,9 @@ class UpdateEventDetails:
         description = event.description
         location = event.location
         date_time = event.date_time
+        whatsapp_url = event.whatsapp_url
+        if changes.whatsapp_url is not None:
+            whatsapp_url = check_whatsapp_url(changes.whatsapp_url, errors)
         if changes.title is not None:
             title = check_text("title", changes.title, errors)
         if changes.description is not None:
@@ -176,13 +191,16 @@ class UpdateEventDetails:
                 ("Description", event.description, description),
                 ("Location", event.location, location),
                 ("When", format_when(event.date_time), format_when(date_time)),
+                ("WhatsApp group", event.whatsapp_url or "none", whatsapp_url or "none"),
             )
             if old != new
         ]
         if not changed:
             return event
 
-        updated = self._repository.update_details(event_id, title, description, location, date_time)
+        updated = self._repository.update_details(
+            event_id, title, description, location, date_time, whatsapp_url
+        )
         if updated is None:
             raise EventNotFound(event_id)
         if updated.date_time != event.date_time:

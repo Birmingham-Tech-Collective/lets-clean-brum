@@ -107,7 +107,7 @@ def test_update_details_changes_only_the_four_details(table):
     repository.add(replace(make_event("a"), organiser_id="u1", organiser_name="Olivia"))
 
     updated = repository.update_details(
-        "a", "New title", "New text", "New place", "2027-02-01T09:30"
+        "a", "New title", "New text", "New place", "2027-02-01T09:30", None
     )
 
     assert updated == replace(
@@ -122,9 +122,24 @@ def test_update_details_changes_only_the_four_details(table):
     assert repository.get("a") == updated
 
 
+def test_a_whatsapp_link_is_stored_changed_and_removed(table):
+    repository = DynamoDbEventRepository(table)
+    link = "https://chat.whatsapp.com/AbCdEfGh12345"
+    repository.add(replace(make_event("a"), whatsapp_url=link))
+    assert repository.get("a").whatsapp_url == link
+
+    other = "https://chat.whatsapp.com/ZyXwVuTs98765"
+    updated = repository.update_details("a", "t", "d", "l", "2027-02-01T09:30", other)
+    assert updated.whatsapp_url == other
+
+    removed = repository.update_details("a", "t", "d", "l", "2027-02-01T09:30", None)
+    assert removed.whatsapp_url is None
+    assert "whatsapp_url" not in table.get_item(Key={"event_id": "a"})["Item"]
+
+
 def test_update_details_does_not_create_missing_events(table):
     repository = DynamoDbEventRepository(table)
-    assert repository.update_details("ghost", "t", "d", "l", "2027-02-01T09:30") is None
+    assert repository.update_details("ghost", "t", "d", "l", "2027-02-01T09:30", None) is None
     assert repository.get("ghost") is None
 
 
@@ -155,7 +170,9 @@ def test_items_written_before_accounts_still_load(table):
     assert event.organiser_name is None
     assert [e.event_id for e in repository.list_all()] == ["old"]
     # ...and editing one keeps it loadable.
-    updated = repository.update_details("old", "Renamed", "Gloves", "Digbeth", "2027-01-09T10:00")
+    updated = repository.update_details(
+        "old", "Renamed", "Gloves", "Digbeth", "2027-01-09T10:00", None
+    )
     assert updated is not None and updated.organiser_id is None
 
 

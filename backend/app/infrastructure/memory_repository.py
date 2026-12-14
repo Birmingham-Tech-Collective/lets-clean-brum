@@ -34,7 +34,13 @@ class InMemoryEventRepository:
             return updated
 
     def update_details(
-        self, event_id: str, title: str, description: str, location: str, date_time: str
+        self,
+        event_id: str,
+        title: str,
+        description: str,
+        location: str,
+        date_time: str,
+        whatsapp_url: str | None,
     ) -> Event | None:
         with self._lock:
             event = self._events.get(event_id)
@@ -46,6 +52,7 @@ class InMemoryEventRepository:
                 description=description,
                 location=location,
                 date_time=date_time,
+                whatsapp_url=whatsapp_url,
             )
             self._events[event_id] = updated
             return updated

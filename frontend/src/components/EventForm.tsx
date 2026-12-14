@@ -3,6 +3,7 @@ import { useRef, useState } from 'preact/hooks'
 import { ValidationError } from '../api'
 import { longDate, longDateTime, parseLocal, toIso } from '../domain/dates'
 import { MAX_LENGTHS } from '../domain/event'
+import { WHATSAPP_MAX_LENGTH } from '../domain/whatsapp'
 import {
   combineDateTime,
   type FieldErrors,
@@ -14,14 +15,14 @@ import { useLocalNow } from '../hooks/useNow'
 import { ErrorSummary } from './ErrorSummary'
 import { Field } from './Field'
 
-const FIELD_ORDER: OrganiseField[] = ['title', 'description', 'location', 'date', 'time']
+const FIELD_ORDER: OrganiseField[] = ['title', 'description', 'location', 'date', 'time', 'whatsapp']
 
 /** Maps the API's field names onto the form's. */
 function fromServer(fields: Record<string, string>): FieldErrors {
   const errors: FieldErrors = {}
   for (const [name, message] of Object.entries(fields)) {
     const field: OrganiseField | null =
-      name === 'date_time' ? 'date' : (FIELD_ORDER as string[]).includes(name) ? (name as OrganiseField) : null
+      name === 'date_time' ? 'date' : name === 'whatsapp_url' ? 'whatsapp' : (FIELD_ORDER as string[]).includes(name) ? (name as OrganiseField) : null
     if (field) errors[field] = message
   }
   return errors
@@ -112,7 +113,7 @@ export function EventForm({ values, onValues, submitLabel, busyLabel, onSubmit, 
       {intro}
 
       <form class="card form" onSubmit={submit} noValidate>
-        <p class="form__note">All fields are required.</p>
+        <p class="form__note">All fields are required except the WhatsApp link.</p>
 
         <Field id="title" label="Name of your clean-up" hint="e.g. Friends of Cannon Hill Park monthly litter pick" error={errors.title}>
           {(describedBy, invalid) => (
@@ -215,6 +216,31 @@ export function EventForm({ values, onValues, submitLabel, busyLabel, onSubmit, 
             {longDateTime(when)}
           </p>
         )}
+
+        <Field
+          id="whatsapp"
+          label="WhatsApp group link (optional)"
+          hint="Anyone who sees this clean-up can join the group, so only add one you're happy to share. In WhatsApp: open the group, then Group info, then Invite via link."
+          error={errors.whatsapp}
+        >
+          {(describedBy, invalid) => (
+            <input
+              id="whatsapp"
+              class="input"
+              type="url"
+              inputMode="url"
+              placeholder="https://chat.whatsapp.com/…"
+              value={values.whatsapp}
+              onInput={set('whatsapp')}
+              maxLength={WHATSAPP_MAX_LENGTH}
+              aria-describedby={describedBy}
+              aria-invalid={invalid || undefined}
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck={false}
+            />
+          )}
+        </Field>
 
         <div class="form__actions">
           {/* aria-disabled rather than disabled, so keyboard focus stays on the button while posting. */}

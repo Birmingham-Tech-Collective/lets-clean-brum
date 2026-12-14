@@ -19,6 +19,8 @@ export interface CleanUpEvent {
   can_view_attendees: boolean
   /** The litter report this clean-up was organised for, if any. */
   report_id?: string | null
+  /** An invite link to the organiser's WhatsApp group, if they added one. Public. */
+  whatsapp_url?: string | null
 }
 
 export interface NewEvent {
@@ -28,6 +30,8 @@ export interface NewEvent {
   date_time: string
   /** Organise the clean-up for this (open, visible) report. */
   report_id?: string
+  /** Optional WhatsApp group invite link. */
+  whatsapp_url?: string
 }
 
 export const STATUSES: readonly EventStatus[] = ['upcoming', 'cancelled', 'completed']
