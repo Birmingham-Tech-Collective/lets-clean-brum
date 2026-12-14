@@ -15,6 +15,7 @@ from app.api.schemas import (
     MySignupOut,
     PhotoUploaded,
     PlaceSuggestionOut,
+    ProfileOut,
     ReportCreate,
     ReportOut,
     ReportResolve,
@@ -190,6 +191,19 @@ def delete_me(container: ContainerDep, principal: RequiredPrincipal) -> Response
     upcoming) and lose your name, and your sign-in is removed. Safe to repeat."""
     container.delete_account.execute(principal)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/me/profile", response_model=ProfileOut, tags=["me"])
+def my_profile(container: ContainerDep, principal: RequiredPrincipal) -> ProfileOut:
+    """How many clean-ups you've done, for your badges: completed clean-ups you joined or
+    organised, and spots you marked cleaned with a photo. Only you can see this."""
+    profile = container.get_profile.execute(principal)
+    return ProfileOut(
+        cleanups=profile.cleanups,
+        joined=profile.joined,
+        organised=profile.organised,
+        spots_cleaned=profile.spots_cleaned,
+    )
 
 
 @router.get("/me/events", response_model=list[EventOut], tags=["me"])

@@ -192,6 +192,14 @@ class MeOut(BaseModel):
     is_moderator: bool
 
 
+class ProfileOut(BaseModel):
+    cleanups: int
+    """Everything below added up: what badges are earned by."""
+    joined: int
+    organised: int
+    spots_cleaned: int
+
+
 class TokenRequest(BaseModel):
     token: str = Field(max_length=200)
 

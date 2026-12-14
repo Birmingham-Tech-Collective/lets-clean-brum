@@ -28,6 +28,7 @@ app/
 | `CORS_ALLOW_ORIGINS` | `http://localhost:5173` | Comma-separated list of allowed origins |
 | `SIGNUPS_TABLE_NAME` | `Signups` | DynamoDB table for sign-ups |
 | `REPORTS_TABLE_NAME` | `Reports` | DynamoDB table for littered-area reports (also holds the daily photo-upload counters) |
+| `CONTRIBUTIONS_TABLE_NAME` | `Contributions` | DynamoDB table for badge credits (Docs/spec.md, Flow G); created locally with `AUTO_CREATE_TABLE` like the others |
 | `PHOTO_STORAGE` | `memory` | Where report photos go: `s3` (AWS), `local` (files under `PHOTOS_DIR`) or `memory` (lost on restart) |
 | `PHOTOS_BUCKET` | unset | The S3 bucket, required with `PHOTO_STORAGE=s3` |
 | `PHOTOS_DIR` | `.local/photos` | The folder for `PHOTO_STORAGE=local` |

@@ -4,7 +4,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from app.domain import Event, EventStatus, Photo, Principal, Report, ReportStatus, Signup
+from app.domain import (
+    Contribution,
+    Event,
+    EventStatus,
+    Photo,
+    Principal,
+    Report,
+    ReportStatus,
+    Signup,
+)
 
 
 class EventRepository(Protocol):
@@ -235,6 +244,27 @@ class SignupRepository(Protocol):
 
     def delete(self, event_id: str, signup_id: str) -> bool:
         """Remove the sign-up. Returns False if it didn't exist."""
+        ...
+
+
+class ContributionRepository(Protocol):
+    """The credits that count towards each person's badges (see app/domain/contribution.py)."""
+
+    def credit(self, contribution: Contribution) -> None:
+        """Record the credit, replacing any this person already has for the same item, so
+        crediting again is harmless."""
+        ...
+
+    def withdraw(self, item: str) -> None:
+        """Take back every credit for this item, whoever has it. Succeeds if there are none."""
+        ...
+
+    def for_user(self, user_id: str) -> list[Contribution]:
+        """Every credit this person has, in no particular order."""
+        ...
+
+    def delete_user(self, user_id: str) -> None:
+        """Forget every credit this person has (their account is being deleted)."""
         ...
 
 

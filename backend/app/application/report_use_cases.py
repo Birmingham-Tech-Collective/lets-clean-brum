@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from app.application.contributions import Credits
 from app.application.permissions import (
     can_delete_report,
     can_edit_report,
@@ -301,10 +302,15 @@ class UpdateReport(_ReportReader):
     SETTABLE_STATUSES = (ReportStatus.OPEN, ReportStatus.CLEANED)
 
     def __init__(
-        self, reports: ReportRepository, events: EventRepository, links: ReportLinks
+        self,
+        reports: ReportRepository,
+        events: EventRepository,
+        links: ReportLinks,
+        credits: Credits,
     ) -> None:
         super().__init__(reports, events)
         self._links = links
+        self._credits = credits
 
     def execute(self, report_id: str, changes: ReportChanges, principal: Principal) -> ReportView:
         report = self.visible(report_id, principal)
@@ -362,6 +368,7 @@ class UpdateReport(_ReportReader):
                 return report
             if status is ReportStatus.OPEN:
                 self._links.forget_event(report)
+                self._credits.report_undone(report.report_id)  # no longer cleaned by anyone
             updated = self._reports.update_moderation(report, hidden, status)
             if updated is not None:
                 return updated
@@ -391,10 +398,12 @@ class ResolveReport(_ReportReader):
         events: EventRepository,
         storage: PhotoStorage,
         clock: Clock,
+        credits: Credits,
     ) -> None:
         super().__init__(reports, events)
         self._storage = storage
         self._clock = clock
+        self._credits = credits
 
     def execute(self, report_id: str, new: NewResolution, principal: Principal) -> ReportView:
         report = self.visible(report_id, principal)
@@ -444,19 +453,26 @@ class ResolveReport(_ReportReader):
             raise
         if report.event_id:
             self._events.clear_report(report.event_id)
+        self._credits.report_cleaned(report_id, principal)
         return self.view(updated)
 
 
 class UnresolveReport(_ReportReader):
     """Take it back: the reporter or a moderator marks a cleaned report as not cleaned. The after
-    photos are deleted and it goes back to needing a clean-up. (The pictures go first: if
-    something fails part-way it can simply be repeated.)"""
+    photos are deleted, the badge credit for cleaning it is taken back, and it goes back to
+    needing a clean-up. (The pictures and credit go first: if something fails part-way it can
+    simply be repeated.)"""
 
     def __init__(
-        self, reports: ReportRepository, events: EventRepository, storage: PhotoStorage
+        self,
+        reports: ReportRepository,
+        events: EventRepository,
+        storage: PhotoStorage,
+        credits: Credits,
     ) -> None:
         super().__init__(reports, events)
         self._storage = storage
+        self._credits = credits
 
     def execute(self, report_id: str, principal: Principal) -> ReportView:
         report = self.visible(report_id, principal)
@@ -466,6 +482,7 @@ class UnresolveReport(_ReportReader):
             raise NotAllowed("Only the person who reported this, or a moderator, can undo it")
         for photo in report.after_photos:
             self._storage.delete(photo.key)
+        self._credits.report_undone(report_id)
         updated = self._reports.set_resolution(report, ReportStatus.OPEN, (), None, None)
         if updated is None:
             raise ReportConflict(report_id)
@@ -476,13 +493,19 @@ class UnresolveReport(_ReportReader):
 
 class DeleteReport(_ReportReader):
     """Remove a report and its pictures. The pictures go first: if something fails part-way the
-    report is still there to try again, whereas pictures left behind would be lost track of."""
+    report is still there to try again, whereas pictures left behind would be lost track of. Any
+    badge credit for cleaning it goes too, also before the report."""
 
     def __init__(
-        self, reports: ReportRepository, events: EventRepository, storage: PhotoStorage
+        self,
+        reports: ReportRepository,
+        events: EventRepository,
+        storage: PhotoStorage,
+        credits: Credits,
     ) -> None:
         super().__init__(reports, events)
         self._storage = storage
+        self._credits = credits
 
     def execute(self, report_id: str, principal: Principal) -> None:
         report = self.visible(report_id, principal)
@@ -490,6 +513,7 @@ class DeleteReport(_ReportReader):
             raise NotAllowed("You can't delete this report")
         for photo in (*report.photos, *report.after_photos):
             self._storage.delete(photo.key)
+        self._credits.report_undone(report_id)
         self._reports.delete(report_id)
         if report.event_id:
             self._events.clear_report(report.event_id)

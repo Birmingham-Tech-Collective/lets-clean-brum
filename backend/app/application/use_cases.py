@@ -4,6 +4,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from app.application.contributions import Credits
 from app.application.notifications import AttendeeNotifications, Change, format_when
 from app.application.permissions import (
     can_edit_details,
@@ -282,11 +283,13 @@ class UpdateEventStatus:
         notifications: AttendeeNotifications,
         links: ReportLinks,
         clock: Clock,
+        credits: Credits,
     ) -> None:
         self._repository = repository
         self._notifications = notifications
         self._links = links
         self._clock = clock
+        self._credits = credits
 
     def execute(self, event_id: str, status: str, principal: Principal) -> Event:
         try:
@@ -301,6 +304,7 @@ class UpdateEventStatus:
             # Finish a change that stopped half-way (the linked report). The organiser can repeat
             # a cancel or completion even though the clean-up is no longer theirs to change.
             self._links.event_status_is(event, new_status)
+            self._settle_credits(event)
             return event
         if not can_set_status(event, principal, new_status, self._clock.now()):
             raise NotAllowed("You can't change this clean-up's status")
@@ -308,6 +312,8 @@ class UpdateEventStatus:
         if updated is None:
             raise EventNotFound(event_id)
         self._links.event_status_is(updated, new_status)
+        if new_status is EventStatus.COMPLETED or event.status is EventStatus.COMPLETED:
+            self._settle_credits(updated)
         if new_status is EventStatus.CANCELLED:
             self._notifications.event_cancelled(updated, self._notifications.attendees(event_id))
         elif new_status is EventStatus.UPCOMING:
@@ -318,6 +324,14 @@ class UpdateEventStatus:
                 self._notifications.attendees(event_id),
             )
         return updated
+
+    def _settle_credits(self, event: Event) -> None:
+        """Badge credits follow the status: given when completed, taken back otherwise. After the
+        status is saved, so a retry with the same status (above) finishes the job."""
+        if event.status is EventStatus.COMPLETED:
+            self._credits.event_completed(event)
+        else:
+            self._credits.event_undone(event.event_id)
 
     @staticmethod
     def _may_repeat(event: Event, principal: Principal) -> bool:
@@ -339,11 +353,13 @@ class DeleteEvent:
         signups: SignupRepository,
         notifications: AttendeeNotifications,
         links: ReportLinks,
+        credits: Credits,
     ) -> None:
         self._repository = repository
         self._signups = signups
         self._notifications = notifications
         self._links = links
+        self._credits = credits
 
     def execute(self, event_id: str, principal: Principal) -> None:
         require_moderator(principal)
@@ -354,6 +370,7 @@ class DeleteEvent:
         # Its report needs a clean-up again. Before the delete, so a retry after a crash (when the
         # event would already be gone) can't leave the report stuck as "planned".
         self._links.event_status_is(event, EventStatus.CANCELLED)
+        self._credits.event_undone(event_id)  # before the delete too, for the same reason
         if not self._repository.delete(event_id):
             raise EventNotFound(event_id)
         self._delete_signups(event_id)
@@ -737,12 +754,12 @@ class SendTodayReminders:
 class DeleteAccount:
     """The signed-in user closes their account and we remove what we hold about them.
 
-    In order: their sign-ups go; the clean-ups they organise are cancelled if still upcoming
-    (their attendees get the usual cancellation email, with the reason, sent before the status
-    changes: see below) and then lose the
-    organiser's name, so past ones stay on the site as "a former organiser"; the reports they
-    posted lose their name (the report and its pictures stay: they are about places, and show
-    "a former member"); last of all the account itself. The account goes last and every step can
+    In order: their sign-ups go; their badge credits go; the clean-ups they organise are
+    cancelled if still upcoming (their attendees get the usual cancellation email, with the
+    reason, sent before the status changes: see below) and then lose the organiser's name, so
+    past ones stay on the site as "a former organiser"; the reports they posted lose their name
+    (the report and its pictures stay: they are about places, and show "a former member"); last
+    of all the account itself. The account goes last and every step can
     be repeated, so if something fails part-way the person can simply try again."""
 
     CANCEL_REASON = "the organiser closed their account"
@@ -755,6 +772,7 @@ class DeleteAccount:
         accounts: AccountDirectory,
         reports: ReportRepository,
         links: ReportLinks,
+        credits: Credits,
     ) -> None:
         self._repository = repository
         self._signups = signups
@@ -762,9 +780,11 @@ class DeleteAccount:
         self._accounts = accounts
         self._reports = reports
         self._links = links
+        self._credits = credits
 
     def execute(self, principal: Principal) -> None:
         self._delete_signups(principal)
+        self._credits.forget(principal)
         for event in self._repository.list_for_organiser(principal.user_id):
             if event.status is EventStatus.UPCOMING:
                 # Email first, then cancel. Trade-off, chosen on purpose: if we crash between the

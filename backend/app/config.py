@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     cors_allow_origins: str = "http://localhost:5173"
     signups_table_name: str = "Signups"
     reports_table_name: str = "Reports"
+    contributions_table_name: str = "Contributions"
 
     # Where report photos live: "s3" (AWS), "local" (files under PHOTOS_DIR) or "memory" (lost on
     # restart: mock mode and tests).

@@ -20,6 +20,9 @@ from app.api.container import (
 from app.config import Settings
 from app.domain import NotAuthenticated
 from app.infrastructure.auth import CognitoTokenVerifier, DevTokenVerifier, RejectingTokenVerifier
+from app.infrastructure.dynamodb_contribution_repository import (
+    DynamoDbContributionRepository,
+)
 from app.infrastructure.dynamodb_repository import DynamoDbEventRepository
 from app.infrastructure.dynamodb_signup_repository import DynamoDbSignupRepository
 from app.infrastructure.memory_repository import InMemoryEventRepository, InMemorySignupRepository
@@ -48,24 +51,32 @@ def test_memory_mode_starts_empty_by_default():
     assert events.list_all() == []
 
 
-def test_dynamodb_mode_creates_all_three_tables_when_asked(monkeypatch):
+def test_dynamodb_mode_creates_every_table_when_asked(monkeypatch):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     with mock_aws():
-        events, signups, *_ = build_repositories(
+        events, signups, *_, contributions = build_repositories(
             settings(
                 repository_backend="dynamodb",
                 auto_create_table=True,
                 events_table_name="TestEvents",
                 signups_table_name="TestSignups",
                 reports_table_name="TestReports",
+                contributions_table_name="TestContributions",
             ),
             FakeClock(),
         )
         assert isinstance(events, DynamoDbEventRepository)
         assert isinstance(signups, DynamoDbSignupRepository)
-        tables = boto3.client("dynamodb", region_name="eu-west-2").list_tables()["TableNames"]
-        assert sorted(tables) == ["TestEvents", "TestReports", "TestSignups"]
+        assert isinstance(contributions, DynamoDbContributionRepository)
+        client = boto3.client("dynamodb", region_name="eu-west-2")
+        tables = client.list_tables()["TableNames"]
+        assert sorted(tables) == ["TestContributions", "TestEvents", "TestReports", "TestSignups"]
+        index = client.describe_table(TableName="TestContributions")["Table"][
+            "GlobalSecondaryIndexes"
+        ][0]
+        assert index["IndexName"] == "by_item"
+        assert index["Projection"]["ProjectionType"] == "KEYS_ONLY"
 
 
 def test_create_app_wires_a_working_app_from_settings():
@@ -199,7 +210,7 @@ def test_the_whole_thing_on_dynamodb_and_s3(monkeypatch):
             photo_base_url="https://cdn.example",
         )
         # Moto can't see the fake DynamoDB Local address, so wire the repositories to its table.
-        events, signups, reports, quota = build_repositories(
+        events, signups, reports, quota, contributions = build_repositories(
             config.model_copy(update={"dynamodb_endpoint": None}), FakeClock()
         )
         container = Container.build(
@@ -214,6 +225,7 @@ def test_the_whole_thing_on_dynamodb_and_s3(monkeypatch):
             quota=quota,
             photo_base_url="https://cdn.example/",
             serve_photos=False,
+            contributions=contributions,
         )
         client = TestClient(create_app(settings(repository_backend="memory"), container=container))
         headers = auth(ORGANISER)

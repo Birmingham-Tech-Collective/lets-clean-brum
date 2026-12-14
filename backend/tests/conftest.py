@@ -12,6 +12,7 @@ SETTING_VARS = (
     "CORS_ALLOW_ORIGINS",
     "SIGNUPS_TABLE_NAME",
     "REPORTS_TABLE_NAME",
+    "CONTRIBUTIONS_TABLE_NAME",
     "PHOTO_STORAGE",
     "PHOTOS_BUCKET",
     "PHOTOS_DIR",
@@ -40,9 +41,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.container import Container
+from app.application.contributions import Credits
 from app.config import Settings, get_settings
 from app.infrastructure.auth import DevTokenVerifier, InMemoryAccountDirectory
 from app.infrastructure.memory_repository import (
+    InMemoryContributionRepository,
     InMemoryEventRepository,
     InMemoryReportRepository,
     InMemorySignupRepository,
@@ -94,12 +97,24 @@ def reports() -> InMemoryReportRepository:
 
 
 @pytest.fixture
+def contributions() -> InMemoryContributionRepository:
+    return InMemoryContributionRepository()
+
+
+@pytest.fixture
+def credits(contributions, signups, clock) -> Credits:
+    return Credits(contributions, signups, clock)
+
+
+@pytest.fixture
 def photo_storage() -> InMemoryPhotoStorage:
     return InMemoryPhotoStorage()
 
 
 @pytest.fixture
-def container(repository, signups, notifier, clock, accounts, reports, photo_storage) -> Container:
+def container(
+    repository, signups, notifier, clock, accounts, reports, photo_storage, contributions
+) -> Container:
     return Container.build(
         repository,
         signups,
@@ -112,6 +127,7 @@ def container(repository, signups, notifier, clock, accounts, reports, photo_sto
         reports=reports,
         photos=photo_storage,
         photo_base_url="https://cdn.example/",
+        contributions=contributions,
     )
 
 
@@ -123,7 +139,7 @@ def client(container: Container) -> TestClient:
 
 @pytest.fixture
 def unconfirmed_guest_client(
-    repository, signups, notifier, clock, accounts, reports, photo_storage
+    repository, signups, notifier, clock, accounts, reports, photo_storage, contributions
 ) -> TestClient:
     """The same app with REQUIRE_GUEST_CONFIRMATION off: guests count at once and get no email."""
     container = Container.build(
@@ -139,6 +155,7 @@ def unconfirmed_guest_client(
         photos=photo_storage,
         photo_base_url="https://cdn.example/",
         require_guest_confirmation=False,
+        contributions=contributions,
     )
     return TestClient(create_app(Settings(repository_backend="memory"), container=container))
 

@@ -1,3 +1,10 @@
+from app.domain.contribution import (
+    Contribution,
+    ContributionKind,
+    Profile,
+    event_item,
+    report_item,
+)
 from app.domain.errors import (
     AuthUnavailable,
     DomainError,
@@ -31,6 +38,8 @@ from app.domain.signup import Signup, signup_id_for
 __all__ = [
     "AuthUnavailable",
     "BIRMINGHAM",
+    "Contribution",
+    "ContributionKind",
     "DomainError",
     "Event",
     "EventNotFound",
@@ -46,6 +55,7 @@ __all__ = [
     "PhotoTooLarge",
     "PlaceSearchUnavailable",
     "Principal",
+    "Profile",
     "REPORT_ID_SHAPE",
     "Report",
     "ReportConflict",
@@ -54,7 +64,9 @@ __all__ = [
     "Signup",
     "SignupNotFound",
     "TooManyRequests",
+    "event_item",
     "photo_key",
+    "report_item",
     "signup_id_for",
     "staged_key",
 ]

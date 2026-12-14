@@ -6,10 +6,12 @@ from dataclasses import dataclass
 
 from fastapi import Request
 
+from app.application.contributions import Credits, GetProfile
 from app.application.notifications import AttendeeNotifications
 from app.application.ports import (
     AccountDirectory,
     Clock,
+    ContributionRepository,
     DailyQuota,
     EventRepository,
     IdGenerator,
@@ -64,6 +66,7 @@ from app.infrastructure.auth import (
 )
 from app.infrastructure.images import PillowImageProcessor
 from app.infrastructure.memory_repository import (
+    InMemoryContributionRepository,
     InMemoryDailyQuota,
     InMemoryEventRepository,
     InMemoryReportRepository,
@@ -116,6 +119,7 @@ class Container:
     unresolve_report: UnresolveReport
     delete_report: DeleteReport
     delete_photo: DeletePhoto
+    get_profile: GetProfile
     get_photo: GetPhoto | None
     """Serves pictures through the API: only for local and in-memory storage. In AWS the CDN
     serves them, and this is None."""
@@ -141,20 +145,23 @@ class Container:
         photo_base_url: str = "/",
         serve_photos: bool = True,
         require_guest_confirmation: bool = True,
+        contributions: ContributionRepository | None = None,
     ) -> "Container":
         notifications = AttendeeNotifications(signups, notifier, site_url)
         reports = reports or InMemoryReportRepository()
         photos = photos or InMemoryPhotoStorage()
         quota = quota or InMemoryDailyQuota()
         links = ReportLinks(reports, repository)
+        contributions = contributions or InMemoryContributionRepository()
+        credits = Credits(contributions, signups, clock)
         return cls(
             token_verifier=token_verifier,
             create_event=CreateEvent(repository, clock, ids, links),
             list_events=ListEvents(repository),
             get_event=GetEvent(repository),
             update_event_details=UpdateEventDetails(repository, signups, notifications, clock),
-            update_event_status=UpdateEventStatus(repository, notifications, links, clock),
-            delete_event=DeleteEvent(repository, signups, notifications, links),
+            update_event_status=UpdateEventStatus(repository, notifications, links, clock, credits),
+            delete_event=DeleteEvent(repository, signups, notifications, links, credits),
             search_places=SearchPlaces(place_search or UnavailablePlaceSearch(), quota, clock),
             sign_up=SignUp(
                 repository,
@@ -175,6 +182,7 @@ class Container:
                 accounts or InMemoryAccountDirectory(),
                 reports,
                 links,
+                credits,
             ),
             list_attendees=ListAttendees(repository, signups, clock),
             list_my_events=ListMyEvents(repository),
@@ -191,11 +199,12 @@ class Container:
             list_reports=ListReports(reports, repository),
             list_my_reports=ListMyReports(reports, repository),
             get_report=GetReport(reports, repository),
-            update_report=UpdateReport(reports, repository, links),
-            resolve_report=ResolveReport(reports, repository, photos, clock),
-            unresolve_report=UnresolveReport(reports, repository, photos),
-            delete_report=DeleteReport(reports, repository, photos),
+            update_report=UpdateReport(reports, repository, links, credits),
+            resolve_report=ResolveReport(reports, repository, photos, clock, credits),
+            unresolve_report=UnresolveReport(reports, repository, photos, credits),
+            delete_report=DeleteReport(reports, repository, photos, credits),
             delete_photo=DeletePhoto(reports, repository, photos),
+            get_profile=GetProfile(contributions),
             get_photo=GetPhoto(photos) if serve_photos else None,
             photo_base_url=photo_base_url,
             require_guest_confirmation=require_guest_confirmation,
@@ -204,7 +213,7 @@ class Container:
 
 def build_repositories(
     settings: Settings, clock: Clock
-) -> tuple[EventRepository, SignupRepository, ReportRepository, DailyQuota]:
+) -> tuple[EventRepository, SignupRepository, ReportRepository, DailyQuota, ContributionRepository]:
     if settings.repository_backend == "memory":
         events = sample_events(clock.now()) if settings.seed_sample_data else []
         return (
@@ -212,9 +221,13 @@ def build_repositories(
             InMemorySignupRepository(),
             InMemoryReportRepository(),
             InMemoryDailyQuota(),
+            InMemoryContributionRepository(),
         )
 
     from app.infrastructure.dynamodb import dynamodb_resource, ensure_table
+    from app.infrastructure.dynamodb_contribution_repository import (
+        DynamoDbContributionRepository,
+    )
     from app.infrastructure.dynamodb_report_repository import (
         DynamoDbDailyQuota,
         DynamoDbReportRepository,
@@ -229,6 +242,7 @@ def build_repositories(
             settings.events_table_name,
             settings.signups_table_name,
             settings.reports_table_name,
+            settings.contributions_table_name,
         )
     reports_table = resource.Table(settings.reports_table_name)
     return (
@@ -236,6 +250,7 @@ def build_repositories(
         DynamoDbSignupRepository(resource.Table(settings.signups_table_name)),
         DynamoDbReportRepository(reports_table),
         DynamoDbDailyQuota(reports_table, lambda: clock.now().timestamp()),
+        DynamoDbContributionRepository(resource.Table(settings.contributions_table_name)),
     )
 
 
@@ -311,7 +326,7 @@ def build_notifier(settings: Settings) -> Notifier:
 
 def build_container(settings: Settings) -> Container:
     clock = SystemClock()
-    events, signups, reports, quota = build_repositories(settings, clock)
+    events, signups, reports, quota, contributions = build_repositories(settings, clock)
     return Container.build(
         events,
         signups,
@@ -329,6 +344,7 @@ def build_container(settings: Settings) -> Container:
         photo_base_url=settings.photo_base_url.rstrip("/") + "/",
         serve_photos=settings.photo_storage != "s3",
         require_guest_confirmation=settings.require_guest_confirmation,
+        contributions=contributions,
     )
 
 

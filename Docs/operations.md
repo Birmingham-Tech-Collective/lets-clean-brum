@@ -14,6 +14,7 @@ Moderators can already manage clean-ups and reports in the app at `/admin`. Ever
 - [Logs](#logs)
 - [Email](#email)
 - [Deploys](#deploys)
+- [Backfill badge credits (once)](#backfill-badge-credits-once)
 - [Costs](#costs)
 - [Other tasks covered elsewhere](#other-tasks-covered-elsewhere)
 
@@ -41,6 +42,7 @@ POOL=$(terraform -chdir=infra/envs/dev output -raw cognito_user_pool_id)   # eu-
 EVENTS=lets-clean-brum-dev-events
 SIGNUPS=lets-clean-brum-dev-signups
 REPORTS=lets-clean-brum-dev-reports
+CONTRIBUTIONS=lets-clean-brum-dev-contributions
 ```
 
 > **Git Bash on Windows** rewrites arguments that start with `/` (such as `/aws/lambda/...`) into
@@ -229,6 +231,16 @@ aws dynamodb query --table-name "$SIGNUPS" \
   --query 'Items' --output json
 ```
 
+**Their badge credits** (what `/my` counts): one item per completed clean-up they joined or
+organised (`event#<id>`) and per spot they marked cleaned (`report#<id>`):
+
+```bash
+aws dynamodb query --table-name "$CONTRIBUTIONS" \
+  --key-condition-expression "user_id = :u" \
+  --expression-attribute-values "{\":u\":{\"S\":\"$SUB\"}}" \
+  --query 'Items[].[item.S, kind.S, credited_at.S]' --output table
+```
+
 ## Logs
 
 Both functions log to CloudWatch, kept for **14 days**.
@@ -331,6 +343,30 @@ Don't apply it from your machine unless the site is down and CI can't fix it, an
 [infra/README.md → Where Terraform runs](../infra/README.md#where-terraform-runs). `infra/bootstrap` is
 the exception: CI never deploys it, so apply it by hand from a clean checkout of `main`
 (infra/README.md, steps 1 and 2).
+
+## Backfill badge credits (once)
+
+Badges count credits in the Contributions table, which starts empty, so clean-ups and cleaned spots
+from before badges existed don't count until this is run. Run it **once, after** the deploy that
+added the table (the Terraform apply *and* the Backend deploy for issue #58 have both finished).
+It credits every completed clean-up's organiser and everyone signed in whose confirmed sign-up still
+exists (sign-ups go 30 days after a clean-up, so older attendees can't be recovered), and the
+reporter of every report marked cleaned by hand. Running it again is harmless: a credit for the
+same thing replaces itself.
+
+Your role needs `dynamodb:Scan` on the events, sign-ups and reports tables and `dynamodb:PutItem`
+on the contributions table. From `backend/`:
+
+```bash
+export REPOSITORY_BACKEND=dynamodb EVENTS_TABLE_NAME="$EVENTS" SIGNUPS_TABLE_NAME="$SIGNUPS" \
+  REPORTS_TABLE_NAME="$REPORTS" CONTRIBUTIONS_TABLE_NAME="$CONTRIBUTIONS"
+uv run python scripts/backfill_contributions.py --dry-run   # says what it would credit
+uv run python scripts/backfill_contributions.py             # writes the credits
+```
+
+It first prints where it's going (`AWS eu-west-2`) and the four tables: check they're the
+`lets-clean-brum-dev-*` ones. If it names a `localhost` address instead, your local `backend/.env`
+sets `DYNAMODB_ENDPOINT`: move that file aside while you run this. It never creates tables.
 
 ## Costs
 

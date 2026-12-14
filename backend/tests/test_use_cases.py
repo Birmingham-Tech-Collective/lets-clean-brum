@@ -36,9 +36,13 @@ def notifications(signups, notifier) -> AttendeeNotifications:
 
 
 @pytest.fixture
-def update_status(repository, notifications, clock) -> UpdateEventStatus:
+def update_status(repository, notifications, clock, credits) -> UpdateEventStatus:
     return UpdateEventStatus(
-        repository, notifications, ReportLinks(InMemoryReportRepository(), repository), clock
+        repository,
+        notifications,
+        ReportLinks(InMemoryReportRepository(), repository),
+        clock,
+        credits,
     )
 
 
@@ -267,13 +271,19 @@ def test_update_details_permissions(create, update_details):
         update_details.execute("missing", change, ORGANISER)
 
 
-def test_delete_removes_the_event_and_its_signups(create, repository, signups, notifications):
+def test_delete_removes_the_event_and_its_signups(
+    create, repository, signups, notifications, credits
+):
     from tests.test_notifications import make_signup
 
     created = create.execute(new_event(), ORGANISER)
     signups.add(make_signup(created.event_id))
     delete = DeleteEvent(
-        repository, signups, notifications, ReportLinks(InMemoryReportRepository(), repository)
+        repository,
+        signups,
+        notifications,
+        ReportLinks(InMemoryReportRepository(), repository),
+        credits,
     )
 
     delete.execute(created.event_id, MODERATOR)
@@ -284,10 +294,14 @@ def test_delete_removes_the_event_and_its_signups(create, repository, signups, n
         delete.execute(created.event_id, MODERATOR)
 
 
-def test_only_moderators_delete(create, repository, signups, notifications):
+def test_only_moderators_delete(create, repository, signups, notifications, credits):
     created = create.execute(new_event(), ORGANISER)
     delete = DeleteEvent(
-        repository, signups, notifications, ReportLinks(InMemoryReportRepository(), repository)
+        repository,
+        signups,
+        notifications,
+        ReportLinks(InMemoryReportRepository(), repository),
+        credits,
     )
     for user in (ORGANISER, OTHER_USER):
         with pytest.raises(NotAllowed):

@@ -26,9 +26,10 @@ def ensure_table(
     table_name: str,
     signups_table_name: str | None = None,
     reports_table_name: str | None = None,
+    contributions_table_name: str | None = None,
 ) -> None:
-    """Create the events table (and the signups and reports tables, if names are given) when they
-    don't exist. Local development only: Terraform owns them in AWS."""
+    """Create the events table (and the signups, reports and contributions tables, if names are
+    given) when they don't exist. Local development only: Terraform owns them in AWS."""
     existing = _list_tables_when_ready(resource)
     if table_name not in existing:
         table = resource.create_table(
@@ -98,6 +99,28 @@ def ensure_table(
             TableName=reports_table_name,
             TimeToLiveSpecification={"Enabled": True, "AttributeName": "expires_at"},
         )
+
+    if contributions_table_name is not None and contributions_table_name not in existing:
+        contributions = resource.create_table(
+            TableName=contributions_table_name,
+            KeySchema=[
+                {"AttributeName": "user_id", "KeyType": "HASH"},
+                {"AttributeName": "item", "KeyType": "RANGE"},
+            ],
+            AttributeDefinitions=[
+                {"AttributeName": "user_id", "AttributeType": "S"},
+                {"AttributeName": "item", "AttributeType": "S"},
+            ],
+            GlobalSecondaryIndexes=[
+                {
+                    "IndexName": "by_item",
+                    "KeySchema": [{"AttributeName": "item", "KeyType": "HASH"}],
+                    "Projection": {"ProjectionType": "KEYS_ONLY"},
+                }
+            ],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        contributions.wait_until_exists()
 
 
 def _list_tables_when_ready(resource: Any, attempts: int = 10, delay: float = 1.0) -> list[str]:

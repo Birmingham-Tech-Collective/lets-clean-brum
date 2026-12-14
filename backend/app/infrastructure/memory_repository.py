@@ -3,7 +3,16 @@
 from dataclasses import replace
 from threading import Lock
 
-from app.domain import Event, EventStatus, Photo, Report, ReportStatus, Signup, signup_id_for
+from app.domain import (
+    Contribution,
+    Event,
+    EventStatus,
+    Photo,
+    Report,
+    ReportStatus,
+    Signup,
+    signup_id_for,
+)
 
 
 class InMemoryEventRepository:
@@ -294,3 +303,28 @@ class InMemoryDailyQuota:
                 return False
             self._used[(user_id, day)] = used + 1
             return True
+
+
+class InMemoryContributionRepository:
+    def __init__(self, contributions: list[Contribution] | None = None) -> None:
+        self._credits: dict[tuple[str, str], Contribution] = {
+            (c.user_id, c.item): c for c in contributions or []
+        }
+        self._lock = Lock()
+
+    def credit(self, contribution: Contribution) -> None:
+        with self._lock:
+            self._credits[(contribution.user_id, contribution.item)] = contribution
+
+    def withdraw(self, item: str) -> None:
+        with self._lock:
+            for key in [k for k in self._credits if k[1] == item]:
+                del self._credits[key]
+
+    def for_user(self, user_id: str) -> list[Contribution]:
+        return [c for c in list(self._credits.values()) if c.user_id == user_id]
+
+    def delete_user(self, user_id: str) -> None:
+        with self._lock:
+            for key in [k for k in self._credits if k[0] == user_id]:
+                del self._credits[key]

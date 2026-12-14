@@ -96,6 +96,11 @@ output "reports_table_name" {
   value       = aws_dynamodb_table.reports.name
 }
 
+output "contributions_table_name" {
+  description = "The badge credits table (CONTRIBUTIONS_TABLE_NAME), for the one-off backfill in Docs/operations.md."
+  value       = aws_dynamodb_table.contributions.name
+}
+
 output "photos_bucket_name" {
   description = "Where report photos live (PHOTOS_BUCKET on the backend). Moderators can remove a photo with aws s3 rm; see infra/README.md."
   value       = aws_s3_bucket.photos.bucket
