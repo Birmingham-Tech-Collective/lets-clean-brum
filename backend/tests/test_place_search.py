@@ -247,3 +247,34 @@ def test_changing_only_the_place_does_not_email_anyone(
     client.patch("/events/event-1", json={"place_id": "ChIJ-park_1"}, headers=organiser)
     assert notifier.sent == []
     assert client.get("/events/event-1").json()["place_id"] == "ChIJ-park_1"
+
+
+def test_when_google_refuses_the_log_says_why_without_the_key(caplog):
+    import io
+
+    body = (
+        b'{"error": {"code": 403, "status": "PERMISSION_DENIED", "message": '
+        b'"Places API (New) has not been used in project 123 or it is disabled. key=secret-key"}}'
+    )
+
+    def post(url, body_, headers):
+        raise urllib.error.HTTPError(url, 403, "Forbidden", {}, io.BytesIO(body))
+
+    search = GooglePlaceSearch("secret-key", "https://places.example", post)
+    with caplog.at_level("WARNING"), pytest.raises(PlaceSearchUnavailable):
+        search.autocomplete("cannon")
+    assert "HTTP 403" in caplog.text
+    assert "PERMISSION_DENIED" in caplog.text
+    assert "has not been used in project" in caplog.text
+    assert "secret-key" not in caplog.text
+
+
+def test_a_refusal_with_no_readable_reason_is_still_logged(caplog):
+    import io
+
+    def post(url, body, headers):
+        raise urllib.error.HTTPError(url, 500, "Oops", {}, io.BytesIO(b"<html>"))
+
+    with caplog.at_level("WARNING"), pytest.raises(PlaceSearchUnavailable):
+        GooglePlaceSearch("k", "https://places.example", post).autocomplete("cannon")
+    assert "HTTP 500" in caplog.text
