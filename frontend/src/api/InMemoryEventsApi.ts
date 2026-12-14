@@ -399,7 +399,7 @@ export class InMemoryEventsApi implements EventsApi {
     const event = this.events.get(eventId)
     if (!event) throw new ApiError('Event not found', 404)
     if (!this.canViewAttendees(event, user)) {
-      throw new ApiError("Only the organiser or a moderator can see who's coming", 403)
+      throw new ApiError("Only the organiser can see who's coming", 403)
     }
     return this.confirmedFor(eventId)
       .sort((a, b) => a.created_at.localeCompare(b.created_at))
@@ -722,7 +722,7 @@ export class InMemoryEventsApi implements EventsApi {
 
   /** A moderator, or the organiser whatever the status. */
   private canViewAttendees(event: StoredEvent, user: AuthUser | null): boolean {
-    return user !== null && (user.is_moderator || this.isOrganiser(event, user))
+    return user !== null && this.isOrganiser(event, user)
   }
 
   /** A moderator, or the organiser while the event is still upcoming. */

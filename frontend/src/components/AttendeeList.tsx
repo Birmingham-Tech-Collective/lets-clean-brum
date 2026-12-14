@@ -3,7 +3,7 @@ import { useEventsApi } from '../hooks/useEventsApi'
 import { useLoad } from '../hooks/useLoad'
 import { LoadError, Loading } from './States'
 
-/** "Who's coming": names only, for the organiser and moderators. Guests are marked. */
+/** "Who's coming": names only, for the clean-up's organiser. Guests are marked. */
 export function AttendeeList({ event }: { event: CleanUpEvent }) {
   const api = useEventsApi()
   const [state, reload] = useLoad(() => api.attendees(event.event_id), event.event_id)

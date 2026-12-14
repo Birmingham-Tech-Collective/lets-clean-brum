@@ -117,9 +117,16 @@ describe("who's coming", () => {
     expect(await screen.findByRole('heading', { name: "Who's coming (2)" })).toBeInTheDocument()
   })
 
-  it('shows a moderator the list too', async () => {
+  it('shows a moderator who did not organise it only the number, not the names', async () => {
     renderAs(MO, '/events/e1', { seed, signups: people })
-    expect(await screen.findByRole('heading', { name: "Who's coming (2)" })).toBeInTheDocument()
+    expect(await screen.findByText('2 people going')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Who's coming/ })).toBeNull()
+  })
+
+  it('shows everyone else the number going, without names', async () => {
+    renderAs(null, '/events/e1', { seed, signups: people })
+    expect(await screen.findByText('2 people going')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Who's coming/ })).toBeNull()
   })
 
   it('has an empty state', async () => {

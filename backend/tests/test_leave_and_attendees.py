@@ -131,12 +131,29 @@ def test_the_organiser_sees_names_in_signup_order_and_never_emails(
     assert "@" not in response.text
 
 
-def test_a_moderator_sees_who_is_coming_even_after_the_event_ends(
-    client, posted, other_user, moderator
+def test_the_organiser_sees_who_is_coming_even_after_the_event_ends(
+    client, posted, organiser, other_user, moderator
 ):
     join(client, other_user)
     client.patch("/events/event-1", json={"status": "completed"}, headers=moderator)
-    assert [a["name"] for a in attendees(client, moderator).json()] == ["Sam Someone"]
+    assert [a["name"] for a in attendees(client, organiser).json()] == ["Sam Someone"]
+
+
+def test_a_moderator_who_is_not_the_organiser_cannot_see_the_names(
+    client, posted, other_user, moderator
+):
+    join(client, other_user)
+    assert attendees(client, moderator).status_code == 403
+    # ...but can still see how many are going, like everyone.
+    assert client.get("/events/event-1/signups/count").json() == {"count": 1}
+
+
+def test_everyone_can_see_how_many_are_going_but_not_who(client, posted, organiser, other_user):
+    join(client, other_user)
+    assert client.get("/events/event-1/signups/count").json() == {"count": 1}
+    assert attendees(client, None).status_code == 401
+    assert attendees(client, other_user).status_code == 403
+    assert attendees(client, organiser).status_code == 200
 
 
 def test_nobody_has_signed_up_yet_is_an_empty_list(client, posted, organiser):
@@ -233,7 +250,7 @@ def test_the_organiser_can_see_the_list_at_any_status_and_event_out_says_so(
     flags = lambda headers: client.get("/events/event-1", headers=headers).json()  # noqa: E731
     assert flags(organiser)["can_view_attendees"] is True
     assert flags(organiser)["can_edit"] is False  # cancelled: details are locked
-    assert flags(moderator)["can_view_attendees"] is True
+    assert flags(moderator)["can_view_attendees"] is False
     assert flags(other_user)["can_view_attendees"] is False
     assert client.get("/events/event-1").json()["can_view_attendees"] is False
     assert attendees(client, organiser).status_code == 200

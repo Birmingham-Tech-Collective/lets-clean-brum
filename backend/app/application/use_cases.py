@@ -632,7 +632,7 @@ class LeaveSignup:
 
 
 class ListAttendees:
-    """Who's coming, for the organiser or a moderator: confirmed sign-ups only, in the order they
+    """Who's coming, for the clean-up's organiser only: confirmed sign-ups only, in the order they
     signed up."""
 
     def __init__(
@@ -647,7 +647,7 @@ class ListAttendees:
         if event is None:
             raise EventNotFound(event_id)
         if not can_view_attendees(event, principal):
-            raise NotAllowed("Only the organiser or a moderator can see who's coming")
+            raise NotAllowed("Only the organiser can see who's coming")
         now = self._clock.now()
         return [
             s
