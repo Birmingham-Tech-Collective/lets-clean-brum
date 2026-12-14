@@ -245,3 +245,76 @@ def test_deleting_an_account_deletes_its_credits_and_no_one_elses(client, event_
 
     assert counts(client, OTHER_USER) == (0, 0, 0, 0)
     assert counts(client, ORGANISER) == (1, 0, 1, 0)
+
+
+# --- failures part-way: repeating the request puts it right ----------------------------------
+
+
+class Boom(RuntimeError):
+    pass
+
+
+def fail_once(monkeypatch, target, name):
+    """Make `target.name` raise the first time it is called, then behave."""
+    original = getattr(target, name)
+    calls = {"n": 0}
+
+    def flaky(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise Boom(name)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(target, name, flaky)
+
+
+def test_a_completion_whose_credits_fail_is_finished_by_repeating_it(
+    client, event_id, contributions, monkeypatch
+):
+    join(client, event_id, OTHER_USER)
+    fail_once(monkeypatch, contributions, "credit")
+    with pytest.raises(Boom):
+        client.patch(f"/events/{event_id}", json={"status": "completed"}, headers=auth(MODERATOR))
+    assert client.get(f"/events/{event_id}").json()["status"] == "completed"
+
+    set_status(client, event_id, "completed")
+    assert counts(client, ORGANISER) == (1, 0, 1, 0)
+    assert counts(client, OTHER_USER) == (1, 1, 0, 0)
+
+
+def test_an_undo_whose_withdrawal_fails_is_finished_by_repeating_it(
+    client, event_id, contributions, monkeypatch
+):
+    set_status(client, event_id, "completed")
+    fail_once(monkeypatch, contributions, "withdraw")
+    with pytest.raises(Boom):
+        client.patch(f"/events/{event_id}", json={"status": "upcoming"}, headers=auth(MODERATOR))
+
+    set_status(client, event_id, "upcoming")
+    assert counts(client, ORGANISER) == (0, 0, 0, 0)
+
+
+def test_marking_cleaned_when_the_credit_fails_changes_nothing_and_can_be_repeated(
+    client, organiser, contributions, monkeypatch
+):
+    rid = make_report(client, organiser)["report_id"]
+    fail_once(monkeypatch, contributions, "credit")
+    with pytest.raises(Boom):
+        resolve(client, organiser, rid)
+    assert client.get(f"/reports/{rid}").json()["status"] == "open"
+
+    assert resolve(client, organiser, rid).status_code == 200
+    assert counts(client, ORGANISER) == (1, 0, 0, 1)
+
+
+def test_marking_cleaned_when_saving_fails_leaves_no_credit_behind(
+    client, organiser, reports, monkeypatch
+):
+    rid = make_report(client, organiser)["report_id"]
+    fail_once(monkeypatch, reports, "set_resolution")
+    with pytest.raises(Boom):
+        resolve(client, organiser, rid)
+    assert counts(client, ORGANISER) == (0, 0, 0, 0)
+
+    assert resolve(client, organiser, rid).status_code == 200
+    assert counts(client, ORGANISER) == (1, 0, 0, 1)

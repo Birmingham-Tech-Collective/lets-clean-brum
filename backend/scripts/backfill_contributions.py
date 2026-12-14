@@ -5,7 +5,9 @@ It credits, exactly as the app would have:
 - every completed clean-up: its organiser, and everyone signed in whose confirmed sign-up still
   exists (sign-ups are deleted 30 days after a clean-up, so older ones can't be recovered);
 - every report marked cleaned by hand (it has `resolved_at`): its reporter. The app doesn't record
-  who marked it, and it is nearly always the reporter.
+  who marked it, and it is nearly always the reporter. (One rare case differs from the app: a
+  report cleaned by hand, reopened by a moderator and then set cleaned by a moderator keeps its
+  `resolved_at`, so the backfill credits the reporter where the app would credit nobody.)
 
 Crediting the same thing again replaces the credit, so running it twice is harmless.
 
@@ -19,6 +21,7 @@ Leave out --dry-run to write the credits.
 """
 
 import argparse
+import os
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
@@ -39,6 +42,14 @@ from app.domain import (  # noqa: E402
     EventStatus,
     Principal,
     ReportStatus,
+)
+
+REQUIRED = (
+    "REPOSITORY_BACKEND",
+    "EVENTS_TABLE_NAME",
+    "SIGNUPS_TABLE_NAME",
+    "REPORTS_TABLE_NAME",
+    "CONTRIBUTIONS_TABLE_NAME",
 )
 
 
@@ -96,10 +107,16 @@ def main(argv: list[str] | None = None) -> int:
     from app.config import get_settings
     from app.infrastructure.system import SystemClock
 
+    # Every name must be given: the defaults ("Events", "Contributions", ...) would quietly point
+    # somewhere else, and a dry run never touches the contributions table to find out.
+    missing = [name for name in REQUIRED if not os.environ.get(name)]
+    if missing:
+        print(f"Set {', '.join(missing)} first (see the docstring).")
+        return 2
     # Never create tables from here: in AWS they are Terraform's.
     settings = get_settings().model_copy(update={"auto_create_table": False})
     if settings.repository_backend != "dynamodb":
-        print("Set REPOSITORY_BACKEND=dynamodb and the table names first (see the docstring).")
+        print("Set REPOSITORY_BACKEND=dynamodb (see the docstring).")
         return 2
     where = settings.dynamodb_endpoint or f"AWS {settings.aws_region}"
     print(

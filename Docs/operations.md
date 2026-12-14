@@ -231,7 +231,7 @@ aws dynamodb query --table-name "$SIGNUPS" \
   --query 'Items' --output json
 ```
 
-**Their badge credits** (what `/my` counts): one item per completed clean-up they joined or
+**Their badge credits** (what `GET /me/profile` counts): one item per completed clean-up they joined or
 organised (`event#<id>`) and per spot they marked cleaned (`report#<id>`):
 
 ```bash
@@ -347,15 +347,16 @@ the exception: CI never deploys it, so apply it by hand from a clean checkout of
 ## Backfill badge credits (once)
 
 Badges count credits in the Contributions table, which starts empty, so clean-ups and cleaned spots
-from before badges existed don't count until this is run. Run it **once, after** the deploy that
-added the table (the Terraform apply *and* the Backend deploy for issue #58 have both finished).
+from before badges existed don't count until this is run. Run it **once, after** the Backend deploy
+that started writing credits (issue #58) has finished.
 It credits every completed clean-up's organiser and everyone signed in whose confirmed sign-up still
 exists (sign-ups go 30 days after a clean-up, so older attendees can't be recovered), and the
 reporter of every report marked cleaned by hand. Running it again is harmless: a credit for the
 same thing replaces itself.
 
-Your role needs `dynamodb:Scan` on the events, sign-ups and reports tables and `dynamodb:PutItem`
-on the contributions table. From `backend/`:
+Your role needs `dynamodb:Scan` on the events and reports tables, `dynamodb:Query` on the sign-ups
+table, and `dynamodb:PutItem` on the contributions table. All five settings below must be set: it
+refuses to guess table names. From `backend/`:
 
 ```bash
 export REPOSITORY_BACKEND=dynamodb EVENTS_TABLE_NAME="$EVENTS" SIGNUPS_TABLE_NAME="$SIGNUPS" \

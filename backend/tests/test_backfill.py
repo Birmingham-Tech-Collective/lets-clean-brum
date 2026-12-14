@@ -111,6 +111,10 @@ def test_the_script_runs_against_dynamodb_and_a_dry_run_writes_nothing(monkeypat
         "AWS_ACCESS_KEY_ID": "testing",
         "AWS_SECRET_ACCESS_KEY": "testing",
         "REPOSITORY_BACKEND": "dynamodb",
+        "EVENTS_TABLE_NAME": "Events",
+        "SIGNUPS_TABLE_NAME": "Signups",
+        "REPORTS_TABLE_NAME": "Reports",
+        "CONTRIBUTIONS_TABLE_NAME": "Contributions",
         "AUTO_CREATE_TABLE": "true",  # ignored: the script never creates tables
     }.items():
         monkeypatch.setenv(name, value)
@@ -128,3 +132,15 @@ def test_the_script_runs_against_dynamodb_and_a_dry_run_writes_nothing(monkeypat
 
         assert main([]) == 0
         assert len(resource.Table("Contributions").scan()["Items"]) == 1
+
+
+def test_the_script_refuses_to_guess_table_names(monkeypatch, capsys):
+    from scripts.backfill_contributions import main
+
+    monkeypatch.setenv("REPOSITORY_BACKEND", "dynamodb")
+    monkeypatch.setenv("EVENTS_TABLE_NAME", "Events")
+    assert main(["--dry-run"]) == 2
+    assert (
+        "SIGNUPS_TABLE_NAME, REPORTS_TABLE_NAME, CONTRIBUTIONS_TABLE_NAME"
+        in capsys.readouterr().out
+    )

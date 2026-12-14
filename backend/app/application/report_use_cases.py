@@ -431,6 +431,9 @@ class ResolveReport(_ReportReader):
         if errors:
             raise InvalidEvent(errors)
 
+        # The badge credit goes first: once the report is cleaned a repeat is refused (422), so a
+        # credit written afterwards could never be retried. If what follows fails, it's taken back.
+        self._credits.report_cleaned(report_id, principal)
         photos: list[Photo] = []
         try:
             for photo_id in photo_ids:
@@ -450,10 +453,10 @@ class ResolveReport(_ReportReader):
         except Exception:
             for photo in photos:  # don't leave public pictures that belong to nothing
                 self._storage.delete(photo.key)
+            self._credits.report_undone(report_id)  # it isn't cleaned, so nobody has the credit
             raise
         if report.event_id:
             self._events.clear_report(report.event_id)
-        self._credits.report_cleaned(report_id, principal)
         return self.view(updated)
 
 
