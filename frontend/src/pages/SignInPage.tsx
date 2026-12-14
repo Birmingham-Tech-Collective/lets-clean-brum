@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { needsAccount, safeReturnTo } from '../auth/AuthClient'
 import { NOT_CONFIGURED_MESSAGE } from '../auth/NotConfiguredAuthClient'
@@ -140,12 +140,21 @@ function DevChoices({ next }: { next: string }) {
 export function SignInPage() {
   const auth = useAuthClient()
   const user = useUser()
-  const { query } = useLocation()
-  const next = safeReturnTo(query.next)
+  const { query, route } = useLocation()
+  // Never back to this page (a loop), whatever the link says.
+  const requested = safeReturnTo(query.next)
+  const next = /^\/signin(\/|\?|#|$)/.test(requested) ? '/' : requested
   const reason = reasonFor(next)
   // Guests can't go back to a page that needs an account, so offer the clean-ups instead.
   const guestPath = needsAccount(next) ? '/events' : next
   useDocumentTitle('Sign in')
+
+  // Already signed in on this device: there's nothing to do here, so carry straight on (to the
+  // page they were heading for, or the home page). Replaces this page in the history, so Back
+  // doesn't land on it again.
+  useEffect(() => {
+    if (user) route(next, true)
+  }, [user, next, route])
 
   return (
     <div class="container container--form">

@@ -217,10 +217,19 @@ describe('sign-in page (dev)', () => {
     expect(path()).toBe('/')
   })
 
-  it('says you are already signed in', async () => {
+  it('sends someone who is already signed in on to the page they were heading for', async () => {
     renderAs(OLIVIA, '/signin?next=%2Fmy')
-    expect(screen.getByText('Olivia Organiser', { selector: 'strong' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Carry on' })).toHaveAttribute('href', '/my')
+    await waitFor(() => expect(path()).toBe('/my'))
+  })
+
+  it('sends someone who is already signed in to the home page when nothing else was asked', async () => {
+    renderAs(OLIVIA, '/signin')
+    await waitFor(() => expect(path()).toBe('/'))
+  })
+
+  it('never sends a signed-in person back to the sign-in page', async () => {
+    renderAs(OLIVIA, '/signin?next=%2Fsignin%3Fnext%3D%2Fmy')
+    await waitFor(() => expect(path()).toBe('/'))
   })
 })
 

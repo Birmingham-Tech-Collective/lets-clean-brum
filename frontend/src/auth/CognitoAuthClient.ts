@@ -2,7 +2,12 @@
  * Accounts through Amazon Cognito's Hosted UI: the OAuth2 authorization code flow with PKCE, so
  * the browser never sees a client secret and the password page is Cognito's, not ours.
  *
- * Tokens live in sessionStorage (gone when the tab closes). The ID token is what the API checks.
+ * Tokens live in localStorage, so a visitor stays signed in across tabs, closing the browser and
+ * phones discarding a background tab, until the refresh token runs out (30 days: see
+ * refresh_token_validity in infra/envs/dev/cognito.tf) or they sign out. The price: script
+ * injected into the page could read them (sessionStorage has the same weakness, it just lasts
+ * less long). The site loads no third-party scripts; a Content-Security-Policy would harden it
+ * further. The ID token is what the API checks.
  */
 import type { AuthUser } from '../domain/account'
 import { type AuthClient, AuthError, Listeners, safeReturnTo, type SignInProvider } from './AuthClient'
@@ -68,10 +73,16 @@ export class CognitoAuthClient implements AuthClient {
     deps: CognitoDeps = {},
   ) {
     this.base = /^https?:\/\//.test(config.domain) ? config.domain.replace(/\/+$/, '') : `https://${config.domain}`
-    this.storage = deps.storage ?? window.sessionStorage
+    this.storage = deps.storage ?? window.localStorage
     this.fetchFn = deps.fetchFn ?? ((...args) => fetch(...args))
     this.redirect = deps.redirect ?? ((url) => window.location.assign(url))
     this.now = deps.now ?? (() => Date.now())
+    // Another tab signed in or out: tell this one, so its header doesn't show a stale account.
+    if (!deps.storage && typeof window !== 'undefined') {
+      window.addEventListener('storage', (e) => {
+        if (e.key === TOKENS_KEY || e.key === null) this.listeners.notify()
+      })
+    }
   }
 
   currentUser(): AuthUser | null {
