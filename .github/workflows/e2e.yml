@@ -25,9 +25,10 @@ jobs:
     name: Browser regression
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # (The runner context isn't available in job-level env, so these are plain paths.)
     env:
-      API_LOG: ${{ runner.temp }}/api.log
-      WEB_LOG: ${{ runner.temp }}/web.log
+      API_LOG: /tmp/lcb-api.log
+      WEB_LOG: /tmp/lcb-web.log
     steps:
       - uses: actions/checkout@v4
 
